@@ -60,6 +60,10 @@ def _parser() -> argparse.ArgumentParser:
 
     inspect = commands.add_parser("inspect", help="print verified checkpoint metadata")
     inspect.add_argument("--run", type=Path, required=True)
+
+    serve = commands.add_parser("serve", help="run the local dashboard and JSON API")
+    serve.add_argument("--run", type=Path, default=Path("artifacts/seed-run"))
+    serve.add_argument("--port", type=int, default=8000)
     return parser
 
 
@@ -184,6 +188,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         }
         print(json.dumps({"checkpoint_dir": str(checkpoint_dir), **summary}, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "serve":
+        from .server import serve
+
+        serve(args.run, args.port)
         return 0
     raise AssertionError(f"unhandled command {args.command}")
 

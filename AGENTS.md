@@ -19,4 +19,4 @@ Velveteen is a from-scratch, CPU-first language-model research project. Preserve
 
 ## Current boundary
 
-Phase 1 is complete as a local proof of concept. Phase 2 now includes a compiled and packaged Holochain metadata hApp with integrity and coordinator zomes. No peer artifact transport, distributed aggregation, API server, dashboard, production corpus, or multi-node demonstration exists yet. Keep neural computation and large artifacts outside Holochain.
+Phase 1 is complete as a local proof of concept. Phase 2 now includes a compiled and packaged Holochain metadata hApp with integrity and coordinator zomes. An initial loopback-only local API and browser dashboard are implemented for checkpoint-backed generation. No peer artifact transport, distributed aggregation, production corpus, or multi-node demonstration exists yet. Keep neural computation and large artifacts outside Holochain.

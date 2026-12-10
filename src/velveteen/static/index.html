@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101513">
+    <title>Velveteen Network · Local Lab</title>
+    <link rel="stylesheet" href="/assets/dashboard.css">
+    <script src="/assets/dashboard.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Workspace">
+        <a class="brand" href="/" aria-label="Velveteen Network home">
+          <span class="brand-mark" aria-hidden="true">v</span>
+          <span class="brand-copy"><strong>velveteen</strong><small>NETWORK LAB</small></span>
+        </a>
+
+        <div class="sidebar-label">WORKSPACE</div>
+        <button class="nav-item active" type="button" aria-current="page">
+          <span class="nav-icon" aria-hidden="true">◌</span><span>Chat</span><span class="nav-dot"></span>
+        </button>
+
+        <div class="sidebar-label section-gap">LOCAL MODEL</div>
+        <section class="model-card" aria-live="polite">
+          <div class="model-card-top"><span class="status-indicator" id="model-dot"></span><span id="model-status">Connecting</span></div>
+          <strong id="model-step">Loading checkpoint</strong>
+          <span id="model-detail">Checking local model…</span>
+        </section>
+
+        <div class="sidebar-spacer"></div>
+        <section class="privacy-card">
+          <span class="privacy-icon" aria-hidden="true">⌂</span>
+          <div><strong>Runs on this machine</strong><p>Prompts stay on your computer. The server listens on loopback only.</p></div>
+        </section>
+        <div class="sidebar-footer"><span class="preview-tag">RESEARCH PREVIEW</span><span>Velveteen 0.1</span></div>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar">
+          <div class="breadcrumb"><span>Local Lab</span><span class="crumb-separator">/</span><strong>Conversation</strong></div>
+          <button class="new-chat-button" id="new-chat" type="button"><span aria-hidden="true">＋</span> New conversation</button>
+        </header>
+
+        <div class="content-wrap">
+          <section class="intro">
+            <p class="eyebrow"><span class="eyebrow-line"></span> A LOCAL LANGUAGE MODEL EXPERIMENT</p>
+            <h1>A place to <em>think aloud.</em></h1>
+            <p class="intro-copy">Send a prompt to your local Velveteen checkpoint and watch it continue the text.</p>
+            <div class="research-note"><span class="note-mark" aria-hidden="true">i</span><p><strong>Early research build.</strong> The seed model was trained briefly on a tiny fixture and is not chat fine-tuned. Replies may be incoherent. Each turn is generated on this machine from the recent transcript.</p></div>
+          </section>
+
+          <section class="conversation-card" aria-label="Conversation">
+            <div class="conversation-head">
+              <div><span class="conversation-kicker">YOUR SESSION</span><h2 id="conversation-title">A new conversation</h2></div>
+              <span class="session-badge"><span aria-hidden="true">●</span> PRIVATE TO THIS BROWSER</span>
+            </div>
+
+            <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text">
+              <div class="welcome-state" id="welcome-state">
+                <div class="welcome-orbit" aria-hidden="true"><span>v</span><i></i><b></b></div>
+                <h3>Start with a thought.</h3>
+                <p>Velveteen will generate a continuation using the checkpoint shown in the sidebar.</p>
+                <div class="suggestions" aria-label="Example prompts">
+                  <button type="button" class="suggestion">Tell me a small story about a velvet moth.</button>
+                  <button type="button" class="suggestion">What could a network of curious machines learn?</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="composer-wrap">
+              <form id="composer-form" class="composer">
+                <label class="visually-hidden" for="message-input">Your message</label>
+                <textarea id="message-input" name="message" rows="2" maxlength="2000" placeholder="Write a prompt for Velveteen…" required></textarea>
+                <div class="composer-bottom">
+                  <span class="composer-hint"><kbd>Enter</kbd> to send <span class="hint-divider">·</span> <kbd>Shift + Enter</kbd> for a new line</span>
+                  <div class="composer-actions"><span class="char-count" id="char-count">0 / 2000</span><button class="send-button" id="send-button" type="submit"><span>Generate</span><span aria-hidden="true">↗</span></button></div>
+                </div>
+              </form>
+              <div class="request-status" id="request-status" role="status" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <details class="api-panel">
+            <summary><span class="api-summary-title"><span class="api-glyph" aria-hidden="true">⌘</span><span><strong>Local API</strong><small>Use the same model from another local tool.</small></span></span><span class="api-summary-action">View endpoints <span aria-hidden="true">⌄</span></span></summary>
+            <div class="api-content">
+              <div class="api-base"><span>BASE URL</span><code id="api-base-url">http://127.0.0.1:8000</code></div>
+              <div class="endpoint-row"><span class="method get">GET</span><code>/api/health</code><span>Loaded checkpoint status</span></div>
+              <div class="endpoint-row"><span class="method get">GET</span><code>/api</code><span>Endpoint overview and request limits</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/chat</code><span>Message plus recent transcript</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/generate</code><span>Raw text prompt generation</span></div>
+              <p class="api-footnote">JSON requests only. The API binds to <code>127.0.0.1</code> and accepts local browser origins.</p>
+            </div>
+          </details>
+          <footer class="page-footer"><span>Built for experiments, not benchmarks.</span><span id="footer-model">Waiting for local model status</span></footer>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

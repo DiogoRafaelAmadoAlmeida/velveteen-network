@@ -30,6 +30,25 @@ Generate a short sample:
 
     velveteen generate --run artifacts/seed-run --prompt "Velveteen Network"
 
+## Local dashboard and API
+
+Start the browser dashboard with the local checkpoint:
+
+    velveteen serve --run artifacts/seed-run --port 8000
+
+Open <http://127.0.0.1:8000>. Stop the server with Ctrl-C. The server verifies and loads the checkpoint at startup, binds only to `127.0.0.1`, and uses Python's standard-library HTTP server; no additional package is required. Prompts are processed locally. The conversation transcript stays in browser memory and is not saved by the server.
+
+The dashboard offers a chat-style view, but the model is only trained for next-token prediction, not conversation. Its short smoke-training run can produce incoherent replies. The browser sends the recent transcript with each request; generation uses only the last tokens that fit the checkpoint's context window. Starting a new conversation clears the browser transcript.
+
+The JSON API is served from the same origin:
+
+- `GET /api` lists endpoints and limits.
+- `GET /api/health` reports the loaded checkpoint and model configuration.
+- `POST /api/chat` accepts `{"message":"...","history":[]}` and returns a generated `reply`.
+- `POST /api/generate` accepts `{"prompt":"..."}` and returns generated `text`.
+
+Generation options such as `max_new_tokens`, `temperature`, `top_k`, `top_p`, and `seed` are optional on both POST endpoints. Request sizes and token counts are bounded. The server does not enable CORS or listen on a network interface.
+
 Run component tests:
 
     python -m pytest

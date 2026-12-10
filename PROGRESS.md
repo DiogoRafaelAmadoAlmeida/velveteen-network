@@ -9,6 +9,7 @@ Updated: 2026-12-10
 - Created this independent Git repository and established Phase 1 boundaries.
 - Reviewed current PyTorch/Python install guidance, Safetensors serialization docs, Holochain 0.7 compatibility/validation docs, and primary research on FedAvg, gossip SGD, D-PSGD, DiLoCo-based decentralized training, collaborative inference, model merging, continual learning, and unlearning. See RESEARCH.md.
 - Completed a metadata-only Holochain hApp: integrity and coordinator zomes, immutable dataset and contribution entries, dataset-indexed lookup, WASM builds, and packed DNA/hApp bundles.
+- Added an initial local dashboard and JSON API. The Python standard-library server verifies a local checkpoint, binds to loopback, serves the dashboard, and exposes health, chat-style generation, and raw-prompt generation endpoints without adding dependencies or persisting prompts.
 
 ## Current implementation status
 
@@ -23,6 +24,7 @@ Phase 1 proof of concept is implemented and exercised locally.
 - Tests: 8 tests pass, including Unicode/BPE, dataset size caps and tamper detection, causal attention, generation, checkpoint recovery/resume, RNG restoration, and checkpoint artifact tampering.
 - Holochain: the coordinator publishes and reads provenance/contribution records; integrity validation checks structure, dataset references, index links, and immutability. `cargo test --workspace --locked --offline` passes 2 Rust validation tests; both WASM zomes compile and the DNA/hApp bundles pack successfully.
 - Holochain runtime: a sandbox install was attempted, but the conductor could not bind its Iroh socket under the current execution restrictions. No running-conductor zome call or multi-node test has completed.
+- Dashboard/API: the interface keeps transcript state in browser memory; each response is generated locally from the recent transcript. The model remains a small next-token prototype and is not chat fine-tuned.
 
 The host differs slightly from the original machine description: the observed CPU is Intel Core i7-7500U, and the OS reports AlmaLinux 10.3 (not i7-7600U / AlmaLinux 10.2). The installed runtime is Python 3.12.16 with glibc 2.39. The selected CPU PyTorch wheel reports CUDA unavailable.
 
@@ -57,7 +59,7 @@ Seed smoke run: 20 steps, batch size 4, context length 64, 5,120 input tokens by
 ## Known issues
 
 - The included fixture is not a broad training corpus; no larger openly licensed corpus has been prepared.
-- No peer artifact transfer, distributed aggregation, running-conductor zome call, two-node Holochain run, API, or dashboard exists.
+- No peer artifact transfer, distributed aggregation, running-conductor zome call, two-node Holochain run, production corpus, or conversation-tuned model exists.
 - Checkpoints include optimizer state and CPU RNG states; the generated sample quality is very low and not benchmarked.
 - Package versions are pinned for the initial CPU setup; accelerator variants for future GPU participants need separate lock profiles.
 
@@ -68,3 +70,4 @@ Seed smoke run: 20 steps, batch size 4, context length 64, 5,120 input tokens by
 3. Run a single-conductor zome-call smoke test where local Iroh socket binding is available.
 4. Demonstrate two independent conductors and peer discovery before implementing distributed aggregation.
 5. Specify and evaluate contribution compatibility, privacy, poisoning resistance, and aggregation policy.
+6. Exercise the local dashboard with later checkpoints and refine the conversation prompt format as model quality improves.

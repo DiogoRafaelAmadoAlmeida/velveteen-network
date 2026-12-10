@@ -16,6 +16,12 @@ Velveteen starts as a local-first model trained from random initialization. The 
 
 The implementation uses PyTorch for tensor math and autograd, but model layers, data handling, tokenization, training, sampling, and checkpoint structure are written specifically for this project.
 
+## Local dashboard and API
+
+`velveteen serve` loads and verifies one local Safetensors checkpoint, then serves a same-origin browser dashboard and JSON API from Python's standard-library HTTP server. The server binds to `127.0.0.1` only. It exposes health metadata, raw-prompt generation, and chat-style generation over a caller-supplied recent transcript. It does not persist prompts or transcript state, enable cross-origin access, or call a hosted model service. The browser keeps transcript state in memory and sends it only to the loopback API.
+
+The dashboard is an interface for experimenting with text generation, not evidence that the model can hold a conversation. The prototype model is trained for next-token prediction on a tiny fixture and is not instruction tuned. Its replies may be incoherent; the recent transcript can also exceed the model's short context and be truncated by generation.
+
 ## Model lineage
 
 A checkpoint is identified by the digest of its canonical JSON metadata and tensor files. A contribution should name parent checkpoint IDs, architecture version, tokenizer lineage, data provenance, training settings, and evaluation results. Branches remain distinct until an evaluation policy explicitly adopts a candidate. Rollback selects a previous immutable checkpoint; it does not erase knowledge from other copies.

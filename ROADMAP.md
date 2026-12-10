@@ -44,7 +44,7 @@
 
 ## Phase 6 — Public release
 
-- [ ] Complete dashboard and local API.
+- [x] Add an initial loopback-only dashboard and local JSON API.
 - [ ] Add install packaging and reproducible multi-node demos.
 - [ ] Publish technical documentation and a research report.
 - [ ] Consider artifact publication only after explicit authorization.
