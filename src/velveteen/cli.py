@@ -64,6 +64,12 @@ def _parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="run the local dashboard and JSON API")
     serve.add_argument("--run", type=Path, default=Path("artifacts/seed-run"))
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--network-status-file",
+        type=Path,
+        default=Path("artifacts/peer-node/network-status.json"),
+        help="peer-node status file written by `velveteen peer run`",
+    )
 
     identity = commands.add_parser("identity", help="create or inspect a local Ed25519 agent identity")
     identity_commands = identity.add_subparsers(dest="identity_command", required=True)
@@ -127,6 +133,12 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--base-run", type=Path, required=True)
     run_peer.add_argument("--shared-dir", type=Path, required=True)
     run_peer.add_argument("--incoming-dir", type=Path, required=True)
+    run_peer.add_argument(
+        "--network-status-file",
+        type=Path,
+        default=Path("artifacts/peer-node/network-status.json"),
+        help="write live connected-node status for the dashboard",
+    )
     run_peer.add_argument(
         "--trusted-agent", dest="trusted_agents", action="append", default=[],
         help="allowlist an agent ID for automatic transfers; omit to start in deny-all mode",
@@ -277,7 +289,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "serve":
         from .server import serve
 
-        serve(args.run, args.port)
+        serve(args.run, args.port, args.network_status_file)
         return 0
     if args.command == "identity":
         from .identity import agent_id_from_public_key, create_identity, load_identity, public_key_bytes
@@ -363,6 +375,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 base_run=args.base_run,
                 shared_dir=args.shared_dir,
                 incoming_dir=args.incoming_dir,
+                network_status_file=args.network_status_file,
                 trusted_agent_ids=set(args.trusted_agents),
                 holochain=client,
                 poll_interval=args.poll_interval,

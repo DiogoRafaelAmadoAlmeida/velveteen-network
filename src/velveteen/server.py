@@ -4,6 +4,7 @@ import json
 import math
 import secrets
 import threading
+import time
 import unicodedata
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,8 @@ MAX_HISTORY_MESSAGES = 12
 MAX_HISTORY_CHARS = 8_000
 MAX_GENERATED_TOKENS = 128
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+DEFAULT_NETWORK_STATUS_FILE = Path("artifacts/peer-node/network-status.json")
+MAX_CONNECTED_NODES = 10_001
 
 
 class RequestError(Exception):
@@ -99,8 +102,9 @@ class LocalHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 16
 
-    def __init__(self, port: int, runtime: ModelRuntime) -> None:
+    def __init__(self, port: int, runtime: ModelRuntime, network_status_file: Path) -> None:
         self.runtime = runtime
+        self.network_status_file = network_status_file.expanduser()
         super().__init__(("127.0.0.1", port), LocalRequestHandler)
 
 
@@ -164,6 +168,48 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             return False
 
+    def _network_status(self) -> dict[str, Any]:
+        path = self.server.network_status_file  # type: ignore[attr-defined]
+        offline = {
+            "status": "offline",
+            "connected_nodes": 0,
+            "checkpoint_id": None,
+            "updated_at_unix_seconds": None,
+        }
+        try:
+            info = path.lstat()
+            if not path.is_file() or path.is_symlink() or info.st_size > 4_096:
+                return offline
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or data.get("schema_version") != 1:
+                return offline
+            count = data.get("connected_nodes")
+            updated = data.get("updated_at_unix_seconds")
+            valid_until = data.get("valid_until_unix_seconds")
+            checkpoint_id = data.get("checkpoint_id")
+            if (isinstance(count, bool) or not isinstance(count, int)
+                    or not 1 <= count <= MAX_CONNECTED_NODES
+                    or isinstance(updated, bool) or not isinstance(updated, int)
+                    or isinstance(valid_until, bool) or not isinstance(valid_until, int)
+                    or not isinstance(checkpoint_id, str)
+                    or not checkpoint_id.startswith("sha256:") or len(checkpoint_id) != 71):
+                return offline
+            if valid_until <= int(time.time()):
+                return {
+                    **offline,
+                    "status": "stale",
+                    "updated_at_unix_seconds": updated,
+                    "checkpoint_id": checkpoint_id,
+                }
+            return {
+                "status": "online",
+                "connected_nodes": count,
+                "checkpoint_id": checkpoint_id,
+                "updated_at_unix_seconds": updated,
+            }
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return offline
+
     def do_GET(self) -> None:
         if not self._host_is_local():
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
@@ -177,7 +223,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "local_only": True,
                 "endpoints": [
                     {"method": "GET", "path": "/api", "description": "API overview"},
-                    {"method": "GET", "path": "/api/health", "description": "Loaded model and checkpoint status"},
+                    {"method": "GET", "path": "/api/health", "description": "Model, checkpoint, and connected-node status"},
                     {"method": "POST", "path": "/api/chat", "description": "Generate a reply from a message and recent transcript"},
                     {"method": "POST", "path": "/api/generate", "description": "Generate text from a raw prompt"},
                 ],
@@ -195,6 +241,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "checkpoint_id": self.runtime.metadata.get("checkpoint_id"),
                 "step": self.runtime.metadata.get("step"),
                 "dataset_id": self.runtime.metadata.get("dataset_id"),
+                "network": self._network_status(),
                 "model": {
                     "architecture": self.runtime.model.config.architecture_version,
                     "context_length": self.runtime.model.config.context_length,
@@ -357,11 +404,15 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(500, "generation_failed", "Generation failed. Check the local server terminal for details.")
 
 
-def serve(run_dir: Path, port: int = 8000) -> None:
+def serve(
+    run_dir: Path,
+    port: int = 8000,
+    network_status_file: Path = DEFAULT_NETWORK_STATUS_FILE,
+) -> None:
     if not 1 <= port <= 65_535:
         raise ValueError("port must be between 1 and 65535")
     runtime = ModelRuntime.load(run_dir)
-    server = LocalHTTPServer(port, runtime)
+    server = LocalHTTPServer(port, runtime, network_status_file)
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
     print("Local API: http://127.0.0.1:{}/api".format(port), flush=True)
     print(f"Checkpoint: {runtime.metadata.get('checkpoint_id')} (step {runtime.metadata.get('step')})", flush=True)

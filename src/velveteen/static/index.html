@@ -53,7 +53,13 @@
           <section class="conversation-card" aria-label="Conversation">
             <div class="conversation-head">
               <div><span class="conversation-kicker">YOUR SESSION</span><h2 id="conversation-title">A new conversation</h2></div>
-              <span class="session-badge"><span aria-hidden="true">●</span> PRIVATE TO THIS BROWSER</span>
+              <div class="conversation-badges">
+                <span class="network-badge" id="network-badge" title="This node and trusted peers responding on the same training checkpoint.">
+                  <span class="network-indicator" id="network-dot" aria-hidden="true"></span>
+                  <span>Nodes connected: <strong id="connected-nodes">—</strong></span>
+                </span>
+                <span class="session-badge"><span aria-hidden="true">●</span> PRIVATE TO THIS BROWSER</span>
+              </div>
             </div>
 
             <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text">

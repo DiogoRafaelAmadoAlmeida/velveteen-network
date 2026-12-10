@@ -38,12 +38,14 @@ Start the browser dashboard with the local checkpoint:
 
 Open <http://127.0.0.1:8000>. Stop the server with Ctrl-C. The server verifies and loads the checkpoint at startup, binds only to `127.0.0.1`, and uses Python's standard-library HTTP server; no additional package is required. Prompts are processed locally. The conversation transcript stays in browser memory and is not saved by the server.
 
+The conversation panel shows **Nodes connected**: this machine plus trusted peers that answered an authenticated status request and are using the same base checkpoint for contribution exchange. The peer service writes this status to `artifacts/peer-node/network-status.json`; the dashboard reads that same path by default. If you choose another path, pass it to both `velveteen peer run --network-status-file ...` and `velveteen serve --network-status-file ...`. The count is refreshed on the peer service's polling interval and does not indicate that optimizer steps are running at that exact moment.
+
 The dashboard offers a chat-style view, but the model is only trained for next-token prediction, not conversation. Its short smoke-training run can produce incoherent replies. The browser sends the recent transcript with each request; generation uses only the last tokens that fit the checkpoint's context window. Starting a new conversation clears the browser transcript.
 
 The JSON API is served from the same origin:
 
 - `GET /api` lists endpoints and limits.
-- `GET /api/health` reports the loaded checkpoint and model configuration.
+- `GET /api/health` reports the loaded checkpoint, model configuration, and `network.connected_nodes` (`0` when the peer node is offline or its status expires).
 - `POST /api/chat` accepts `{"message":"...","history":[]}` and returns a generated `reply`.
 - `POST /api/generate` accepts `{"prompt":"..."}` and returns generated `text`.
 
@@ -99,6 +101,8 @@ Create an Ed25519 agent identity and share its displayed ID with the participant
 Start the peer service. Replace the URL and trust IDs with addresses and IDs for your network. The first run publishes the identity binding; the service refreshes expiring profile entries and polls for trusted contributions. You may omit `--trusted-agent` while waiting for collaborators; the node will publish its profile but reject all peer requests until you restart it with allowed agent IDs:
 
     velveteen peer run --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --bind 0.0.0.0 --port 8443 --advertise-url https://your-reachable-hostname:8443 --tls-certificate artifacts/peer.crt --tls-private-key artifacts/peer.key --identity artifacts/agents/agent-a.ed25519 --base-run artifacts/seed-run --shared-dir artifacts/peer-shared --incoming-dir artifacts/peer-incoming --trusted-agent sha256:PEER_AGENT_ID
+
+The peer service also serves an authenticated `/v1/status` endpoint for trusted peers and writes the dashboard's live node count to `artifacts/peer-node/network-status.json` by default. A peer counts only if it responds over its Holochain-published, certificate-pinned HTTPS endpoint and reports the same base checkpoint.
 
 Repeat on each participant, adding the other agents' IDs to each operator's `--trusted-agent` list. Keep the process running and make the HTTPS port reachable through the participant's firewall/NAT/VPN.
 

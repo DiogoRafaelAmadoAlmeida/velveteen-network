@@ -77,6 +77,12 @@ h1 em { color: var(--mint); font-weight: 400; }
 .conversation-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 76px; padding: 15px 20px; border-bottom: 1px solid var(--line); }
 .conversation-kicker { color: #718078; font-size: 8px; font-weight: 740; letter-spacing: .17em; }
 .conversation-head h2 { margin: 5px 0 0; color: #e2e8e1; font: 400 17px/1.2 Georgia, serif; }
+.conversation-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; }
+.network-badge { display: inline-flex; align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid rgba(188, 223, 200, .12); border-radius: 5px; color: #a4b4a8; font-size: 9px; white-space: nowrap; }
+.network-badge strong { color: #d6e5d8; font-size: 10px; font-weight: 700; }
+.network-indicator { width: 6px; height: 6px; border-radius: 50%; background: #d6b97f; }
+.network-indicator.online { background: #86c79b; box-shadow: 0 0 8px rgba(134, 199, 155, .5); }
+.network-indicator.offline { background: #8b948d; }
 .session-badge { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid rgba(134, 199, 155, .12); border-radius: 5px; color: #81958a; font-size: 8px; font-weight: 700; letter-spacing: .075em; white-space: nowrap; }
 .session-badge span { color: #7fb88e; font-size: 6px; }
 .messages { display: flex; flex-direction: column; gap: 18px; min-height: 300px; max-height: 52vh; overflow-y: auto; padding: 24px clamp(16px, 4vw, 35px); scrollbar-color: #435249 transparent; scrollbar-width: thin; }
@@ -177,7 +183,10 @@ kbd { padding: 2px 4px; border: 1px solid rgba(209, 228, 213, .12); border-radiu
   .new-chat-button { gap: 5px; padding: 7px 8px; font-size: 9px; }
   .intro-copy { font-size: 12px; }
   .conversation-head { padding: 13px 14px; }
+  .conversation-head { flex-wrap: wrap; align-items: flex-start; }
   .conversation-head h2 { font-size: 15px; }
+  .conversation-badges { gap: 5px; }
+  .network-badge { gap: 5px; padding: 6px; font-size: 8px; }
   .session-badge { max-width: 115px; overflow: hidden; text-overflow: ellipsis; }
   .messages { padding: 18px 12px; }
   .message-row { max-width: 100%; }

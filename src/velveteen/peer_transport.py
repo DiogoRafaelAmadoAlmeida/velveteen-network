@@ -13,6 +13,7 @@ import stat
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -364,12 +365,14 @@ class PeerRuntime:
         trusted_agent_ids: set[str],
         profiles: dict[str, dict[str, Any]],
         store: PeerBundleStore,
+        base_checkpoint_id: str,
     ) -> None:
         self.identity = load_identity(identity_path)
         self.own_agent_id = own_agent_id
         self.own_holochain_agent_pubkey = own_holochain_agent_pubkey
         self.trusted_agent_ids = trusted_agent_ids
         self.store = store
+        self.base_checkpoint_id = base_checkpoint_id
         self._profiles = profiles
         self._profile_lock = threading.Lock()
         self._nonce_lock = threading.Lock()
@@ -459,6 +462,13 @@ class PeerRequestHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/contributions":
             self._send_json(200, {"contributions": self.runtime.store.list()})
+            return
+        if parsed.path == "/v1/status":
+            self._send_json(200, {
+                "status": "online",
+                "agent_id": self.runtime.own_agent_id,
+                "checkpoint_id": self.runtime.base_checkpoint_id,
+            })
             return
         prefix = "/v1/contributions/"
         if not parsed.path.startswith(prefix):
@@ -659,10 +669,11 @@ def _https_get(
     identity: Any,
     path: str,
     maximum_bytes: int,
+    timeout_seconds: float = PEER_TIMEOUT_SECONDS,
 ) -> bytes:
     host, port = _validate_endpoint(profile["endpoint_url"])
     context = ssl._create_unverified_context()
-    connection = http.client.HTTPSConnection(host, port, timeout=PEER_TIMEOUT_SECONDS, context=context)
+    connection = http.client.HTTPSConnection(host, port, timeout=timeout_seconds, context=context)
     try:
         connection.connect()
         if connection.sock is None:
@@ -700,6 +711,104 @@ def _https_get(
         return body
     finally:
         connection.close()
+
+
+def _peer_is_connected(
+    *,
+    agent_id: str,
+    profile: dict[str, Any],
+    own_profile: dict[str, Any],
+    identity: Any,
+    checkpoint_id: str,
+) -> bool:
+    try:
+        raw = _https_get(
+            profile=profile,
+            own_profile=own_profile,
+            identity=identity,
+            path="/v1/status",
+            maximum_bytes=4_096,
+            timeout_seconds=2.0,
+        )
+        status = json.loads(raw.decode("utf-8"))
+        return (
+            isinstance(status, dict)
+            and status.get("status") == "online"
+            and status.get("agent_id") == agent_id
+            and status.get("checkpoint_id") == checkpoint_id
+        )
+    except Exception:
+        return False
+
+
+def _connected_agents(
+    *,
+    profiles: dict[str, dict[str, Any]],
+    trusted_agent_ids: set[str],
+    own_agent_id: str,
+    own_profile: dict[str, Any],
+    identity: Any,
+    checkpoint_id: str,
+) -> set[str]:
+    candidates = [
+        (agent_id, profiles[agent_id])
+        for agent_id in sorted(trusted_agent_ids)
+        if agent_id != own_agent_id and agent_id in profiles
+    ]
+    if not candidates:
+        return set()
+    connected: set[str] = set()
+    with ThreadPoolExecutor(max_workers=min(32, len(candidates))) as pool:
+        futures = {
+            pool.submit(
+                _peer_is_connected,
+                agent_id=agent_id,
+                profile=profile,
+                own_profile=own_profile,
+                identity=identity,
+                checkpoint_id=checkpoint_id,
+            ): agent_id
+            for agent_id, profile in candidates
+        }
+        for future in as_completed(futures):
+            if future.result():
+                connected.add(futures[future])
+    return connected
+
+
+def _write_network_status(
+    status_file: str | Path,
+    *,
+    checkpoint_id: str,
+    connected_nodes: int,
+    poll_interval: int,
+    online: bool = True,
+) -> None:
+    path = Path(status_file).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise ValueError("network status path must not be a symbolic link")
+    now = int(time.time())
+    payload = {
+        "schema_version": 1,
+        "checkpoint_id": checkpoint_id,
+        "connected_nodes": connected_nodes if online else 0,
+        "updated_at_unix_seconds": now,
+        "valid_until_unix_seconds": now + max(120, poll_interval * 2 + 30) if online else now,
+    }
+    file_descriptor, temporary_name = tempfile.mkstemp(prefix=".network-status-", dir=path.parent)
+    try:
+        os.fchmod(file_descriptor, 0o600)
+        with os.fdopen(file_descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, separators=(",", ":"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
 
 
 def _check_holochain_contribution(record: dict[str, Any], manifest: dict[str, Any], profile: dict[str, Any]) -> None:
@@ -828,6 +937,7 @@ def run_peer_node(
     base_run: str | Path,
     shared_dir: str | Path,
     incoming_dir: str | Path,
+    network_status_file: str | Path = "artifacts/peer-node/network-status.json",
     trusted_agent_ids: set[str],
     holochain: HolochainClient,
     poll_interval: int = 60,
@@ -835,6 +945,8 @@ def run_peer_node(
 ) -> None:
     if not 15 <= poll_interval <= 3_600:
         raise ValueError("peer poll interval must be between 15 and 3600 seconds")
+    if len(trusted_agent_ids) > MAX_PEER_PROFILES:
+        raise ValueError(f"peer trust allowlist exceeds {MAX_PEER_PROFILES} agents")
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
@@ -846,6 +958,10 @@ def run_peer_node(
     identity = load_identity(identity_path)
     own_agent_id = agent_id_from_public_key(public_key_bytes(identity))
     own_holochain_agent = holochain.local_agent_pubkey()
+    _, base_metadata = read_checkpoint_metadata(base_run)
+    base_checkpoint_id = base_metadata.get("checkpoint_id")
+    if not _is_sha256_id(base_checkpoint_id):
+        raise ValueError("base checkpoint metadata contains an invalid checkpoint ID")
     own_profile_value = _peer_profile(
         identity_path=identity_path,
         endpoint_url=advertise_url,
@@ -881,6 +997,7 @@ def run_peer_node(
         trusted_agent_ids=trusted_agent_ids,
         profiles=profiles,
         store=store,
+        base_checkpoint_id=base_checkpoint_id,
     )
     server = PeerHTTPServer(bind, port, runtime)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -903,6 +1020,20 @@ def run_peer_node(
         # Keep our freshly published binding locally available while the DHT record propagates.
         profiles[own_agent_id] = active_own_profile
         runtime.update_profiles(profiles)
+        connected = _connected_agents(
+            profiles=profiles,
+            trusted_agent_ids=trusted_agent_ids,
+            own_agent_id=own_agent_id,
+            own_profile=active_own_profile,
+            identity=identity,
+            checkpoint_id=base_checkpoint_id,
+        )
+        _write_network_status(
+            network_status_file,
+            checkpoint_id=base_checkpoint_id,
+            connected_nodes=1 + len(connected),
+            poll_interval=poll_interval,
+        )
     except Exception:
         server.server_close()
         raise
@@ -926,6 +1057,20 @@ def run_peer_node(
                 profiles_now = _profile_map(holochain.list_peer_profiles())
                 profiles_now[own_agent_id] = profiles[own_agent_id]
                 runtime.update_profiles(profiles_now)
+                connected = _connected_agents(
+                    profiles=profiles_now,
+                    trusted_agent_ids=trusted_agent_ids,
+                    own_agent_id=own_agent_id,
+                    own_profile=profiles[own_agent_id],
+                    identity=identity,
+                    checkpoint_id=base_checkpoint_id,
+                )
+                _write_network_status(
+                    network_status_file,
+                    checkpoint_id=base_checkpoint_id,
+                    connected_nodes=1 + len(connected),
+                    poll_interval=poll_interval,
+                )
                 store.refresh()
                 sync_result = sync_contributions(
                     base_run=base_run,
@@ -970,3 +1115,10 @@ def run_peer_node(
         server.shutdown()
         server.server_close()
         worker.join(timeout=5)
+        _write_network_status(
+            network_status_file,
+            checkpoint_id=base_checkpoint_id,
+            connected_nodes=0,
+            poll_interval=poll_interval,
+            online=False,
+        )

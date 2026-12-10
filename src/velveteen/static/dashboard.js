@@ -19,6 +19,9 @@ const elements = {
   modelDetail: document.querySelector("#model-detail"),
   footerModel: document.querySelector("#footer-model"),
   apiBase: document.querySelector("#api-base-url"),
+  connectedNodes: document.querySelector("#connected-nodes"),
+  networkBadge: document.querySelector("#network-badge"),
+  networkDot: document.querySelector("#network-dot"),
 };
 
 function showStatus(message, isError = false) {
@@ -92,6 +95,7 @@ async function loadHealth() {
     const response = await fetch("/api/health", { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("The local model did not respond.");
     const health = await response.json();
+    updateNetworkStatus(health.network);
     state.contextLength = health.model.context_length;
     elements.modelDot.classList.add("ready");
     elements.modelStatus.textContent = "Ready on this machine";
@@ -106,8 +110,24 @@ async function loadHealth() {
     elements.modelStep.textContent = "Start the local server";
     elements.modelDetail.textContent = "Run velveteen serve with a trained checkpoint.";
     elements.footerModel.textContent = "Waiting for local model status";
+    updateNetworkStatus({ status: "offline", connected_nodes: 0 });
     showStatus(error.message || "Could not connect to the local model.", true);
+  } finally {
+    window.setTimeout(loadHealth, 30_000);
   }
+}
+
+function updateNetworkStatus(network) {
+  const connected = Number.isSafeInteger(network?.connected_nodes) && network.connected_nodes >= 0
+    ? network.connected_nodes
+    : 0;
+  const online = network?.status === "online";
+  elements.connectedNodes.textContent = connected.toLocaleString();
+  elements.networkDot.classList.toggle("online", online);
+  elements.networkDot.classList.toggle("offline", !online);
+  elements.networkBadge.title = online
+    ? "This node and trusted peers responding on the same training checkpoint."
+    : "Peer node is offline or its status has expired. Start `velveteen peer run` to publish live node status.";
 }
 
 async function sendMessage(message) {

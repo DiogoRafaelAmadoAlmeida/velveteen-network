@@ -11,6 +11,7 @@ Updated: 2026-12-10
 - Completed a Holochain hApp with immutable dataset, peer-profile, and contribution entries; dataset, peer, and parent-checkpoint lookup; WASM zomes; and packed DNA/hApp bundles.
 - Added an initial local dashboard and JSON API. The Python standard-library server verifies a local checkpoint, binds to loopback, serves the dashboard, and exposes health, chat-style generation, and raw-prompt generation endpoints without adding dependencies or persisting prompts.
 - Added local multi-agent contribution and aggregation plus automatic peer discovery/transport: Ed25519-signed content-addressed deltas, Holochain-authored peer profiles with a signed Ed25519-to-Holochain identity proof, HTTPS certificate pinning, replay-protected requests, explicit trust allowlists, bounded downloads, metadata/hash/tensor checks, deterministic uniform averaging, and a shared validation-loss regression gate.
+- Added a live connected-node count to the dashboard and `/api/health`. It includes the local peer node and trusted peers that answer an authenticated, certificate-pinned status request while advertising the same base checkpoint. It measures peer reachability, not active optimizer steps; a stopped or expired peer service reports zero.
 
 ## Current implementation status
 
