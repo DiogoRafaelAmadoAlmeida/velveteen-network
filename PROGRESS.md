@@ -56,7 +56,7 @@ Seed smoke run: 20 steps, batch size 4, context length 64, 5,120 input tokens by
 - Holochain validation: 2 Rust unit tests passed for valid records and malformed hash/split/count rejection.
 - Holochain WASM build: `RUSTFLAGS='--cfg getrandom_backend="custom"' cargo build --workspace --release --target wasm32-unknown-unknown --offline` passed.
 - Holochain packaging: `hc dna pack holochain/dna` and `hc app pack holochain/happ` both passed. The bundles are `holochain/dna/velveteen.dna` and `holochain/happ/velveteen_network.happ`.
-- Updated peer-enabled bundle IDs: DNA hash `uhC0kLY_eA8yHHIBivdQ0FiQI6V1sMOn_5CkPCuu4iUN_sl8Ahdr4`; DNA SHA-256 `9f8b89384fc5cc249ab4efb7052b495ceaf19ef556722aeb641c7da922f3b9a1`; hApp SHA-256 `4a5263e4e7aed6c6f153ac997f6b97129f1994814d77d8b3cafd386f87c2f7f4`.
+- Updated peer-enabled bundle IDs: DNA hash `uhC0kZSPtYH00viAcGdikuz7qu8aAWEVwfUNtLnFFXZJFQ5k9Ibxh`; DNA SHA-256 `085049e45dab7db377acb33a95fd2771d53a12820f6953a53ab40b530a034535`; hApp SHA-256 `d0435655b3c5cd214fa69c99aaa659e8a2453279bddac6a71a41b12cadf9d80b`.
 - Runtime sandbox attempt failed with `Failed to bind iroh endpoint` / `Operation not permitted`; the limitation is the execution environment's socket permission, not a reported manifest or WASM validation error. `cargo fmt --all -- --check` was unavailable because `rustfmt` is not installed.
 
 ## Known issues

@@ -104,19 +104,25 @@ class HolochainClient:
     def __init__(
         self,
         *,
+        admin_url: str,
         app_url: str,
         token_file: str | Path,
         role_name: str = "velveteen",
     ) -> None:
+        self.admin_url = admin_url
         self.app_url = app_url
-        self.app_token = read_secret_file(token_file)
+        self.token_path = Path(token_file).expanduser()
+        self.app_token = read_secret_file(self.token_path)
+        self.signing_credentials_path = self.token_path.resolve().with_suffix(".signing.token")
         self.role_name = role_name
 
     def call(self, operation: str, **payload: Any) -> Any:
         return call_holochain({
             "operation": operation,
+            "admin_url": self.admin_url,
             "app_url": self.app_url,
             "app_token": self.app_token,
+            "signing_credentials_file": str(self.signing_credentials_path),
             "role_name": self.role_name,
             **payload,
         })

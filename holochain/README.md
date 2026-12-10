@@ -15,9 +15,9 @@ From the repository root:
 
 `velveteen.dna` and `velveteen_network.happ` are built bundles. Rebuild them after changing zome code.
 
-Current DNA hash: `uhC0kLY_eA8yHHIBivdQ0FiQI6V1sMOn_5CkPCuu4iUN_sl8Ahdr4`.
-Current DNA SHA-256: `9f8b89384fc5cc249ab4efb7052b495ceaf19ef556722aeb641c7da922f3b9a1`.
-Current hApp SHA-256: `4a5263e4e7aed6c6f153ac997f6b97129f1994814d77d8b3cafd386f87c2f7f4`.
+Current DNA hash: `uhC0kZSPtYH00viAcGdikuz7qu8aAWEVwfUNtLnFFXZJFQ5k9Ibxh`.
+Current DNA SHA-256: `085049e45dab7db377acb33a95fd2771d53a12820f6953a53ab40b530a034535`.
+Current hApp SHA-256: `d0435655b3c5cd214fa69c99aaa659e8a2453279bddac6a71a41b12cadf9d80b`.
 
 ## Zome calls
 
@@ -38,7 +38,7 @@ Integrity validation rejects malformed identifiers, oversized or empty provenanc
 
 ## Peer transport
 
-The Python `velveteen peer` commands use the Node bridge in `client/bridge.mjs` and the pinned `@holochain/client` package. Install dependencies with `npm ci --prefix holochain/client`. Each participant needs the same packed hApp installed on a running conductor and an app WebSocket token generated through the conductor's admin interface. The direct bundle service uses HTTPS with certificate fingerprint pinning; Holochain carries the discovery metadata, not the tensor files. `velveteen peer run` periodically reads profiles and contributions, serves local bundles to explicitly allowlisted peers, and verifies downloads before saving them.
+The Python `velveteen peer` commands use the Node bridge in `client/bridge.mjs` and the pinned `@holochain/client` package. Install dependencies with `npm ci --prefix holochain/client`. Each participant needs the same packed hApp installed on a running conductor and an app WebSocket token generated through the conductor's admin interface. The bridge creates a limited zome-call signing capability on first use and saves its credentials in a private `*.signing.token` file beside the app token. The direct bundle service uses HTTPS with certificate fingerprint pinning; Holochain carries the discovery metadata, not the tensor files. `velveteen peer run` periodically reads profiles and contributions, serves local bundles to explicitly allowlisted peers, and verifies downloads before saving them.
 
 ## Runtime status
 

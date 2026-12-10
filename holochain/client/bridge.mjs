@@ -1,9 +1,12 @@
-import { readFileSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import {
   AdminWebsocket,
   AppWebsocket,
   decodeHashFromBase64,
   encodeHashToBase64,
+  generateSigningKeyPair,
+  randomCapSecret,
+  setSigningCredentials,
 } from "@holochain/client";
 
 const input = JSON.parse(readFileSync(0, "utf8"));
@@ -55,6 +58,85 @@ async function callZome(cellId, fnName, payload) {
   });
 }
 
+function readSigningCredentials(cellId) {
+  const path = input.signing_credentials_file;
+  let info;
+  try {
+    info = lstatSync(path);
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  if (!info.isFile() || (info.mode & 0o077) !== 0) {
+    throw new Error("Holochain zome signing credentials must be a regular mode-600 file.");
+  }
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  const credentials = {
+    capSecret: Uint8Array.from(Buffer.from(saved.cap_secret, "base64")),
+    keyPair: {
+      publicKey: Uint8Array.from(Buffer.from(saved.public_key, "base64")),
+      privateKey: Uint8Array.from(Buffer.from(saved.private_key, "base64")),
+    },
+    signingKey: decodeHashFromBase64(saved.signing_key),
+  };
+  setSigningCredentials(cellId, credentials);
+  return credentials;
+}
+
+async function ensureSigningCredentials(cellId) {
+  if (readSigningCredentials(cellId)) return;
+  if (!adminClient) {
+    adminClient = await AdminWebsocket.connect({
+      url: new URL(input.admin_url),
+      wsClientOptions: { origin: "http://localhost" },
+    });
+  }
+  const [keyPair, signingKey] = await generateSigningKeyPair(cellId[1]);
+  const capSecret = await randomCapSecret();
+  await adminClient.client.request({
+    type: "grant_zome_call_capability",
+    value: {
+      cell_id: cellId,
+      cap_grant: {
+        tag: "velveteen-peer-service",
+        constraint: {
+          type: "assigned",
+          value: { secret: capSecret, assignees: [signingKey] },
+        },
+        grant: {
+          functions: {
+            type: "listed",
+            value: [
+              ["velveteen_coordinator", "get_all_peer_profiles"],
+              ["velveteen_coordinator", "get_dataset_provenance_records"],
+              ["velveteen_coordinator", "get_model_contributions_for_parent"],
+              ["velveteen_coordinator", "publish_agent_peer_profile"],
+              ["velveteen_coordinator", "publish_dataset_provenance"],
+              ["velveteen_coordinator", "publish_model_contribution"],
+            ],
+          },
+        },
+      },
+    },
+  });
+  const saved = {
+    cap_secret: Buffer.from(capSecret).toString("base64"),
+    public_key: Buffer.from(keyPair.publicKey).toString("base64"),
+    private_key: Buffer.from(keyPair.privateKey).toString("base64"),
+    signing_key: encodeHashToBase64(signingKey),
+  };
+  const descriptor = openSync(input.signing_credentials_file, "wx", 0o600);
+  try {
+    writeFileSync(descriptor, JSON.stringify(saved));
+    fsyncSync(descriptor);
+  } catch (error) {
+    throw error;
+  } finally {
+    closeSync(descriptor);
+  }
+  setSigningCredentials(cellId, { capSecret, keyPair, signingKey });
+}
+
 async function main() {
   if (input.operation === "issue-token") {
     adminClient = await AdminWebsocket.connect({
@@ -75,6 +157,7 @@ async function main() {
   if (input.operation === "local-agent") {
     return { agent_pub_key: hashToBase64(appClient.myPubKey) };
   }
+  await ensureSigningCredentials(cellId);
   if (input.operation === "publish-peer-profile") {
     const actionHash = await callZome(cellId, "publish_agent_peer_profile", input.profile);
     return {

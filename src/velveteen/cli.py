@@ -111,6 +111,7 @@ def _parser() -> argparse.ArgumentParser:
     issue_token.add_argument("--expiry-seconds", type=int, default=31_536_000)
 
     def add_holochain_connection(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--admin-url", required=True, help="Holochain admin WebSocket URL")
         command.add_argument("--app-url", required=True, help="Holochain app WebSocket URL")
         command.add_argument("--app-token-file", type=Path, required=True)
         command.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
@@ -347,6 +348,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .peer_transport import run_peer_node
 
             client = HolochainClient(
+                admin_url=args.admin_url,
                 app_url=args.app_url,
                 token_file=args.app_token_file,
                 role_name=args.role,
@@ -376,6 +378,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 identity_path=args.identity,
                 share_dir=args.shared_dir,
                 holochain=HolochainClient(
+                    admin_url=args.admin_url,
                     app_url=args.app_url,
                     token_file=args.app_token_file,
                     role_name=args.role,
@@ -393,6 +396,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 output_dir=args.output,
                 trusted_agent_ids=set(args.trusted_agents),
                 holochain=HolochainClient(
+                    admin_url=args.admin_url,
                     app_url=args.app_url,
                     token_file=args.app_token_file,
                     role_name=args.role,

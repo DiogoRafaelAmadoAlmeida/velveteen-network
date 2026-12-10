@@ -27,6 +27,10 @@ fn dataset_path(dataset_id: &str) -> Path {
     Path::from(format!("dataset:{dataset_id}"))
 }
 
+fn ensure_index_path(path: &Path) -> ExternResult<()> {
+    path.clone().typed(LinkTypes::Path)?.ensure()
+}
+
 fn records_for_index(path: Path, link_type: LinkTypes) -> ExternResult<Vec<Record>> {
     let links = get_links(
         LinkQuery::try_new(path.path_entry_hash()?, link_type)?,
@@ -91,8 +95,8 @@ fn dataset_provenance_record(record: Record) -> ExternResult<DatasetProvenanceRe
 pub fn publish_dataset_provenance(dataset: DatasetProvenance) -> ExternResult<ActionHash> {
     let dataset_id = dataset.dataset_id.clone();
     let dataset_action = create_entry(EntryTypes::DatasetProvenance(dataset))?;
-    let path = dataset_path(&dataset_id).typed(LinkTypes::DatasetProvenanceById)?;
-    path.ensure()?;
+    let path = dataset_path(&dataset_id);
+    ensure_index_path(&path)?;
     create_link(
         path.path_entry_hash()?,
         dataset_action.clone(),
@@ -132,17 +136,16 @@ pub fn publish_model_contribution(
         )));
     }
     let contribution_action = create_entry(EntryTypes::ModelContribution(contribution))?;
-    let path = dataset_path(&dataset_id).typed(LinkTypes::ContributionForDataset)?;
-    path.ensure()?;
+    let path = dataset_path(&dataset_id);
+    ensure_index_path(&path)?;
     create_link(
         path.path_entry_hash()?,
         contribution_action.clone(),
         LinkTypes::ContributionForDataset,
         dataset_id,
     )?;
-    let parent_path = Path::from(format!("checkpoint:{parent_checkpoint_id}"))
-        .typed(LinkTypes::ContributionsByParentCheckpoint)?;
-    parent_path.ensure()?;
+    let parent_path = Path::from(format!("checkpoint:{parent_checkpoint_id}"));
+    ensure_index_path(&parent_path)?;
     create_link(
         parent_path.path_entry_hash()?,
         contribution_action.clone(),
@@ -156,16 +159,16 @@ pub fn publish_model_contribution(
 pub fn publish_agent_peer_profile(profile: AgentPeerProfile) -> ExternResult<ActionHash> {
     let agent_id = profile.agent_id.clone();
     let profile_action = create_entry(EntryTypes::AgentPeerProfile(profile))?;
-    let path = Path::from(format!("peer:{agent_id}")).typed(LinkTypes::PeerProfilesById)?;
-    path.ensure()?;
+    let path = Path::from(format!("peer:{agent_id}"));
+    ensure_index_path(&path)?;
     create_link(
         path.path_entry_hash()?,
         profile_action.clone(),
         LinkTypes::PeerProfilesById,
         agent_id.clone(),
     )?;
-    let all_profiles = Path::from("peer-profiles").typed(LinkTypes::AllPeerProfiles)?;
-    all_profiles.ensure()?;
+    let all_profiles = Path::from("peer-profiles");
+    ensure_index_path(&all_profiles)?;
     create_link(
         all_profiles.path_entry_hash()?,
         profile_action.clone(),

@@ -78,6 +78,7 @@ pub enum EntryTypes {
 
 #[hdk_link_types]
 pub enum LinkTypes {
+    Path,
     DatasetProvenanceById,
     ContributionForDataset,
     ContributionsByParentCheckpoint,
@@ -103,10 +104,10 @@ fn is_lower_hex(value: &str, expected_len: usize) -> bool {
 }
 
 fn is_holochain_agent_key(value: &str) -> bool {
-    value.len() == 48
+    value.len() == 53
         && value
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/')
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
@@ -249,11 +250,15 @@ fn validate_index_link(
     link_type: LinkTypes,
     action: TypedAction<CreateLinkData>,
 ) -> ExternResult<ValidateCallbackResult> {
+    if matches!(link_type, LinkTypes::Path) {
+        return Ok(ValidateCallbackResult::Valid);
+    }
     let tag = match String::from_utf8(action.data.tag.0.clone()) {
         Ok(value) if is_sha256_id(&value) => value,
         _ => return Ok(invalid("index link tag must be a SHA-256 identifier")),
     };
     let expected_base: AnyLinkableHash = match link_type {
+        LinkTypes::Path => return Ok(ValidateCallbackResult::Valid),
         LinkTypes::DatasetProvenanceById | LinkTypes::ContributionForDataset => {
             Path::from(format!("dataset:{tag}")).path_entry_hash()?.into()
         }
@@ -274,6 +279,7 @@ fn validate_index_link(
     };
     let target_record = must_get_valid_record(target_hash)?;
     match link_type {
+        LinkTypes::Path => return Ok(ValidateCallbackResult::Valid),
         LinkTypes::DatasetProvenanceById => {
             let dataset = match target_record.entry().to_app_option::<DatasetProvenance>() {
                 Ok(Some(dataset)) => dataset,
