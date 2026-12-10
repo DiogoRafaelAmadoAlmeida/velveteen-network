@@ -50,7 +50,7 @@ curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/do
   --admin-url ws://127.0.0.1:8888 \
   --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token</pre></article>
-          <article class="step wide"><span class="step-number">05 · PREPARE DATA AND TRAIN</span><h3>Choose a dataset, then train locally</h3><p>Prepare text only when you have permission to use it and can state its source and license. The raw dataset stays local. Stop the dashboard from step 4, restart it with the prepared dataset path, then check the sharing consent box before pressing <strong>Train Velveteen now</strong>.</p><pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
+          <article class="step wide"><span class="step-number">05 · PREPARE DATA AND TRAIN</span><h3>Choose a dataset, then train locally</h3><p>Prepare text only when you have permission to use it and can state its source and license. The raw dataset stays local. Stop the dashboard from step 4, restart it with the prepared dataset path, then check the sharing consent box and press <strong>Train Velveteen now</strong>. That button trains locally, then automatically uploads the signed model update and publishes its Holochain metadata when training finishes; there is no separate sync button.</p><pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
   --source "Describe the source" --license "SPDX license identifier"
 velveteen serve --run artifacts/seed-run --contribute-dataset data/processed/my-data \
   --identity artifacts/agents/my-agent.ed25519 \
