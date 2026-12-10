@@ -42,8 +42,14 @@ MAX_PROFILE_FUTURE_SECONDS = 86_400
 MAX_PEER_PROFILES = 10_000
 MAX_SHARED_BUNDLES = 2_000
 MAX_SHARED_BYTES = 512 * 1024 * 1024
+MAX_INCOMING_BUNDLES = 2_000
+MAX_INCOMING_BYTES = 512 * 1024 * 1024
+MAX_DOWNLOADS_PER_SYNC = 10
 MAX_CLOCK_SKEW_SECONDS = 300
 MAX_REPLAY_NONCES = 20_000
+MAX_AGENT_REQUESTS_PER_MINUTE = 120
+MAX_ACTIVE_PEER_REQUESTS = 64
+PEER_REQUEST_SOCKET_TIMEOUT_SECONDS = 30
 PEER_TIMEOUT_SECONDS = 120
 PROFILE_SIGNATURE_DOMAIN = b"velveteen-peer-profile-v1\n"
 
@@ -363,6 +369,7 @@ class PeerRuntime:
         own_agent_id: str,
         own_holochain_agent_pubkey: str,
         trusted_agent_ids: set[str],
+        open_network: bool,
         profiles: dict[str, dict[str, Any]],
         store: PeerBundleStore,
         base_checkpoint_id: str,
@@ -371,12 +378,14 @@ class PeerRuntime:
         self.own_agent_id = own_agent_id
         self.own_holochain_agent_pubkey = own_holochain_agent_pubkey
         self.trusted_agent_ids = trusted_agent_ids
+        self.open_network = open_network
         self.store = store
         self.base_checkpoint_id = base_checkpoint_id
         self._profiles = profiles
         self._profile_lock = threading.Lock()
         self._nonce_lock = threading.Lock()
         self._seen_nonces: dict[tuple[str, str], int] = {}
+        self._request_times: dict[str, list[int]] = {}
 
     def update_profiles(self, profiles: dict[str, dict[str, Any]]) -> None:
         with self._profile_lock:
@@ -390,6 +399,17 @@ class PeerRuntime:
                     self._seen_nonces.pop(existing, None)
             if key in self._seen_nonces or len(self._seen_nonces) >= MAX_REPLAY_NONCES:
                 return False
+            recent_requests = [
+                timestamp for timestamp in self._request_times.get(agent_id, [])
+                if now - timestamp < 60
+            ]
+            if len(recent_requests) >= MAX_AGENT_REQUESTS_PER_MINUTE:
+                return False
+            recent_requests.append(now)
+            self._request_times[agent_id] = recent_requests
+            if len(self._request_times) > MAX_PEER_PROFILES:
+                oldest_agent = min(self._request_times, key=lambda agent: self._request_times[agent][-1])
+                self._request_times.pop(oldest_agent, None)
             self._seen_nonces[key] = now
             return True
 
@@ -399,7 +419,9 @@ class PeerRuntime:
         timestamp = handler.headers.get("X-Velveteen-Timestamp", "")
         nonce = handler.headers.get("X-Velveteen-Nonce", "")
         signature_hex = handler.headers.get("X-Velveteen-Signature", "")
-        if agent_id not in self.trusted_agent_ids or not _is_sha256_id(agent_id):
+        if not _is_sha256_id(agent_id):
+            return False
+        if not self.open_network and agent_id not in self.trusted_agent_ids:
             return False
         with self._profile_lock:
             profile = self._profiles.get(agent_id)
@@ -421,7 +443,7 @@ class PeerRuntime:
             )
         except (ValueError, InvalidSignature):
             return False
-        return self._take_nonce(agent_id, nonce, timestamp_int)
+        return self._take_nonce(agent_id, nonce, int(time.time()))
 
 
 class PeerHTTPServer(ThreadingHTTPServer):
@@ -431,7 +453,29 @@ class PeerHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, bind: str, port: int, runtime: PeerRuntime) -> None:
         self.runtime = runtime
+        self._request_slots = threading.BoundedSemaphore(MAX_ACTIVE_PEER_REQUESTS)
         super().__init__((bind, port), PeerRequestHandler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._request_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._request_slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._request_slots.release()
+
+    def get_request(self) -> tuple[Any, Any]:
+        request, client_address = super().get_request()
+        request.settimeout(PEER_REQUEST_SOCKET_TIMEOUT_SECONDS)
+        return request, client_address
 
 
 class PeerRequestHandler(BaseHTTPRequestHandler):
@@ -749,10 +793,12 @@ def _connected_agents(
     own_profile: dict[str, Any],
     identity: Any,
     checkpoint_id: str,
+    open_network: bool = False,
 ) -> set[str]:
+    allowed_agent_ids = set(profiles) if open_network else trusted_agent_ids
     candidates = [
         (agent_id, profiles[agent_id])
-        for agent_id in sorted(trusted_agent_ids)
+        for agent_id in sorted(allowed_agent_ids)
         if agent_id != own_agent_id and agent_id in profiles
     ]
     if not candidates:
@@ -839,6 +885,21 @@ def _check_holochain_contribution(record: dict[str, Any], manifest: dict[str, An
         raise ValueError("downloaded contribution metrics do not match its Holochain record")
 
 
+def _incoming_usage(root: Path) -> tuple[int, int]:
+    bundle_count = 0
+    total_bytes = 0
+    for bundle in root.iterdir():
+        if bundle.name.startswith(".peer-download-") or bundle.is_symlink() or not bundle.is_dir():
+            continue
+        bundle_count += 1
+        for item in bundle.iterdir():
+            info = item.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"incoming bundle contains a non-regular file: {item.name}")
+            total_bytes += info.st_size
+    return bundle_count, total_bytes
+
+
 def sync_contributions(
     *,
     base_run: str | Path,
@@ -847,7 +908,12 @@ def sync_contributions(
     trusted_agent_ids: set[str],
     holochain: HolochainClient,
     max_update_norm: float = 10.0,
+    open_network: bool = False,
 ) -> dict[str, Any]:
+    if open_network and trusted_agent_ids:
+        raise ValueError("--open-network cannot be combined with --trusted-agent")
+    if not open_network and not trusted_agent_ids:
+        raise ValueError("provide --trusted-agent or enable --open-network")
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
@@ -867,6 +933,8 @@ def sync_contributions(
     downloaded: list[str] = []
     skipped: list[str] = []
     rejected: list[dict[str, str]] = []
+    incoming_bundle_count, incoming_bytes = _incoming_usage(output)
+    limited = False
     for record in records:
         entry = record.get("contribution") if isinstance(record, dict) else None
         if not isinstance(entry, dict):
@@ -876,7 +944,7 @@ def sync_contributions(
         if not _is_sha256_id(agent_id) or not _is_sha256_id(contribution_id):
             rejected.append({"contribution_id": str(contribution_id), "reason": "malformed Holochain identity or ID"})
             continue
-        if agent_id == own_agent_id or agent_id not in trusted_agent_ids:
+        if agent_id == own_agent_id or (not open_network and agent_id not in trusted_agent_ids):
             skipped.append(contribution_id)
             continue
         profile = profiles.get(agent_id)
@@ -887,6 +955,12 @@ def sync_contributions(
         if destination.exists():
             skipped.append(contribution_id)
             continue
+        remaining_bytes = MAX_INCOMING_BYTES - incoming_bytes
+        if (len(downloaded) >= MAX_DOWNLOADS_PER_SYNC
+                or incoming_bundle_count >= MAX_INCOMING_BUNDLES
+                or remaining_bytes <= MAX_MANIFEST_BYTES):
+            limited = True
+            break
         staging = Path(tempfile.mkdtemp(prefix=".peer-download-", dir=output))
         try:
             prefix = f"/v1/contributions/{contribution_id}"
@@ -896,7 +970,8 @@ def sync_contributions(
             )
             update_bytes = _https_get(
                 profile=profile, own_profile=own_profile, identity=own_identity,
-                path=f"{prefix}/update", maximum_bytes=MAX_CONTRIBUTION_BYTES,
+                path=f"{prefix}/update",
+                maximum_bytes=min(MAX_CONTRIBUTION_BYTES, remaining_bytes - MAX_MANIFEST_BYTES),
             )
             (staging / "manifest.json").write_bytes(manifest_bytes)
             (staging / "update.safetensors").write_bytes(update_bytes)
@@ -914,6 +989,8 @@ def sync_contributions(
             )
             os.rename(staging, destination)
             downloaded.append(contribution_id)
+            incoming_bundle_count += 1
+            incoming_bytes += len(manifest_bytes) + len(update_bytes)
         except Exception as exc:
             shutil.rmtree(staging, ignore_errors=True)
             rejected.append({"contribution_id": contribution_id, "reason": str(exc)[:400]})
@@ -922,6 +999,7 @@ def sync_contributions(
         "downloaded": downloaded,
         "skipped": skipped,
         "rejected": rejected,
+        "limited": limited,
         "output_dir": str(output),
     }
 
@@ -940,6 +1018,7 @@ def run_peer_node(
     network_status_file: str | Path = "artifacts/peer-node/network-status.json",
     trusted_agent_ids: set[str],
     holochain: HolochainClient,
+    open_network: bool = False,
     poll_interval: int = 60,
     max_update_norm: float = 10.0,
 ) -> None:
@@ -947,6 +1026,8 @@ def run_peer_node(
         raise ValueError("peer poll interval must be between 15 and 3600 seconds")
     if len(trusted_agent_ids) > MAX_PEER_PROFILES:
         raise ValueError(f"peer trust allowlist exceeds {MAX_PEER_PROFILES} agents")
+    if open_network and trusted_agent_ids:
+        raise ValueError("--open-network cannot be combined with --trusted-agent")
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
@@ -995,6 +1076,7 @@ def run_peer_node(
         own_agent_id=own_agent_id,
         own_holochain_agent_pubkey=own_holochain_agent,
         trusted_agent_ids=trusted_agent_ids,
+        open_network=open_network,
         profiles=profiles,
         store=store,
         base_checkpoint_id=base_checkpoint_id,
@@ -1027,6 +1109,7 @@ def run_peer_node(
             own_profile=active_own_profile,
             identity=identity,
             checkpoint_id=base_checkpoint_id,
+            open_network=open_network,
         )
         _write_network_status(
             network_status_file,
@@ -1064,6 +1147,7 @@ def run_peer_node(
                     own_profile=profiles[own_agent_id],
                     identity=identity,
                     checkpoint_id=base_checkpoint_id,
+                    open_network=open_network,
                 )
                 _write_network_status(
                     network_status_file,
@@ -1072,16 +1156,18 @@ def run_peer_node(
                     poll_interval=poll_interval,
                 )
                 store.refresh()
-                sync_result = sync_contributions(
-                    base_run=base_run,
-                    identity_path=identity_path,
-                    output_dir=incoming_dir,
-                    trusted_agent_ids=trusted_agent_ids,
-                    holochain=holochain,
-                    max_update_norm=max_update_norm,
-                )
-                if sync_result["downloaded"] or sync_result["rejected"]:
-                    print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
+                if open_network or trusted_agent_ids:
+                    sync_result = sync_contributions(
+                        base_run=base_run,
+                        identity_path=identity_path,
+                        output_dir=incoming_dir,
+                        trusted_agent_ids=trusted_agent_ids,
+                        holochain=holochain,
+                        max_update_norm=max_update_norm,
+                        open_network=open_network,
+                    )
+                    if sync_result["downloaded"] or sync_result["rejected"] or sync_result["limited"]:
+                        print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
                 if time.monotonic() - last_profile_refresh >= PROFILE_LIFETIME_SECONDS // 2:
                     own_profile_value = _peer_profile(
                         identity_path=identity_path,

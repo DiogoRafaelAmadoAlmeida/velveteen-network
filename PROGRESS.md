@@ -11,7 +11,8 @@ Updated: 2026-12-10
 - Completed a Holochain hApp with immutable dataset, peer-profile, and contribution entries; dataset, peer, and parent-checkpoint lookup; WASM zomes; and packed DNA/hApp bundles.
 - Added an initial local dashboard and JSON API. The Python standard-library server verifies a local checkpoint, binds to loopback, serves the dashboard, and exposes health, chat-style generation, and raw-prompt generation endpoints without adding dependencies or persisting prompts.
 - Added local multi-agent contribution and aggregation plus automatic peer discovery/transport: Ed25519-signed content-addressed deltas, Holochain-authored peer profiles with a signed Ed25519-to-Holochain identity proof, HTTPS certificate pinning, replay-protected requests, explicit trust allowlists, bounded downloads, metadata/hash/tensor checks, deterministic uniform averaging, and a shared validation-loss regression gate.
-- Added a live connected-node count to the dashboard and `/api/health`. It includes the local peer node and trusted peers that answer an authenticated, certificate-pinned status request while advertising the same base checkpoint. It measures peer reachability, not active optimizer steps; a stopped or expired peer service reports zero.
+- Added a live connected-node count to the dashboard and `/api/health`. It includes the local peer node and (depending on mode) trusted or discovered peers that answer an authenticated, certificate-pinned status request while advertising the same base checkpoint. It measures peer reachability, not active optimizer steps; a stopped or expired peer service reports zero.
+- Added an experimental open-membership peer mode: `peer run --open-network` and `peer sync --open-network` accept signed requests from valid peer profiles found in the shared Holochain DHT without hand-exchanged IDs. Open sync validates every bundle, downloads at most 10 per cycle, and limits the incoming directory to 2,000 bundles/512 MiB. It does not automatically aggregate or adopt updates.
 
 ## Current implementation status
 
@@ -26,6 +27,7 @@ Phase 1 proof of concept is implemented and exercised locally.
 - Tests: 8 tests pass, including Unicode/BPE, dataset size caps and tamper detection, causal attention, generation, checkpoint recovery/resume, RNG restoration, and checkpoint artifact tampering.
 - Holochain: the coordinator publishes and reads provenance, peer profiles, and contribution records by dataset or parent checkpoint. Peer clients verify both the Holochain author and Ed25519 profile proof before using discovered endpoints.
 - Peer transport: `velveteen peer run` advertises a peer profile, serves HTTPS bundles, and polls for trusted contributions; `velveteen peer publish` publishes bundle metadata and stages its files; `velveteen peer sync` performs a one-time pull. The Holochain runtime and peer service have not been exercised across two live conductors in this environment because the sandbox conductor could not bind its Iroh socket.
+- Open joining: The peer service now has an experimental open-membership option, but there is no click-to-join release. A public network still needs common Holochain bootstrap/relay infrastructure, an externally reachable peer endpoint with connection/rate limits, a packaged install/onboarding flow, shared base-checkpoint distribution, and a two-conductor demonstration.
 - Dashboard/API: the interface keeps transcript state in browser memory; each response is generated locally from the recent transcript. The model remains a small next-token prototype and is not chat fine-tuned.
 - Collaboration: contributions use an explicit local Ed25519 identity key and are exported as Safetensors plus a signed JSON manifest. Aggregation requires at least two unique allowlisted agents sharing the same parent checkpoint and writes a new branch directory. No contribution round or new quality metrics have been run in this milestone.
 
@@ -39,7 +41,8 @@ The host differs slightly from the original machine description: the observed CP
 - Use a fully original CC0 fixture for the first training smoke run. This is a pipeline fixture, not a meaningful foundation corpus.
 - Keep tensor weights in Safetensors and checkpoint/training metadata in JSON.
 - Use the installed Holochain 0.7.2 conductor/CLI with HDK 0.7.2 and HDI 0.8.2. The 0.7.1/0.8.1 combination exposed duplicate transitive Wasmer error types; matching the installed 0.7.2 crate family resolved the build and compiles against the current host toolchain.
-- Keep peer artifacts outside Holochain. Peer profiles and contribution metadata are public DHT records; actual HTTPS downloads require explicit Ed25519 agent allowlisting and certificate fingerprint pinning.
+- Keep peer artifacts outside Holochain. Peer profiles and contribution metadata are public DHT records; HTTPS downloaders pin the advertised certificate fingerprint. Closed mode additionally requires an explicit Ed25519 agent allowlist.
+- Open peer mode verifies a Holochain-authored Ed25519 profile and signed requests but does not establish a person’s identity, prevent Sybil membership, or imply that a contribution is trustworthy. Downloaded deltas remain quarantined for local review; the service has basic concurrency and signed-agent quotas, but no distributed denial-of-service mitigation.
 
 ## Actual metrics
 
@@ -75,3 +78,4 @@ Seed smoke run: 20 steps, batch size 4, context length 64, 5,120 input tokens by
 4. Specify and evaluate contribution compatibility, privacy, poisoning resistance, and aggregation policy.
 5. Exercise the local dashboard with later checkpoints and refine the conversation prompt format as model quality improves.
 6. Run a signed multi-agent smoke round, compare it against the local-only baseline on a fixed licensed holdout, and record actual results.
+7. Stand up shared Holochain bootstrap/relay infrastructure, package the matching hApp and node setup, review public endpoint protections, then demonstrate an unaffiliated participant joining from a clean machine.

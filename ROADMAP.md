@@ -18,6 +18,7 @@
 - [x] Add metadata references to content-addressed artifacts without putting their bytes on the DHT.
 - [x] Bind Ed25519 contribution identities to Holochain profile authors with a proof signed by both key identities.
 - [x] Add Holochain peer discovery and certificate-pinned HTTPS artifact transport outside the DHT.
+- [x] Add an experimental open-membership peer mode based on valid Holochain-discovered identity profiles, with bounded downloads and manual update adoption.
 - [ ] Demonstrate two independent local conductors.
 
 ## Phase 3 — Decentralized training
@@ -46,7 +47,10 @@
 ## Phase 6 — Public release
 
 - [x] Add an initial loopback-only dashboard and local JSON API.
-- [ ] Add install packaging and reproducible multi-node demos.
+- [ ] Operate shared public Holochain bootstrap and relay infrastructure.
+- [ ] Complete a public peer endpoint review, including abuse controls beyond the current per-agent and concurrency limits.
+- [ ] Add install packaging and click-to-join onboarding for a clean machine.
+- [ ] Demonstrate multi-node join, peer discovery, signed transfer, and locally reviewed aggregation.
 - [ ] Publish technical documentation and a research report.
 - [ ] Consider artifact publication only after explicit authorization.
 

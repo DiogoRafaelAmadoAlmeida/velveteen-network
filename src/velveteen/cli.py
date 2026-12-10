@@ -122,7 +122,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--app-token-file", type=Path, required=True)
         command.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
 
-    run_peer = peer_commands.add_parser("run", help="serve HTTPS bundles and poll Holochain for trusted peer updates")
+    run_peer = peer_commands.add_parser("run", help="serve HTTPS bundles and poll Holochain for peer updates")
     add_holochain_connection(run_peer)
     run_peer.add_argument("--bind", default="0.0.0.0")
     run_peer.add_argument("--port", type=int, default=8443)
@@ -143,6 +143,10 @@ def _parser() -> argparse.ArgumentParser:
         "--trusted-agent", dest="trusted_agents", action="append", default=[],
         help="allowlist an agent ID for automatic transfers; omit to start in deny-all mode",
     )
+    run_peer.add_argument(
+        "--open-network", action="store_true",
+        help="accept signed requests from every peer with a valid Holochain profile and sync their contributions",
+    )
     run_peer.add_argument("--poll-interval", type=int, default=60)
     run_peer.add_argument("--max-update-norm", type=float, default=10.0)
 
@@ -154,12 +158,16 @@ def _parser() -> argparse.ArgumentParser:
     publish_peer.add_argument("--shared-dir", type=Path, required=True)
     publish_peer.add_argument("--max-update-norm", type=float, default=10.0)
 
-    sync_peer = peer_commands.add_parser("sync", help="download trusted contributions indexed in Holochain")
+    sync_peer = peer_commands.add_parser("sync", help="download contributions indexed in Holochain")
     add_holochain_connection(sync_peer)
     sync_peer.add_argument("--base-run", type=Path, required=True)
     sync_peer.add_argument("--identity", type=Path, required=True)
     sync_peer.add_argument("--output", type=Path, required=True)
-    sync_peer.add_argument("--trusted-agent", dest="trusted_agents", action="append", required=True)
+    sync_peer.add_argument("--trusted-agent", dest="trusted_agents", action="append", default=[])
+    sync_peer.add_argument(
+        "--open-network", action="store_true",
+        help="download contributions from all peers with valid Holochain profiles",
+    )
     sync_peer.add_argument("--max-update-norm", type=float, default=10.0)
     return parser
 
@@ -378,6 +386,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 network_status_file=args.network_status_file,
                 trusted_agent_ids=set(args.trusted_agents),
                 holochain=client,
+                open_network=args.open_network,
                 poll_interval=args.poll_interval,
                 max_update_norm=args.max_update_norm,
             )
@@ -415,6 +424,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     role_name=args.role,
                 ),
                 max_update_norm=args.max_update_norm,
+                open_network=args.open_network,
             )
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
