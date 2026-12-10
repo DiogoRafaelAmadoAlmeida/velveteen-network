@@ -126,7 +126,10 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--base-run", type=Path, required=True)
     run_peer.add_argument("--shared-dir", type=Path, required=True)
     run_peer.add_argument("--incoming-dir", type=Path, required=True)
-    run_peer.add_argument("--trusted-agent", dest="trusted_agents", action="append", required=True)
+    run_peer.add_argument(
+        "--trusted-agent", dest="trusted_agents", action="append", default=[],
+        help="allowlist an agent ID for automatic transfers; omit to start in deny-all mode",
+    )
     run_peer.add_argument("--poll-interval", type=int, default=60)
     run_peer.add_argument("--max-update-norm", type=float, default=10.0)
 

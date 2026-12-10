@@ -96,7 +96,7 @@ Create an Ed25519 agent identity and share its displayed ID with the participant
     velveteen identity create --output artifacts/agents/agent-a.ed25519
     velveteen identity show --key artifacts/agents/agent-a.ed25519
 
-Start the peer service. Replace the URL and trust IDs with addresses and IDs for your network. The first run publishes the identity binding; the service refreshes expiring profile entries and polls for trusted contributions:
+Start the peer service. Replace the URL and trust IDs with addresses and IDs for your network. The first run publishes the identity binding; the service refreshes expiring profile entries and polls for trusted contributions. You may omit `--trusted-agent` while waiting for collaborators; the node will publish its profile but reject all peer requests until you restart it with allowed agent IDs:
 
     velveteen peer run --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --bind 0.0.0.0 --port 8443 --advertise-url https://your-reachable-hostname:8443 --tls-certificate artifacts/peer.crt --tls-private-key artifacts/peer.key --identity artifacts/agents/agent-a.ed25519 --base-run artifacts/seed-run --shared-dir artifacts/peer-shared --incoming-dir artifacts/peer-incoming --trusted-agent sha256:PEER_AGENT_ID
 

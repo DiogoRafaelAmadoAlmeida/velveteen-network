@@ -34,6 +34,7 @@ async function connectApp() {
   appClient = await AppWebsocket.connect({
     url: new URL(input.app_url),
     token: Uint8Array.from(Buffer.from(input.app_token, "base64")),
+    wsClientOptions: { origin: "http://localhost" },
   });
   const appInfo = await appClient.appInfo();
   const roleName = input.role_name ?? "velveteen";
@@ -56,7 +57,10 @@ async function callZome(cellId, fnName, payload) {
 
 async function main() {
   if (input.operation === "issue-token") {
-    adminClient = await AdminWebsocket.connect({ url: new URL(input.admin_url) });
+    adminClient = await AdminWebsocket.connect({
+      url: new URL(input.admin_url),
+      wsClientOptions: { origin: "http://localhost" },
+    });
     const issued = await adminClient.issueAppAuthenticationToken({
       installed_app_id: input.app_id,
       expiry_seconds: input.expiry_seconds ?? 86_400,

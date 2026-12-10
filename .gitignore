@@ -18,3 +18,4 @@ data/processed/
 .DS_Store
 target/
 .hc
+.hc_live_*

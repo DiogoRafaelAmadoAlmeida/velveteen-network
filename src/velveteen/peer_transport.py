@@ -739,8 +739,6 @@ def sync_contributions(
     holochain: HolochainClient,
     max_update_norm: float = 10.0,
 ) -> dict[str, Any]:
-    if not trusted_agent_ids:
-        raise ValueError("sync requires at least one --trusted-agent ID")
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
@@ -837,8 +835,6 @@ def run_peer_node(
 ) -> None:
     if not 15 <= poll_interval <= 3_600:
         raise ValueError("peer poll interval must be between 15 and 3600 seconds")
-    if not trusted_agent_ids:
-        raise ValueError("peer run requires at least one --trusted-agent ID")
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
