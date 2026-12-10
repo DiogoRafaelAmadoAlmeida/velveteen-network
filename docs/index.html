@@ -26,13 +26,13 @@
         <p class="eyebrow">A DECENTRALIZED LANGUAGE MODEL EXPERIMENT</p>
         <h1>Train locally.<br><em>Share what you learn.</em></h1>
         <p class="lead">Velveteen lets each participant train a signed model update on their own computer and publish its provenance through a shared Holochain network.</p>
-        <div class="actions"><a class="button primary" href="http://127.0.0.1:8000/">Open your local dashboard</a><a class="button" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">View the source on GitHub</a></div>
+        <div class="actions"><a class="button primary" href="#join">Start the join setup</a><a class="button" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">View the source on GitHub</a></div>
         <div class="notice"><strong>Research preview:</strong> this is not yet a one-click install. The dashboard runs locally after setup. Holochain identities and private credentials stay in your local conductor; never paste a private key, seed phrase, or app token into a website.</div>
       </section>
       <section id="join">
         <h2 class="section-title">Join the pilot</h2>
         <div class="steps">
-          <article class="step"><span class="step-number">01 · INSTALL</span><h3>Set up the local app</h3><p>Install Python 3.12+, Node.js 20+, and a Holochain 0.7.2 conductor. Clone this public repository, install its dependencies, then install the matching Velveteen hApp on your local conductor.</p><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/latest/download/velveteen_network.happ">Download the Velveteen hApp →</a></div><pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
+          <article class="step"><span class="step-number">01 · INSTALL</span><h3>Set up the local app</h3><p>Install Python 3.12+, Node.js 20+, and a Holochain 0.7.2 conductor. Clone this public repository, install its dependencies, then install the matching Velveteen hApp on your local conductor.</p><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen_network.happ">Download the Velveteen hApp →</a></div><pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
 cd velveteen-network
 python3 -m venv .venv
 . .venv/bin/activate
@@ -40,7 +40,7 @@ python -m pip install -r requirements.lock
 python -m pip install -e .
 npm ci --prefix holochain/client</pre></article>
           <article class="step"><span class="step-number">02 · GET THE SHARED BASE</span><h3>Use the same checkpoint</h3><p>Every update must start from the same checkpoint. Download and unpack the shared seed checkpoint from a terminal in the repository. It is a small research fixture, not a capable chatbot.</p><pre>mkdir -p artifacts
-curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/latest/download/velveteen-seed-checkpoint.tar.gz | tar -xz</pre><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/latest">View release details and checksums →</a></div></article>
+curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz | tar -xz</pre><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot">View release details and checksums →</a></div></article>
           <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>Your conductor creates and stores its own Holochain agent key. Install the matching Velveteen hApp, enable its local admin and app WebSocket interfaces, and create an app token on your computer. The dashboard never asks you to paste that token.</p><pre>velveteen peer issue-token \
   --admin-url ws://127.0.0.1:8888 \
   --app-id velveteen_network \
