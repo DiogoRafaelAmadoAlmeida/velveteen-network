@@ -15,6 +15,8 @@ This project exchanges learned parameters and future peer metadata. Treat both a
 - The aggregator requires agent IDs to be explicitly allowlisted, rejects duplicate agents, caps bundle sizes and update norms, checks Safetensors names/shapes/dtypes/finiteness, and evaluates the mean update against a shared validation split before writing a separate branch.
 - Holochain DHT entries are public, authored metadata. Integrity validation checks their declared structure and identifiers; it cannot prove the referenced bytes, license, training process, or reported loss values.
 - Contributions reference a valid published dataset record, and dataset/contribution index links are checked against valid targets and matching content IDs. The link does not prove that the underlying update improves a model.
+- Peer profiles include an Ed25519 proof over the advertised endpoint, TLS certificate fingerprint, expiry, public signing key, and Holochain agent key. Peer clients verify the proof and match the Holochain record author before using a profile. Bundle requests use signed timestamps and nonces; HTTPS downloaders pin the profile's certificate fingerprint.
+- Peer downloads require an explicit `--trusted-agent` allowlist, enforce transfer and tensor limits, and validate bundle signatures, hashes, metadata, lineage, and update norm before saving.
 
 ## Planned threat coverage
 
@@ -24,7 +26,7 @@ This project exchanges learned parameters and future peer metadata. Treat both a
 | Data poisoning | Dataset manifest, held-out tests, canary/backdoor probes, contributor review | Provenance does not prove the source corpus is benign |
 | Sybil/reputation manipulation | Per-agent history, rate limits, diverse independent reviewers, governance policy | Public-key identity alone has no one-human-one-agent property |
 | False evaluation reports | Reproducible evaluation runs and signed result manifests | Signatures only establish who reported a result |
-| Corrupt artifact | Content hashes, bounded downloads, tensor schema validation | Hash integrity does not imply quality |
+| Corrupt artifact | Content hashes, bounded HTTPS downloads, certificate pinning, tensor schema validation | Hash integrity does not imply quality |
 | Private data leakage | Opt-in data, local evaluation, no raw dataset publishing, privacy research | Gradients and model updates can leak information |
 | Resource exhaustion | Maximum sizes, CPU/RAM limits, bounded context, timeout and quota | Local machine policy remains necessary |
 | Malicious serialization | Safetensors plus strict JSON parsing; reject unknown keys and shapes | Parsing libraries and numeric kernels still need updates |
@@ -33,9 +35,9 @@ This project exchanges learned parameters and future peer metadata. Treat both a
 
 The local aggregator verifies signatures, immutable artifact hashes, parent lineage, architecture/configuration, tokenizer ID, tensor schema, numeric finiteness, declared resource bounds, and an explicit agent allowlist before evaluation. It uses a uniform mean and a held-out validation-loss regression gate. A rejected candidate is not written as an output branch; the parent checkpoint remains unchanged.
 
-A signed manifest is not proof that the signer trained the update, that the data claim is true, or that the update is harmless. Local Ed25519 identities are not yet bound to Holochain keys. A passing validation gate does not prove broad quality or safety. Update artifacts may reveal information about training data; share them only with trusted participants and only when dataset governance permits.
+A signed manifest is not proof that the signer trained the update, that the data claim is true, or that the update is harmless. A peer profile proves control of its Ed25519 signing key and the Holochain agent key named in the profile; it does not establish a real-world identity or one-person-one-agent membership. A passing validation gate does not prove broad quality or safety. Update artifacts may reveal information about training data; share them only with trusted participants and only when dataset governance permits.
 
-The current zomes reject updates and deletes to provenance/contribution entries so those records remain immutable. Local contribution directories are copied manually and are not yet published to Holochain. The local hApp package has not been exercised on a running conductor in this host: the sandbox's conductor could not bind its Iroh socket under the current execution restrictions. No two-node network test has been completed.
+The current zomes reject updates and deletes to provenance/contribution entries so those records remain immutable. Peer endpoints must be reachable over the network; Holochain discovery does not bypass NAT, firewall rules, or dynamic-address changes. The peer implementation has not been exercised across two live conductors in this environment: the sandbox conductor could not bind its Iroh socket under the current execution restrictions. No two-node network test has been completed.
 
 ## Reversibility and deletion
 

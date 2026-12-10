@@ -13,6 +13,8 @@ data/processed/
 *.ed25519
 *.key
 *.pem
+*.token
+**/node_modules/
 .DS_Store
 target/
 .hc

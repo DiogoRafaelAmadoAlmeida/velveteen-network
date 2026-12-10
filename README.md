@@ -1,12 +1,12 @@
 # Velveteen Network
 
-Velveteen is an open research project for building a small decentralized language model from random initialization and studying how independently operated devices can evolve compatible model branches. An initial Holochain hApp coordinates provenance and contribution metadata. A local signed-delta workflow supports manual collaboration; peer discovery and automatic artifact transport remain future work. No pretrained model, pretrained weights, hosted model API, Ollama, or llama.cpp is used.
+Velveteen is an open research project for building a small decentralized language model from random initialization and studying how independently operated devices can evolve compatible model branches. A Holochain hApp coordinates provenance, peer identity bindings, and contribution metadata; an HTTPS peer service transfers signed update bundles directly between opted-in agents. No pretrained model, pretrained weights, hosted model API, Ollama, or llama.cpp is used.
 
 The first implementation is a CPU-first research prototype. It contains an independently trained byte-level BPE tokenizer, a hand-written decoder-only Transformer in PyTorch, a local next-token training loop, safe tensor checkpoints, and a reproducible dataset preparation command. The first run uses a small original CC0 text fixture to validate the pipeline; it is not evidence of useful general language ability.
 
 ## Current status
 
-The local Phase 1 proof of concept and a metadata-only Phase 2 Holochain hApp are implemented. The hApp has dataset provenance and model contribution entries, deterministic integrity validation, dataset-indexed contribution links, and compiled WASM bundles. A browser dashboard/API and local multi-agent aggregation workflow are also implemented. Peer artifact transport, network discovery, a production corpus, and a multi-node demonstration remain future work. The tiny seeded model is an experiment and will not perform like a modern chatbot. See PROGRESS.md for measured results and unfinished items.
+The local Phase 1 proof of concept, browser dashboard/API, local contribution aggregation, and Holochain peer transport are implemented. Peer profiles bind a Holochain-authored identity to a locally held Ed25519 key with a proof signed by both identities. Peers discover contribution metadata through Holochain and transfer bundle files over certificate-pinned HTTPS; receiving agents verify signatures, hashes, lineage, model compatibility, and an explicit trust allowlist before saving a bundle. A live multi-conductor demonstration and production corpus remain future work. The tiny seeded model is an experiment and will not perform like a modern chatbot. See PROGRESS.md for measured results and unfinished items.
 
 ## Quick start
 
@@ -51,7 +51,7 @@ Generation options such as `max_new_tokens`, `temperature`, `top_k`, `top_p`, an
 
 ## Collaborative training prototype
 
-The first local collaboration workflow lets each agent fine-tune the same parent checkpoint on a prepared local dataset, export a signed Safetensors delta bundle, and let an aggregator combine compatible updates. Bundles can be copied between machines manually; peer discovery, automatic transport, and Holochain publication are not connected yet.
+The local collaboration workflow lets each agent fine-tune the same parent checkpoint on a prepared local dataset, export a signed Safetensors delta bundle, and let an aggregator combine compatible updates.
 
 Create an Ed25519 identity on each participant machine. Keep the private key private and share only the displayed agent ID:
 
@@ -70,7 +70,46 @@ The aggregator verifies each signature, requires an explicit `--trusted-agent` a
 
 Replace the two example allowlist values with the full agent IDs printed by `velveteen identity show` for the corresponding keys.
 
-By default, aggregation rejects a candidate whose validation loss regresses by more than 2% relative to the parent. Passing the gate is not proof of general improvement, safety, or resistance to poisoning. Public-key signatures establish key possession; agent IDs are self-asserted and are not yet bound to Holochain identities.
+By default, aggregation rejects a candidate whose validation loss regresses by more than 2% relative to the parent. Passing the gate is not proof of general improvement, safety, or resistance to poisoning.
+
+## Holochain peer transport
+
+Peer transport requires a running Holochain 0.7.2 conductor with the Velveteen hApp installed on every participant, plus Node.js 20 or newer. All participants must use the same rebuilt hApp/DNA. The DHT carries public peer endpoints, TLS fingerprints, signed identity bindings, and contribution metadata. Model update files stay outside Holochain and are served directly over HTTPS. Each peer must be reachable at its advertised address, and each operator explicitly allowlists the agents they trust.
+
+Build the hApp and install the Node bridge dependency:
+
+    RUSTFLAGS='--cfg getrandom_backend="custom"' cargo build --workspace --release --target wasm32-unknown-unknown --offline
+    hc dna pack holochain/dna
+    hc app pack holochain/happ
+    npm ci --prefix holochain/client
+
+Install the resulting `holochain/happ/velveteen_network.happ` on each conductor and enable its app and admin WebSocket interfaces. Then issue an app token; use the actual WebSocket URLs configured for that conductor:
+
+    velveteen peer issue-token --admin-url ws://127.0.0.1:8888 --app-id velveteen_network --output artifacts/holochain.token
+
+Create an HTTPS certificate and key for a stable hostname or IP address that other participants can reach. A self-signed certificate is acceptable because the profile publishes its SHA-256 fingerprint and downloaders pin it:
+
+    openssl req -x509 -newkey rsa:3072 -nodes -keyout artifacts/peer.key -out artifacts/peer.crt -days 365 -subj "/CN=your-reachable-hostname"
+
+Create an Ed25519 agent identity and share its displayed ID with the participants who should be trusted:
+
+    velveteen identity create --output artifacts/agents/agent-a.ed25519
+    velveteen identity show --key artifacts/agents/agent-a.ed25519
+
+Start the peer service. Replace the URL and trust IDs with addresses and IDs for your network. The first run publishes the identity binding; the service refreshes expiring profile entries and polls for trusted contributions:
+
+    velveteen peer run --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --bind 0.0.0.0 --port 8443 --advertise-url https://your-reachable-hostname:8443 --tls-certificate artifacts/peer.crt --tls-private-key artifacts/peer.key --identity artifacts/agents/agent-a.ed25519 --base-run artifacts/seed-run --shared-dir artifacts/peer-shared --incoming-dir artifacts/peer-incoming --trusted-agent sha256:PEER_AGENT_ID
+
+Repeat on each participant, adding the other agents' IDs to each operator's `--trusted-agent` list. Keep the process running and make the HTTPS port reachable through the participant's firewall/NAT/VPN.
+
+After training a contribution from the common base checkpoint, publish its metadata and make its files available to the running peer service:
+
+    velveteen contribute --base-run artifacts/seed-run --dataset data/processed/agent-a --identity artifacts/agents/agent-a.ed25519 --output artifacts/contributions/agent-a --name agent-a --steps 10 --seed 41
+    velveteen peer publish --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --bundle artifacts/contributions/agent-a --base-run artifacts/seed-run --identity artifacts/agents/agent-a.ed25519 --shared-dir artifacts/peer-shared
+
+`peer run` downloads contributions from allowlisted agents into `artifacts/peer-incoming`. To run a one-time pull instead, use `velveteen peer sync` with the same app URL, token, base run, identity, output directory, and trusted-agent IDs. Downloaded bundles still need the local `velveteen aggregate` validation and evaluation step before their updates are adopted.
+
+The binding proves control of both the Ed25519 signing key and the Holochain agent key for a profile. It does not establish a real-world identity, honest training, or one-person-one-agent membership. DHT metadata is public. HTTP bundle requests require an allowlisted agent signature, use replay-protected nonces, and pin the advertised TLS certificate. Profiles expire after 24 hours and refresh every 12 hours. Holochain discovery does not bypass NAT or provide global consensus. This implementation has not yet been exercised across two live conductors in this environment.
 
 Run component tests:
 
@@ -85,7 +124,7 @@ The hApp requires Holochain CLI/conductor 0.7.2, Rust, and the `wasm32-unknown-u
     hc dna pack holochain/dna
     hc app pack holochain/happ
 
-The coordinator zome exposes `publish_dataset_provenance`, `get_dataset_provenance`, `publish_model_contribution`, and `get_model_contributions_for_dataset`. Contributions must reference a published dataset record with the matching content ID. Holochain carries small public metadata and its authored action signatures. Dataset text, model weights, optimizer state, and update files remain local artifacts; the hApp records their hashes and does not verify their contents.
+The coordinator zome exposes peer-profile publishing/listing, dataset provenance publishing/listing, and contribution publishing/listing by dataset or parent checkpoint. Contributions must reference a published dataset record with the matching content ID. Holochain carries small public metadata and its authored action signatures. Dataset text, model weights, optimizer state, and update files remain local artifacts; the hApp records their hashes and does not verify their contents.
 
 The default configuration is intentionally small for a CPU-only demonstration. Use --help for configuration options. A tiny corpus and a few optimizer steps only prove that initialization, training, checkpointing, recovery, and generation work; they do not establish benchmark quality.
 

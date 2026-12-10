@@ -1,6 +1,6 @@
 # Holochain metadata hApp
 
-This hApp records public dataset provenance and model contribution metadata. It carries content hashes and Holochain authored action signatures. It does not store or validate dataset bytes, model weights, optimizer state, training deltas, or the truth of reported metrics.
+This hApp records public dataset provenance, signed peer identity profiles, and model contribution metadata. It carries content hashes and Holochain authored action signatures. It does not store dataset bytes, model weights, optimizer state, or training deltas, and it cannot establish that reported metrics or training claims are true.
 
 ## Build
 
@@ -15,7 +15,9 @@ From the repository root:
 
 `velveteen.dna` and `velveteen_network.happ` are built bundles. Rebuild them after changing zome code.
 
-Current DNA hash: `uhC0k6VKQrHkaBEgOWVR5odshK343MeQwESECq3rhA0FDiyJM8jUo`.
+Current DNA hash: `uhC0kLY_eA8yHHIBivdQ0FiQI6V1sMOn_5CkPCuu4iUN_sl8Ahdr4`.
+Current DNA SHA-256: `9f8b89384fc5cc249ab4efb7052b495ceaf19ef556722aeb641c7da922f3b9a1`.
+Current hApp SHA-256: `4a5263e4e7aed6c6f153ac997f6b97129f1994814d77d8b3cafd386f87c2f7f4`.
 
 ## Zome calls
 
@@ -25,11 +27,19 @@ The `velveteen_coordinator` zome exposes:
 - `get_dataset_provenance(dataset_id) -> Vec<Record>`
 - `publish_model_contribution(ModelContribution) -> ActionHash`
 - `get_model_contributions_for_dataset(dataset_id) -> Vec<Record>`
+- `get_model_contributions_for_parent(parent_checkpoint_id) -> Vec<ContributionRecord>`
+- `publish_agent_peer_profile(AgentPeerProfile) -> ActionHash`
+- `get_peer_profiles(agent_id) -> Vec<PeerProfileRecord>`
+- `get_all_peer_profiles() -> Vec<PeerProfileRecord>`
 
-`DatasetProvenance` includes a SHA-256 dataset ID and manifest hash, license and source reference, and train/validation example counts. `ModelContribution` includes parent/checkpoint/update hashes, architecture and tokenizer IDs, the dataset ID and its published action hash, training step/token counts, and loss values stored as millionths.
+`DatasetProvenance` includes a SHA-256 dataset ID and manifest hash, license and source reference, and train/validation example counts. `ModelContribution` includes the signing agent ID, parent/checkpoint/update hashes, architecture and tokenizer IDs, the dataset ID and its published action hash, training step/token counts, and loss values stored as millionths. `AgentPeerProfile` publishes an HTTPS endpoint, TLS certificate fingerprint, 24-hour expiry, Ed25519 public key, and an Ed25519 proof that binds the signing key to the profile's Holochain author. Peer clients verify this proof and require the record author to match the Holochain key named in the signed profile.
 
-Integrity validation rejects malformed identifiers, oversized or empty provenance text, empty data splits, incomplete training metadata, unsupported schema versions, entry updates/deletes, and index link edits/deletes. It verifies contribution references using `must_get_valid_record` and requires the referenced dataset ID to match. Holochain validates author signatures on authored actions. These checks do not prove that the referenced artifact bytes exist or that the reported computation or metrics are truthful.
+Integrity validation rejects malformed identifiers, oversized or empty provenance text, empty data splits, incomplete training metadata, unsupported schema versions, entry updates/deletes, and index link edits/deletes. It verifies contribution references using `must_get_valid_record` and requires the referenced dataset ID to match. Holochain validates author signatures on authored actions. Peer clients additionally verify the Ed25519 profile proof before accepting a profile; the zome only checks that the proof field and declared keys are well formed. Neither layer proves that referenced artifact bytes exist or that reported computation and metrics are truthful.
+
+## Peer transport
+
+The Python `velveteen peer` commands use the Node bridge in `client/bridge.mjs` and the pinned `@holochain/client` package. Install dependencies with `npm ci --prefix holochain/client`. Each participant needs the same packed hApp installed on a running conductor and an app WebSocket token generated through the conductor's admin interface. The direct bundle service uses HTTPS with certificate fingerprint pinning; Holochain carries the discovery metadata, not the tensor files. `velveteen peer run` periodically reads profiles and contributions, serves local bundles to explicitly allowlisted peers, and verifies downloads before saving them.
 
 ## Runtime status
 
-The project tests the Rust integrity rules, compiles both zomes to WASM, and packages the DNA and hApp. A local sandbox install was attempted, but Holochain 0.7.2 could not bind its Iroh socket under the current execution restrictions. No running-conductor zome call or two-node network test has been completed.
+The repository includes compiled WASM zomes and packed DNA/hApp artifacts. The peer implementation is not yet demonstrated across two live conductors. A local sandbox install was attempted, but Holochain 0.7.2 could not bind its Iroh socket under the current execution restrictions, so conductor zome calls and direct peer downloads remain to be verified in a normal network environment.

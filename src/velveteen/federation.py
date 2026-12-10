@@ -25,7 +25,7 @@ from .model import VelveteenLM
 from .tokenizer import ByteBPETokenizer
 from .training import Trainer
 
-CONTRIBUTION_SCHEMA = 1
+CONTRIBUTION_SCHEMA = 2
 MAX_CONTRIBUTION_BYTES = 128 * 1024 * 1024
 MAX_AGGREGATE_BYTES = 512 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -220,6 +220,7 @@ def create_contribution(
                 "agent_name": agent_name,
                 "public_key": public_key.hex(),
                 "parent_checkpoint_id": str(parent_checkpoint_id),
+                "local_checkpoint_id": str(result["checkpoint_id"]),
                 "architecture_version": model_config.architecture_version,
                 "model_config_sha256": sha256_bytes(canonical_json(model_config.to_dict())),
                 "tokenizer_id": tokenizer.tokenizer_id,
@@ -231,6 +232,7 @@ def create_contribution(
                 "local_steps": local_steps,
                 "training_tokens": training_tokens,
                 "sample_count": sample_count,
+                "validation_sample_count": len(dataset.validation_documents),
                 "metrics": metrics,
                 "delta_l2_norm": update_norm,
                 "delta_bytes": update_bytes,
@@ -306,9 +308,9 @@ def load_and_verify_contribution(
 
     required = {
         "schema_version", "kind", "agent_id", "agent_name", "public_key", "parent_checkpoint_id",
-        "architecture_version", "model_config_sha256", "tokenizer_id", "dataset_id",
+        "local_checkpoint_id", "architecture_version", "model_config_sha256", "tokenizer_id", "dataset_id",
         "dataset_manifest_hash", "dataset_source", "dataset_license", "training_config",
-        "local_steps", "training_tokens", "sample_count", "metrics",
+        "local_steps", "training_tokens", "sample_count", "validation_sample_count", "metrics",
         "delta_l2_norm", "delta_bytes", "delta_sha256", "created_utc", "signature", "contribution_id",
     }
     if set(manifest) != required:
@@ -318,8 +320,10 @@ def load_and_verify_contribution(
             or manifest["schema_version"] != CONTRIBUTION_SCHEMA
             or manifest["kind"] != "velveteen-model-delta"):
         raise ValueError("unsupported contribution bundle schema")
-    if not _sha256_id(manifest["agent_id"]) or not _sha256_id(manifest["parent_checkpoint_id"]):
-        raise ValueError("contribution has an invalid agent or parent identifier")
+    if (not _sha256_id(manifest["agent_id"])
+            or not _sha256_id(manifest["parent_checkpoint_id"])
+            or not _sha256_id(manifest["local_checkpoint_id"])):
+        raise ValueError("contribution has an invalid agent, parent, or local checkpoint identifier")
     if not _sha256_id(manifest["dataset_id"]):
         raise ValueError("contribution has an invalid dataset identifier")
     for field in ("dataset_manifest_hash", "model_config_sha256", "delta_sha256"):
@@ -342,7 +346,7 @@ def load_and_verify_contribution(
         value = manifest[field]
         if not isinstance(value, str) or not 1 <= len(value) <= maximum:
             raise ValueError(f"contribution {field} is invalid")
-    for field in ("local_steps", "training_tokens", "sample_count", "delta_bytes"):
+    for field in ("local_steps", "training_tokens", "sample_count", "validation_sample_count", "delta_bytes"):
         value = manifest[field]
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError(f"contribution {field} must be a positive integer")
@@ -352,6 +356,8 @@ def load_and_verify_contribution(
         raise ValueError("contribution training_tokens exceeds the protocol limit")
     if manifest["sample_count"] > MAX_SAMPLE_COUNT:
         raise ValueError("contribution sample_count exceeds the protocol limit")
+    if manifest["validation_sample_count"] > MAX_SAMPLE_COUNT:
+        raise ValueError("contribution validation_sample_count exceeds the protocol limit")
     if manifest["delta_bytes"] != update_path.stat().st_size:
         raise ValueError("contribution delta size does not match its manifest")
     if _file_sha256(update_path) != manifest["delta_sha256"]:

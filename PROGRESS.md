@@ -8,9 +8,9 @@ Updated: 2026-12-10
 - Confirmed Rust 1.100.1, Cargo 1.100.1, Node 22.23.4, Git 2.52.0, and Holochain CLI/conductor 0.7.2 are available; the wasm32-unknown-unknown target is installed. PyTorch, Safetensors, FastAPI, and Hugging Face tokenizers were not installed before project setup.
 - Created this independent Git repository and established Phase 1 boundaries.
 - Reviewed current PyTorch/Python install guidance, Safetensors serialization docs, Holochain 0.7 compatibility/validation docs, and primary research on FedAvg, gossip SGD, D-PSGD, DiLoCo-based decentralized training, collaborative inference, model merging, continual learning, and unlearning. See RESEARCH.md.
-- Completed a metadata-only Holochain hApp: integrity and coordinator zomes, immutable dataset and contribution entries, dataset-indexed lookup, WASM builds, and packed DNA/hApp bundles.
+- Completed a Holochain hApp with immutable dataset, peer-profile, and contribution entries; dataset, peer, and parent-checkpoint lookup; WASM zomes; and packed DNA/hApp bundles.
 - Added an initial local dashboard and JSON API. The Python standard-library server verifies a local checkpoint, binds to loopback, serves the dashboard, and exposes health, chat-style generation, and raw-prompt generation endpoints without adding dependencies or persisting prompts.
-- Added a local multi-agent contribution and aggregation workflow: Ed25519-signed content-addressed deltas, parent/config/tokenizer validation, tensor size/norm/finite checks, explicit agent allowlists, deterministic uniform averaging, and a shared validation-loss regression gate. Contribution directories can be exchanged manually; peer discovery and transport remain unimplemented.
+- Added local multi-agent contribution and aggregation plus automatic peer discovery/transport: Ed25519-signed content-addressed deltas, Holochain-authored peer profiles with a signed Ed25519-to-Holochain identity proof, HTTPS certificate pinning, replay-protected requests, explicit trust allowlists, bounded downloads, metadata/hash/tensor checks, deterministic uniform averaging, and a shared validation-loss regression gate.
 
 ## Current implementation status
 
@@ -23,8 +23,8 @@ Phase 1 proof of concept is implemented and exercised locally.
 - Checkpoint recovery: model, optimizer and RNG stored in Safetensors; JSON manifests are hashed; CLI resume path and test verified.
 - Text generation: prompt generation with temperature, top-k and top-p sampling; output controls are sanitized for terminal display.
 - Tests: 8 tests pass, including Unicode/BPE, dataset size caps and tamper detection, causal attention, generation, checkpoint recovery/resume, RNG restoration, and checkpoint artifact tampering.
-- Holochain: the coordinator publishes and reads provenance/contribution records; integrity validation checks structure, dataset references, index links, and immutability. `cargo test --workspace --locked --offline` passes 2 Rust validation tests; both WASM zomes compile and the DNA/hApp bundles pack successfully.
-- Holochain runtime: a sandbox install was attempted, but the conductor could not bind its Iroh socket under the current execution restrictions. No running-conductor zome call or multi-node test has completed.
+- Holochain: the coordinator publishes and reads provenance, peer profiles, and contribution records by dataset or parent checkpoint. Peer clients verify both the Holochain author and Ed25519 profile proof before using discovered endpoints.
+- Peer transport: `velveteen peer run` advertises a peer profile, serves HTTPS bundles, and polls for trusted contributions; `velveteen peer publish` publishes bundle metadata and stages its files; `velveteen peer sync` performs a one-time pull. The Holochain runtime and peer service have not been exercised across two live conductors in this environment because the sandbox conductor could not bind its Iroh socket.
 - Dashboard/API: the interface keeps transcript state in browser memory; each response is generated locally from the recent transcript. The model remains a small next-token prototype and is not chat fine-tuned.
 - Collaboration: contributions use an explicit local Ed25519 identity key and are exported as Safetensors plus a signed JSON manifest. Aggregation requires at least two unique allowlisted agents sharing the same parent checkpoint and writes a new branch directory. No contribution round or new quality metrics have been run in this milestone.
 
@@ -38,6 +38,7 @@ The host differs slightly from the original machine description: the observed CP
 - Use a fully original CC0 fixture for the first training smoke run. This is a pipeline fixture, not a meaningful foundation corpus.
 - Keep tensor weights in Safetensors and checkpoint/training metadata in JSON.
 - Use the installed Holochain 0.7.2 conductor/CLI with HDK 0.7.2 and HDI 0.8.2. The 0.7.1/0.8.1 combination exposed duplicate transitive Wasmer error types; matching the installed 0.7.2 crate family resolved the build and compiles against the current host toolchain.
+- Keep peer artifacts outside Holochain. Peer profiles and contribution metadata are public DHT records; actual HTTPS downloads require explicit Ed25519 agent allowlisting and certificate fingerprint pinning.
 
 ## Actual metrics
 
@@ -55,22 +56,21 @@ Seed smoke run: 20 steps, batch size 4, context length 64, 5,120 input tokens by
 - Holochain validation: 2 Rust unit tests passed for valid records and malformed hash/split/count rejection.
 - Holochain WASM build: `RUSTFLAGS='--cfg getrandom_backend="custom"' cargo build --workspace --release --target wasm32-unknown-unknown --offline` passed.
 - Holochain packaging: `hc dna pack holochain/dna` and `hc app pack holochain/happ` both passed. The bundles are `holochain/dna/velveteen.dna` and `holochain/happ/velveteen_network.happ`.
-- Packaged artifact IDs: DNA hash `uhC0k6VKQrHkaBEgOWVR5odshK343MeQwESECq3rhA0FDiyJM8jUo`; DNA SHA-256 `154ba6ec3701750e77aa41c8dbcf8425537b4cffd3b70c4ece764f0a5dba2c7b`; hApp SHA-256 `9a478bcc26e1b1eafa89d8b712768d7b8e8e20fb4b49704c25f1d562570a2fde`.
+- Updated peer-enabled bundle IDs: DNA hash `uhC0kLY_eA8yHHIBivdQ0FiQI6V1sMOn_5CkPCuu4iUN_sl8Ahdr4`; DNA SHA-256 `9f8b89384fc5cc249ab4efb7052b495ceaf19ef556722aeb641c7da922f3b9a1`; hApp SHA-256 `4a5263e4e7aed6c6f153ac997f6b97129f1994814d77d8b3cafd386f87c2f7f4`.
 - Runtime sandbox attempt failed with `Failed to bind iroh endpoint` / `Operation not permitted`; the limitation is the execution environment's socket permission, not a reported manifest or WASM validation error. `cargo fmt --all -- --check` was unavailable because `rustfmt` is not installed.
 
 ## Known issues
 
 - The included fixture is not a broad training corpus; no larger openly licensed corpus has been prepared.
-- No automatic peer discovery/transport, Holochain identity binding for local keys, running-conductor zome call, two-node Holochain run, production corpus, or conversation-tuned model exists.
+- No running-conductor zome call or two-node Holochain/HTTPS transfer demonstration has completed; a production corpus and conversation-tuned model also remain future work.
 - Checkpoints include optimizer state and CPU RNG states; the generated sample quality is very low and not benchmarked.
 - Package versions are pinned for the initial CPU setup; accelerator variants for future GPU participants need separate lock profiles.
 
 ## Next steps
 
 1. Prepare a larger openly licensed corpus with deterministic manifests and held-out evaluation data.
-2. Add an artifact transport layer outside the DHT with bounded downloads and byte-level hash verification.
-3. Run a single-conductor zome-call smoke test where local Iroh socket binding is available.
-4. Demonstrate two independent conductors and peer discovery before implementing distributed aggregation.
-5. Specify and evaluate contribution compatibility, privacy, poisoning resistance, and aggregation policy.
-6. Exercise the local dashboard with later checkpoints and refine the conversation prompt format as model quality improves.
-7. Run a signed multi-agent smoke round, compare it against the local-only baseline on a fixed licensed holdout, and record actual results.
+2. Run a single-conductor zome-call smoke test where local Iroh socket binding is available.
+3. Demonstrate two independent conductors and direct HTTPS transfer for the implemented peer protocol.
+4. Specify and evaluate contribution compatibility, privacy, poisoning resistance, and aggregation policy.
+5. Exercise the local dashboard with later checkpoints and refine the conversation prompt format as model quality improves.
+6. Run a signed multi-agent smoke round, compare it against the local-only baseline on a fixed licensed holdout, and record actual results.

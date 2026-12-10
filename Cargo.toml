@@ -7,6 +7,7 @@ hdi = "=0.8.2"
 hdk = "=0.7.2"
 serde = { version = "1", features = ["derive"] }
 holochain_serialized_bytes = "0.0.57"
+sha2 = "=0.10.9"
 
 [profile.dev]
 opt-level = "z"

@@ -19,4 +19,4 @@ Velveteen is a from-scratch, CPU-first decentralized language-model research pro
 
 ## Current boundary
 
-Phase 1 is complete as a local proof of concept. Phase 2 now includes a compiled and packaged Holochain metadata hApp with integrity and coordinator zomes. An initial loopback-only local API/dashboard and a local signed-delta contribution/aggregation workflow are implemented. Contributions are exchanged manually; automatic peer transport/discovery, Holochain identity binding, a production corpus, and a multi-node conductor demonstration remain future work. Keep neural computation and large artifacts outside Holochain.
+Phase 1 is complete as a local proof of concept. Phase 2 includes a Holochain metadata hApp, an initial loopback-only API/dashboard, local signed-delta contribution/aggregation, Holochain peer discovery, Ed25519/Holochain identity proof binding, and direct HTTPS contribution transport. A production corpus and a multi-node conductor demonstration remain future work. Keep neural computation and large artifacts outside Holochain.

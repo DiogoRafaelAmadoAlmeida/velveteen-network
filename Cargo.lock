@@ -1030,6 +1030,7 @@ dependencies = [
  "hdi",
  "holochain_serialized_bytes",
  "serde",
+ "sha2",
 ]
 
 [[package]]

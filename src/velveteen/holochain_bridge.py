@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import base64
+import json
+import os
+import stat
+import subprocess
+from pathlib import Path
+from typing import Any
+
+
+def _bridge_script() -> Path:
+    root = Path(__file__).resolve().parents[2]
+    script = root / "holochain" / "client" / "bridge.mjs"
+    package = script.parent / "node_modules" / "@holochain" / "client" / "package.json"
+    if not script.is_file() or not package.is_file():
+        raise RuntimeError(
+            "Holochain peer support needs Node.js dependencies. Run "
+            "npm ci --prefix holochain/client from the project checkout."
+        )
+    return script
+
+
+def read_secret_file(path: str | Path) -> str:
+    target = Path(path).expanduser()
+    info = target.lstat()
+    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
+        raise ValueError("Holochain app token file must be a regular file with mode 600")
+    try:
+        token = target.read_text(encoding="ascii").strip()
+        decoded = base64.b64decode(token, validate=True)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("Holochain app token file must contain a base64 token") from exc
+    if not decoded or len(decoded) > 4_096:
+        raise ValueError("Holochain app token has an invalid size")
+    return token
+
+
+def write_secret_file(path: str | Path, secret: str) -> None:
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(target, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="ascii") as stream:
+            stream.write(secret + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+
+
+def call_holochain(payload: dict[str, Any], *, timeout: float = 45.0) -> Any:
+    script = _bridge_script()
+    try:
+        result = subprocess.run(
+            ["node", str(script)],
+            input=json.dumps(payload, separators=(",", ":")),
+            text=True,
+            capture_output=True,
+            cwd=script.parent,
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError("Node.js is required for Holochain peer support") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError("Holochain app request timed out") from exc
+    if result.returncode != 0:
+        detail = result.stderr.strip().splitlines()[-1:] or ["Holochain request failed"]
+        raise RuntimeError(detail[0])
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Holochain bridge returned malformed JSON") from exc
+
+
+def issue_app_token(
+    *,
+    admin_url: str,
+    app_id: str,
+    output_path: str | Path,
+    expiry_seconds: int = 31_536_000,
+) -> dict[str, str]:
+    if not 60 <= expiry_seconds <= 31_536_000:
+        raise ValueError("app token expiry must be between 60 seconds and one year")
+    result = call_holochain({
+        "operation": "issue-token",
+        "admin_url": admin_url,
+        "app_id": app_id,
+        "expiry_seconds": expiry_seconds,
+    })
+    token = result.get("token_base64") if isinstance(result, dict) else None
+    if not isinstance(token, str):
+        raise RuntimeError("Holochain did not return an app authentication token")
+    write_secret_file(output_path, token)
+    return {"token_file": str(Path(output_path).expanduser()), "expires_in_seconds": str(expiry_seconds)}
+
+
+class HolochainClient:
+    def __init__(
+        self,
+        *,
+        app_url: str,
+        token_file: str | Path,
+        role_name: str = "velveteen",
+    ) -> None:
+        self.app_url = app_url
+        self.app_token = read_secret_file(token_file)
+        self.role_name = role_name
+
+    def call(self, operation: str, **payload: Any) -> Any:
+        return call_holochain({
+            "operation": operation,
+            "app_url": self.app_url,
+            "app_token": self.app_token,
+            "role_name": self.role_name,
+            **payload,
+        })
+
+    def list_peer_profiles(self) -> list[dict[str, Any]]:
+        records = self.call("list-peer-profiles")
+        if not isinstance(records, list):
+            raise RuntimeError("Holochain returned an invalid peer profile list")
+        return records
+
+    def local_agent_pubkey(self) -> str:
+        result = self.call("local-agent")
+        if not isinstance(result, dict) or not isinstance(result.get("agent_pub_key"), str):
+            raise RuntimeError("Holochain did not return this app's agent public key")
+        return result["agent_pub_key"]
+
+    def publish_peer_profile(self, profile: dict[str, Any]) -> dict[str, Any]:
+        result = self.call("publish-peer-profile", profile=profile)
+        if not isinstance(result, dict) or not isinstance(result.get("action_hash"), str):
+            raise RuntimeError("Holochain did not publish the peer profile")
+        return result
+
+    def list_datasets(self, dataset_id: str) -> list[dict[str, Any]]:
+        records = self.call("list-datasets", dataset_id=dataset_id)
+        if not isinstance(records, list):
+            raise RuntimeError("Holochain returned an invalid dataset record list")
+        return records
+
+    def publish_dataset(self, dataset: dict[str, Any]) -> dict[str, Any]:
+        result = self.call("publish-dataset", dataset=dataset)
+        if not isinstance(result, dict) or not isinstance(result.get("action_hash"), str):
+            raise RuntimeError("Holochain did not publish dataset provenance")
+        return result
+
+    def list_contributions(self, parent_checkpoint_id: str) -> list[dict[str, Any]]:
+        records = self.call("list-contributions", parent_checkpoint_id=parent_checkpoint_id)
+        if not isinstance(records, list):
+            raise RuntimeError("Holochain returned an invalid contribution list")
+        return records
+
+    def publish_contribution(
+        self,
+        contribution: dict[str, Any],
+        dataset_action_hash: str,
+    ) -> dict[str, Any]:
+        result = self.call(
+            "publish-contribution",
+            contribution=contribution,
+            dataset_action_hash=dataset_action_hash,
+        )
+        if not isinstance(result, dict) or not isinstance(result.get("action_hash"), str):
+            raise RuntimeError("Holochain did not publish the contribution metadata")
+        return result

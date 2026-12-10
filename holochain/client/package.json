@@ -1,0 +1,11 @@
+{
+  "name": "@velveteen-network/holochain-bridge",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@holochain/client": "0.21.0"
+  }
+}

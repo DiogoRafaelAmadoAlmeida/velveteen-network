@@ -16,7 +16,8 @@
 - [x] Create integrity and coordinator zomes for authored dataset and model contribution metadata.
 - [x] Validate identifier formats, provenance fields, immutable entries, published-dataset references, and index links.
 - [x] Add metadata references to content-addressed artifacts without putting their bytes on the DHT.
-- [ ] Add independent-agent discovery and content-addressed artifact transport outside the DHT.
+- [x] Bind Ed25519 contribution identities to Holochain profile authors with a proof signed by both key identities.
+- [x] Add Holochain peer discovery and certificate-pinned HTTPS artifact transport outside the DHT.
 - [ ] Demonstrate two independent local conductors.
 
 ## Phase 3 — Decentralized training

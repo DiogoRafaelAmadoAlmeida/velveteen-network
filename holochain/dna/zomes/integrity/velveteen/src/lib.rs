@@ -1,8 +1,30 @@
 use hdi::prelude::*;
+use sha2::{Digest, Sha256};
 
 const MAX_SOURCE_URI_BYTES: usize = 2_048;
 const MAX_LICENSE_BYTES: usize = 128;
 const MAX_ARCHITECTURE_ID_BYTES: usize = 128;
+const MAX_PEER_ENDPOINT_BYTES: usize = 2_048;
+
+#[hdk_entry_helper]
+#[derive(Clone, PartialEq, Eq)]
+pub struct AgentPeerProfile {
+    pub schema_version: u8,
+    /// SHA-256 identifier of the raw Ed25519 key used to sign contribution bundles.
+    pub agent_id: String,
+    /// Raw Ed25519 public key encoded as 64 lowercase hexadecimal characters.
+    pub signing_public_key: String,
+    /// Holochain agent key this Ed25519 key explicitly signs as its counterpart.
+    pub holochain_agent_pubkey: String,
+    /// Ed25519 signature over the profile fields and Holochain agent key.
+    pub signing_proof: String,
+    /// Public HTTPS base URL for this agent's opt-in contribution file service.
+    pub endpoint_url: String,
+    /// SHA-256 fingerprint of the TLS certificate served at endpoint_url.
+    pub tls_cert_sha256: String,
+    /// Unix time after which peers should stop using this endpoint profile.
+    pub expires_at_unix_seconds: u64,
+}
 
 #[hdk_entry_helper]
 #[derive(Clone, PartialEq, Eq)]
@@ -24,6 +46,8 @@ pub struct DatasetProvenance {
 #[derive(Clone, PartialEq, Eq)]
 pub struct ModelContribution {
     pub schema_version: u8,
+    /// Identifier of the Ed25519 key bound to the action author's Holochain agent profile.
+    pub agent_id: String,
     /// Stable content-derived identifier for this contribution record.
     pub contribution_id: String,
     /// Hashes identify artifacts; weights and training data are never stored in the DHT.
@@ -49,12 +73,16 @@ pub struct ModelContribution {
 pub enum EntryTypes {
     DatasetProvenance(DatasetProvenance),
     ModelContribution(ModelContribution),
+    AgentPeerProfile(AgentPeerProfile),
 }
 
 #[hdk_link_types]
 pub enum LinkTypes {
     DatasetProvenanceById,
     ContributionForDataset,
+    ContributionsByParentCheckpoint,
+    PeerProfilesById,
+    AllPeerProfiles,
 }
 
 fn is_sha256_id(value: &str) -> bool {
@@ -65,6 +93,62 @@ fn is_sha256_id(value: &str) -> bool {
         && hex
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn is_lower_hex(value: &str, expected_len: usize) -> bool {
+    value.len() == expected_len
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn is_holochain_agent_key(value: &str) -> bool {
+    value.len() == 48
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/')
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
+}
+
+fn peer_profile_error(profile: &AgentPeerProfile) -> Option<&'static str> {
+    if profile.schema_version != 1 {
+        return Some("unsupported peer profile schema version");
+    }
+    if !is_sha256_id(&profile.agent_id)
+        || !is_lower_hex(&profile.signing_public_key, 64)
+        || !is_holochain_agent_key(&profile.holochain_agent_pubkey)
+        || !is_lower_hex(&profile.signing_proof, 128)
+    {
+        return Some("peer profile signing identity is malformed");
+    }
+    let mut decoded_key = Vec::with_capacity(32);
+    for pair in profile.signing_public_key.as_bytes().chunks_exact(2) {
+        let hi = (pair[0] as char).to_digit(16)? as u8;
+        let lo = (pair[1] as char).to_digit(16)? as u8;
+        decoded_key.push((hi << 4) | lo);
+    }
+    let digest = Sha256::digest(&decoded_key);
+    let expected_id = format!("sha256:{}", hex_digest(&digest));
+    if profile.agent_id != expected_id {
+        return Some("peer profile agent ID does not match its signing public key");
+    }
+    if !profile.endpoint_url.starts_with("https://")
+        || !is_bounded_text(&profile.endpoint_url, MAX_PEER_ENDPOINT_BYTES)
+    {
+        return Some("peer endpoint must be a bounded HTTPS URL");
+    }
+    if !is_lower_hex(&profile.tls_cert_sha256, 64) || profile.expires_at_unix_seconds == 0 {
+        return Some("peer TLS fingerprint or profile expiry is malformed");
+    }
+    None
 }
 
 fn is_bounded_text(value: &str, max_bytes: usize) -> bool {
@@ -96,10 +180,11 @@ fn dataset_provenance_error(entry: &DatasetProvenance) -> Option<&'static str> {
 }
 
 fn model_contribution_error(entry: &ModelContribution) -> Option<&'static str> {
-    if entry.schema_version != 1 {
+    if entry.schema_version != 2 {
         return Some("unsupported model contribution schema version");
     }
-    if !is_sha256_id(&entry.contribution_id)
+    if !is_sha256_id(&entry.agent_id)
+        || !is_sha256_id(&entry.contribution_id)
         || !is_sha256_id(&entry.parent_checkpoint_sha256)
         || !is_sha256_id(&entry.checkpoint_sha256)
         || !is_sha256_id(&entry.update_sha256)
@@ -149,6 +234,10 @@ fn validate_entry(entry: EntryTypes) -> ExternResult<ValidateCallbackResult> {
         EntryTypes::ModelContribution(contribution) => {
             validate_contribution_entry(contribution)
         }
+        EntryTypes::AgentPeerProfile(profile) => match peer_profile_error(&profile) {
+            Some(message) => Ok(invalid(message)),
+            None => Ok(ValidateCallbackResult::Valid),
+        },
     }
 }
 
@@ -156,50 +245,73 @@ fn invalid(message: &str) -> ValidateCallbackResult {
     ValidateCallbackResult::Invalid(message.to_string())
 }
 
-fn validate_dataset_contribution_link(
+fn validate_index_link(
     link_type: LinkTypes,
     action: TypedAction<CreateLinkData>,
 ) -> ExternResult<ValidateCallbackResult> {
-    match link_type {
+    let tag = match String::from_utf8(action.data.tag.0.clone()) {
+        Ok(value) if is_sha256_id(&value) => value,
+        _ => return Ok(invalid("index link tag must be a SHA-256 identifier")),
+    };
+    let expected_base: AnyLinkableHash = match link_type {
         LinkTypes::DatasetProvenanceById | LinkTypes::ContributionForDataset => {
-            let dataset_id = match String::from_utf8(action.data.tag.0.clone()) {
-                Ok(value) if is_sha256_id(&value) => value,
-                _ => return Ok(invalid("contribution link tag must be a dataset sha256 identifier")),
+            Path::from(format!("dataset:{tag}")).path_entry_hash()?.into()
+        }
+        LinkTypes::ContributionsByParentCheckpoint => {
+            Path::from(format!("checkpoint:{tag}")).path_entry_hash()?.into()
+        }
+        LinkTypes::PeerProfilesById => {
+            Path::from(format!("peer:{tag}")).path_entry_hash()?.into()
+        }
+        LinkTypes::AllPeerProfiles => Path::from("peer-profiles").path_entry_hash()?.into(),
+    };
+    if action.data.base_address != expected_base {
+        return Ok(invalid("index link base does not match its identifier"));
+    }
+    let target_hash = match ActionHash::try_from(action.data.target_address.clone()) {
+        Ok(hash) => hash,
+        Err(_) => return Ok(invalid("index links must target an action hash")),
+    };
+    let target_record = must_get_valid_record(target_hash)?;
+    match link_type {
+        LinkTypes::DatasetProvenanceById => {
+            let dataset = match target_record.entry().to_app_option::<DatasetProvenance>() {
+                Ok(Some(dataset)) => dataset,
+                _ => return Ok(invalid("dataset index links must target a dataset provenance entry")),
             };
-            let expected_base: AnyLinkableHash = Path::from(format!("dataset:{dataset_id}"))
-                .path_entry_hash()?
-                .into();
-            if action.data.base_address != expected_base {
-                return Ok(invalid("contribution link base does not match its dataset identifier"));
+            if dataset.dataset_id != tag {
+                return Ok(invalid("dataset index tag does not match the provenance entry"));
             }
-            let target_hash = match ActionHash::try_from(action.data.target_address.clone()) {
-                Ok(hash) => hash,
-                Err(_) => return Ok(invalid("contribution links must target an action hash")),
+        }
+        LinkTypes::ContributionForDataset => {
+            let contribution = match target_record.entry().to_app_option::<ModelContribution>() {
+                Ok(Some(contribution)) => contribution,
+                _ => return Ok(invalid("contribution links must target a model contribution entry")),
             };
-            let target_record = must_get_valid_record(target_hash)?;
-            match link_type {
-                LinkTypes::DatasetProvenanceById => {
-                    let dataset = match target_record.entry().to_app_option::<DatasetProvenance>() {
-                        Ok(Some(dataset)) => dataset,
-                        _ => return Ok(invalid("dataset index links must target a dataset provenance entry")),
-                    };
-                    if dataset.dataset_id != dataset_id {
-                        return Ok(invalid("dataset index tag does not match the provenance entry"));
-                    }
-                }
-                LinkTypes::ContributionForDataset => {
-                    let contribution = match target_record.entry().to_app_option::<ModelContribution>() {
-                        Ok(Some(contribution)) => contribution,
-                        _ => return Ok(invalid("contribution links must target a model contribution entry")),
-                    };
-                    if contribution.dataset_id != dataset_id {
-                        return Ok(invalid("contribution link dataset does not match the contribution record"));
-                    }
-                }
+            if contribution.dataset_id != tag {
+                return Ok(invalid("contribution link dataset does not match the contribution record"));
             }
-            Ok(ValidateCallbackResult::Valid)
+        }
+        LinkTypes::ContributionsByParentCheckpoint => {
+            let contribution = match target_record.entry().to_app_option::<ModelContribution>() {
+                Ok(Some(contribution)) => contribution,
+                _ => return Ok(invalid("parent index links must target a model contribution entry")),
+            };
+            if contribution.parent_checkpoint_sha256 != tag {
+                return Ok(invalid("parent index tag does not match the contribution lineage"));
+            }
+        }
+        LinkTypes::PeerProfilesById | LinkTypes::AllPeerProfiles => {
+            let profile = match target_record.entry().to_app_option::<AgentPeerProfile>() {
+                Ok(Some(profile)) => profile,
+                _ => return Ok(invalid("peer profile links must target a peer profile entry")),
+            };
+            if profile.agent_id != tag {
+                return Ok(invalid("peer profile index tag does not match the profile identity"));
+            }
         }
     }
+    Ok(ValidateCallbackResult::Valid)
 }
 
 /// Deterministic DHT validation for provenance and contribution metadata.
@@ -218,13 +330,13 @@ pub fn validate(op: Op) -> ExternResult<ValidateCallbackResult> {
             Ok(invalid("provenance and model contribution entries cannot be deleted"))
         }
         FlatOp::Link(OpLink::CreateLink { link_type, action }) => {
-            validate_dataset_contribution_link(link_type, action)
+            validate_index_link(link_type, action)
         }
         FlatOp::Link(OpLink::DeleteLink { .. }) => {
             Ok(invalid("provenance and contribution index links cannot be deleted"))
         }
         FlatOp::CreateRecord(OpRecord::CreateLink { link_type, action }) => {
-            validate_dataset_contribution_link(link_type, action)
+            validate_index_link(link_type, action)
         }
         FlatOp::CreateRecord(OpRecord::DeleteLink { .. }) => {
             Ok(invalid("provenance and contribution index links cannot be deleted"))
@@ -255,7 +367,8 @@ mod tests {
 
     fn valid_contribution() -> ModelContribution {
         ModelContribution {
-            schema_version: 1,
+            schema_version: 2,
+            agent_id: hash_id('a'),
             contribution_id: hash_id('a'),
             parent_checkpoint_sha256: hash_id('b'),
             checkpoint_sha256: hash_id('c'),

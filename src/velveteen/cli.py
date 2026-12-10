@@ -101,6 +101,50 @@ def _parser() -> argparse.ArgumentParser:
     aggregate.add_argument("--max-regression", type=float, default=0.02,
                            help="maximum allowed relative validation-loss regression (default: 0.02)")
     aggregate.add_argument("--seed", type=int, default=17)
+
+    peer = commands.add_parser("peer", help="discover Holochain peers and transfer signed contribution bundles")
+    peer_commands = peer.add_subparsers(dest="peer_command", required=True)
+    issue_token = peer_commands.add_parser("issue-token", help="issue a private Holochain app API token")
+    issue_token.add_argument("--admin-url", required=True, help="local Holochain admin WebSocket URL")
+    issue_token.add_argument("--app-id", default="velveteen_network")
+    issue_token.add_argument("--output", type=Path, required=True)
+    issue_token.add_argument("--expiry-seconds", type=int, default=31_536_000)
+
+    def add_holochain_connection(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--app-url", required=True, help="Holochain app WebSocket URL")
+        command.add_argument("--app-token-file", type=Path, required=True)
+        command.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
+
+    run_peer = peer_commands.add_parser("run", help="serve HTTPS bundles and poll Holochain for trusted peer updates")
+    add_holochain_connection(run_peer)
+    run_peer.add_argument("--bind", default="0.0.0.0")
+    run_peer.add_argument("--port", type=int, default=8443)
+    run_peer.add_argument("--advertise-url", required=True, help="public or LAN HTTPS URL other agents can reach")
+    run_peer.add_argument("--tls-certificate", type=Path, required=True)
+    run_peer.add_argument("--tls-private-key", type=Path, required=True)
+    run_peer.add_argument("--identity", type=Path, required=True)
+    run_peer.add_argument("--base-run", type=Path, required=True)
+    run_peer.add_argument("--shared-dir", type=Path, required=True)
+    run_peer.add_argument("--incoming-dir", type=Path, required=True)
+    run_peer.add_argument("--trusted-agent", dest="trusted_agents", action="append", required=True)
+    run_peer.add_argument("--poll-interval", type=int, default=60)
+    run_peer.add_argument("--max-update-norm", type=float, default=10.0)
+
+    publish_peer = peer_commands.add_parser("publish", help="share a contribution bundle and publish its Holochain metadata")
+    add_holochain_connection(publish_peer)
+    publish_peer.add_argument("--bundle", type=Path, required=True)
+    publish_peer.add_argument("--base-run", type=Path, required=True)
+    publish_peer.add_argument("--identity", type=Path, required=True)
+    publish_peer.add_argument("--shared-dir", type=Path, required=True)
+    publish_peer.add_argument("--max-update-norm", type=float, default=10.0)
+
+    sync_peer = peer_commands.add_parser("sync", help="download trusted contributions indexed in Holochain")
+    add_holochain_connection(sync_peer)
+    sync_peer.add_argument("--base-run", type=Path, required=True)
+    sync_peer.add_argument("--identity", type=Path, required=True)
+    sync_peer.add_argument("--output", type=Path, required=True)
+    sync_peer.add_argument("--trusted-agent", dest="trusted_agents", action="append", required=True)
+    sync_peer.add_argument("--max-update-norm", type=float, default=10.0)
     return parser
 
 
@@ -285,6 +329,75 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
+    if args.command == "peer":
+        from .holochain_bridge import HolochainClient, issue_app_token
+
+        if args.peer_command == "issue-token":
+            print(json.dumps(issue_app_token(
+                admin_url=args.admin_url,
+                app_id=args.app_id,
+                output_path=args.output,
+                expiry_seconds=args.expiry_seconds,
+            ), indent=2))
+            return 0
+        if args.peer_command == "run":
+            from .peer_transport import run_peer_node
+
+            client = HolochainClient(
+                app_url=args.app_url,
+                token_file=args.app_token_file,
+                role_name=args.role,
+            )
+            run_peer_node(
+                bind=args.bind,
+                port=args.port,
+                advertise_url=args.advertise_url,
+                tls_certificate=args.tls_certificate,
+                tls_private_key=args.tls_private_key,
+                identity_path=args.identity,
+                base_run=args.base_run,
+                shared_dir=args.shared_dir,
+                incoming_dir=args.incoming_dir,
+                trusted_agent_ids=set(args.trusted_agents),
+                holochain=client,
+                poll_interval=args.poll_interval,
+                max_update_norm=args.max_update_norm,
+            )
+            return 0
+        if args.peer_command == "publish":
+            from .peer_transport import publish_contribution_bundle
+
+            result = publish_contribution_bundle(
+                bundle_dir=args.bundle,
+                base_run=args.base_run,
+                identity_path=args.identity,
+                share_dir=args.shared_dir,
+                holochain=HolochainClient(
+                    app_url=args.app_url,
+                    token_file=args.app_token_file,
+                    role_name=args.role,
+                ),
+                max_update_norm=args.max_update_norm,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        if args.peer_command == "sync":
+            from .peer_transport import sync_contributions
+
+            result = sync_contributions(
+                base_run=args.base_run,
+                identity_path=args.identity,
+                output_dir=args.output,
+                trusted_agent_ids=set(args.trusted_agents),
+                holochain=HolochainClient(
+                    app_url=args.app_url,
+                    token_file=args.app_token_file,
+                    role_name=args.role,
+                ),
+                max_update_norm=args.max_update_norm,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
     raise AssertionError(f"unhandled command {args.command}")
 
 
