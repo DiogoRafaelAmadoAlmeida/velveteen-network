@@ -11,6 +11,8 @@ This project exchanges learned parameters and future peer metadata. Treat both a
 - Model and optimizer tensors are checked for expected names, shapes, dtypes, and finite values on load.
 - Dataset inputs require explicit source and license metadata.
 - Local paths and resource settings are explicit; no automatic ingestion of home-directory data.
+- Local update bundles use Ed25519 signatures over a JSON manifest that includes the delta hash, parent checkpoint, model configuration, tokenizer, and dataset provenance hashes.
+- The aggregator requires agent IDs to be explicitly allowlisted, rejects duplicate agents, caps bundle sizes and update norms, checks Safetensors names/shapes/dtypes/finiteness, and evaluates the mean update against a shared validation split before writing a separate branch.
 - Holochain DHT entries are public, authored metadata. Integrity validation checks their declared structure and identifiers; it cannot prove the referenced bytes, license, training process, or reported loss values.
 - Contributions reference a valid published dataset record, and dataset/contribution index links are checked against valid targets and matching content IDs. The link does not prove that the underlying update improves a model.
 
@@ -29,11 +31,11 @@ This project exchanges learned parameters and future peer metadata. Treat both a
 
 ## Contribution validation policy
 
-Future network code must verify identity signature, immutable artifact hashes, parent lineage, architecture version, tokenizer ID, tensor schema, numeric finiteness, declared resource bounds, and contribution policy before evaluation. Evaluators should run candidate models in an isolated process with fixed resource limits and a versioned test suite. Rejected contributions remain quarantined with an auditable reason; they are not silently merged.
+The local aggregator verifies signatures, immutable artifact hashes, parent lineage, architecture/configuration, tokenizer ID, tensor schema, numeric finiteness, declared resource bounds, and an explicit agent allowlist before evaluation. It uses a uniform mean and a held-out validation-loss regression gate. A rejected candidate is not written as an output branch; the parent checkpoint remains unchanged.
 
-A signed manifest is not proof that the signer trained the update, that the data claim is true, or that the update is harmless. Aggregation requires robust evaluation and explicit local adoption policy.
+A signed manifest is not proof that the signer trained the update, that the data claim is true, or that the update is harmless. Local Ed25519 identities are not yet bound to Holochain keys. A passing validation gate does not prove broad quality or safety. Update artifacts may reveal information about training data; share them only with trusted participants and only when dataset governance permits.
 
-The current zomes reject updates and deletes to provenance/contribution entries so those records remain immutable. The local hApp package has not been exercised on a running conductor in this host: the sandbox's conductor could not bind its Iroh socket under the current execution restrictions. No two-node network test has been completed.
+The current zomes reject updates and deletes to provenance/contribution entries so those records remain immutable. Local contribution directories are copied manually and are not yet published to Holochain. The local hApp package has not been exercised on a running conductor in this host: the sandbox's conductor could not bind its Iroh socket under the current execution restrictions. No two-node network test has been completed.
 
 ## Reversibility and deletion
 

@@ -64,6 +64,43 @@ def _parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="run the local dashboard and JSON API")
     serve.add_argument("--run", type=Path, default=Path("artifacts/seed-run"))
     serve.add_argument("--port", type=int, default=8000)
+
+    identity = commands.add_parser("identity", help="create or inspect a local Ed25519 agent identity")
+    identity_commands = identity.add_subparsers(dest="identity_command", required=True)
+    identity_create = identity_commands.add_parser("create", help="create a private agent key")
+    identity_create.add_argument("--output", type=Path, required=True)
+    identity_show = identity_commands.add_parser("show", help="show the public ID for a private agent key")
+    identity_show.add_argument("--key", type=Path, required=True)
+
+    contribute = commands.add_parser("contribute", help="train one local signed update from a shared checkpoint")
+    contribute.add_argument("--base-run", type=Path, required=True)
+    contribute.add_argument("--dataset", type=Path, required=True)
+    contribute.add_argument("--identity", type=Path, required=True)
+    contribute.add_argument("--output", type=Path, required=True)
+    contribute.add_argument("--name", default="", help="optional display name for this agent")
+    contribute.add_argument("--steps", type=int, default=10)
+    contribute.add_argument("--batch-size", type=int, default=4)
+    contribute.add_argument("--gradient-accumulation", type=int, default=1)
+    contribute.add_argument("--learning-rate", type=float, default=3e-4)
+    contribute.add_argument("--warmup-steps", type=int, default=2)
+    contribute.add_argument("--eval-interval", type=int, default=5)
+    contribute.add_argument("--eval-batches", type=int, default=4)
+    contribute.add_argument("--checkpoint-interval", type=int, default=5)
+    contribute.add_argument("--seed", type=int, default=17)
+    contribute.add_argument("--num-threads", type=int, default=2)
+
+    aggregate = commands.add_parser("aggregate", help="verify and combine signed agent updates")
+    aggregate.add_argument("--base-run", type=Path, required=True)
+    aggregate.add_argument("--contribution", dest="contributions", action="append", type=Path, required=True)
+    aggregate.add_argument("--trusted-agent", dest="trusted_agents", action="append", required=True,
+                           help="allowlisted sha256:<public-key-hash> agent ID; repeat for each contributor")
+    aggregate.add_argument("--evaluation-dataset", type=Path, required=True,
+                           help="prepared dataset whose validation split gates the aggregated candidate")
+    aggregate.add_argument("--output", type=Path, required=True, help="new branch directory; existing runs are never overwritten")
+    aggregate.add_argument("--max-update-norm", type=float, default=10.0)
+    aggregate.add_argument("--max-regression", type=float, default=0.02,
+                           help="maximum allowed relative validation-loss regression (default: 0.02)")
+    aggregate.add_argument("--seed", type=int, default=17)
     return parser
 
 
@@ -193,6 +230,60 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .server import serve
 
         serve(args.run, args.port)
+        return 0
+    if args.command == "identity":
+        from .identity import agent_id_from_public_key, create_identity, load_identity, public_key_bytes
+
+        if args.identity_command == "create":
+            summary = create_identity(args.output)
+            print(json.dumps({"key_file": str(args.output), **summary}, indent=2))
+            return 0
+        private_key = load_identity(args.key)
+        public_key = public_key_bytes(private_key)
+        print(json.dumps({
+            "agent_id": agent_id_from_public_key(public_key),
+            "public_key": public_key.hex(),
+        }, indent=2))
+        return 0
+    if args.command == "contribute":
+        from .federation import create_contribution
+
+        training_config = TrainingConfig(
+            steps=args.steps,
+            batch_size=args.batch_size,
+            gradient_accumulation=args.gradient_accumulation,
+            learning_rate=args.learning_rate,
+            warmup_steps=args.warmup_steps,
+            eval_interval=args.eval_interval,
+            eval_batches=args.eval_batches,
+            checkpoint_interval=args.checkpoint_interval,
+            seed=args.seed,
+            num_threads=args.num_threads,
+        )
+        result = create_contribution(
+            base_run=args.base_run,
+            dataset_dir=args.dataset,
+            identity_path=args.identity,
+            output_dir=args.output,
+            training_config=training_config,
+            agent_name=args.name,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "aggregate":
+        from .federation import aggregate_contributions
+
+        result = aggregate_contributions(
+            base_run=args.base_run,
+            contribution_dirs=args.contributions,
+            trusted_agent_ids=set(args.trusted_agents),
+            evaluation_dataset_dir=args.evaluation_dataset,
+            output_dir=args.output,
+            max_update_norm=args.max_update_norm,
+            max_regression=args.max_regression,
+            seed=args.seed,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
     raise AssertionError(f"unhandled command {args.command}")
 

@@ -2,3 +2,4 @@
 torch==2.15.0+cpu
 numpy==2.5.5
 safetensors==0.8.0
+cryptography==51.0.1

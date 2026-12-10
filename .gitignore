@@ -10,6 +10,9 @@ artifacts/*
 data/processed/
 *.safetensors
 *.sqlite3
+*.ed25519
+*.key
+*.pem
 .DS_Store
 target/
 .hc

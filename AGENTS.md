@@ -2,7 +2,7 @@
 
 ## Project intent
 
-Velveteen is a from-scratch, CPU-first language-model research project. Preserve the requirements in the root brief: initialize weights randomly, use no imported model weights, avoid hosted model APIs and llama.cpp/Ollama, track dataset provenance, keep neural computation outside Holochain, and do not claim global consensus or machine unlearning from rollback.
+Velveteen is a from-scratch, CPU-first decentralized language-model research project. Preserve the requirements in the root brief: initialize weights randomly, use no imported model weights, avoid hosted model APIs and llama.cpp/Ollama, track dataset provenance, keep neural computation outside Holochain, and do not claim global consensus or machine unlearning from rollback.
 
 ## Working rules
 
@@ -19,4 +19,4 @@ Velveteen is a from-scratch, CPU-first language-model research project. Preserve
 
 ## Current boundary
 
-Phase 1 is complete as a local proof of concept. Phase 2 now includes a compiled and packaged Holochain metadata hApp with integrity and coordinator zomes. An initial loopback-only local API and browser dashboard are implemented for checkpoint-backed generation. No peer artifact transport, distributed aggregation, production corpus, or multi-node demonstration exists yet. Keep neural computation and large artifacts outside Holochain.
+Phase 1 is complete as a local proof of concept. Phase 2 now includes a compiled and packaged Holochain metadata hApp with integrity and coordinator zomes. An initial loopback-only local API/dashboard and a local signed-delta contribution/aggregation workflow are implemented. Contributions are exchanged manually; automatic peer transport/discovery, Holochain identity binding, a production corpus, and a multi-node conductor demonstration remain future work. Keep neural computation and large artifacts outside Holochain.

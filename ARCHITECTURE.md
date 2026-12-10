@@ -32,7 +32,9 @@ The Holochain 0.7 hApp stores authored dataset-provenance and model-contribution
 
 ## Initial decentralized protocol hypothesis
 
-The first distributed experiment should use synchronous local training from a common parent, signed per-node deltas, and a deterministic weighted average over a named set of accepted contributions. Each node independently checks signatures, compatibility, finite tensor values, update bounds, artifact hashes, resource limits, and a held-out evaluation suite before adoption. The set of contributors and weights must be explicit in the resulting manifest. A manifest cannot by itself prove honest training or a true evaluation result.
+The initial local collaboration workflow implements synchronous local training from a common parent, signed Ed25519 delta bundles, and a deterministic uniform mean over an explicitly allowlisted set of contributions. Each contribution records its parent checkpoint, model configuration, tokenizer lineage, dataset provenance hashes, local training settings, and delta hash. The aggregator verifies signatures and compatibility, enforces artifact and update-norm limits, rejects non-finite or malformed tensors, and compares the candidate to its parent on a prepared validation split. Accepted output is a new checkpoint branch; the parent is not overwritten.
+
+This workflow transfers contribution directories manually. It does not discover peers, move artifacts automatically, publish update metadata to Holochain, bind local Ed25519 keys to Holochain agent identities, or establish that a reported training process was honest. The uniform mean avoids trusting self-reported contribution weights, but a valid signature and passing one validation split do not prove an update is safe or broadly beneficial. Update artifacts may reveal training information.
 
 ## Established ideas and project hypotheses
 

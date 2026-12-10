@@ -21,9 +21,9 @@
 
 ## Phase 3 — Decentralized training
 
-- [ ] Specify deterministic delta format and contributor weighting.
-- [ ] Add compatibility, signature, non-finite, size, and evaluation checks.
-- [ ] Implement local training contributions and synchronous two-node aggregation.
+- [x] Specify deterministic signed delta bundles and uniform-mean aggregation.
+- [x] Add compatibility, signature, non-finite, size, update-norm, and shared-evaluation checks.
+- [x] Implement local training contributions and synchronous multi-agent aggregation as a local workflow.
 - [ ] Compare against a local-only baseline on a fixed, licensed data split.
 - [ ] Add branch conflict handling and asynchronous experiments.
 
