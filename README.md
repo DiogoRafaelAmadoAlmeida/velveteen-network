@@ -4,7 +4,7 @@ Velveteen is an open research project for building a small decentralized languag
 
 The first implementation is a CPU-first research prototype. It contains an independently trained byte-level BPE tokenizer, a hand-written decoder-only Transformer in PyTorch, a local next-token training loop, safe tensor checkpoints, and a reproducible dataset preparation command. The first run uses a small original CC0 text fixture to validate the pipeline; it is not evidence of useful general language ability.
 
-**Pilot onboarding:** [open the public join guide](https://diogorafaelamadoalmeida.github.io/velveteen-network/). The dashboard and Holochain credentials stay local to each participant's computer.
+**Pilot onboarding:** [open the public join guide](https://diogorafaelamadoalmeida.github.io/velveteen-network/). The dashboard and Holochain credentials stay local to each participant's computer. The guide is public, but the current contribution sync endpoint is private to the project's Tailscale network; ask the project owner for tailnet access before attempting to join or upload updates.
 
 ## Current status
 
