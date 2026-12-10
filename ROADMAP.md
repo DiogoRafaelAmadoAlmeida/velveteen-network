@@ -47,6 +47,7 @@
 ## Phase 6 — Public release
 
 - [x] Add an initial loopback-only dashboard and local JSON API.
+- [x] Expose the experimental pilot peer service through Tailscale Funnel while keeping the Velveteen listener on loopback.
 - [ ] Operate shared public Holochain bootstrap and relay infrastructure.
 - [ ] Complete a public peer endpoint review, including abuse controls beyond the current per-agent and concurrency limits.
 - [ ] Add install packaging and click-to-join onboarding for a clean machine.
