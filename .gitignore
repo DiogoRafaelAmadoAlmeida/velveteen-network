@@ -17,5 +17,6 @@ data/processed/
 **/node_modules/
 .DS_Store
 target/
+work/
 .hc
 .hc_live_*

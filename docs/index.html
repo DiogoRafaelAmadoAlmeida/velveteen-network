@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101513">
+  <meta name="description" content="Join the Velveteen Network research preview and train a signed model update on your own computer.">
+  <title>Join Velveteen Network</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101513;--panel:#18211d;--ink:#e9eee8;--muted:#a3b0a5;--soft:#77847b;--mint:#bcdfc8;--line:rgba(209,228,213,.12);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+    *{box-sizing:border-box}body{margin:0;min-width:320px;background:radial-gradient(ellipse at 50% -20%,rgba(130,177,142,.17),transparent 55%),var(--bg)}a{color:inherit}.wrap{width:min(940px,calc(100% - 38px));margin:0 auto}
+    header{display:flex;justify-content:space-between;align-items:center;padding:24px 0;border-bottom:1px solid var(--line)}.brand{display:flex;align-items:center;gap:11px;text-decoration:none}.mark{display:grid;place-items:center;width:38px;height:38px;border:1px solid rgba(188,223,200,.38);border-radius:13px 13px 13px 4px;background:rgba(188,223,200,.08);color:var(--mint);font:italic 29px Georgia,serif}.brand strong{font:500 17px Georgia,serif}.brand small{display:block;margin-top:4px;color:var(--soft);font-size:8px;font-weight:750;letter-spacing:.19em}nav{display:flex;gap:20px;color:var(--muted);font-size:11px}nav a{text-decoration:none}
+    main{padding:68px 0 42px}.hero{max-width:760px;margin:0 auto 48px;text-align:center}.eyebrow{margin:0 0 16px;color:#9bb8a1;font-size:9px;font-weight:750;letter-spacing:.19em}h1{margin:0;font:400 clamp(38px,7vw,68px)/1.04 Georgia,"Times New Roman",serif;letter-spacing:-.04em}h1 em{color:var(--mint);font-weight:400}.lead{max-width:650px;margin:18px auto 0;color:#aab6ad;font-size:15px;line-height:1.75}.actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:25px}.button{display:inline-flex;justify-content:center;align-items:center;min-height:42px;padding:0 16px;border:1px solid var(--line);border-radius:7px;background:rgba(255,255,255,.025);text-decoration:none;font-size:11px;font-weight:650}.primary{border-color:rgba(188,223,200,.35);background:var(--mint);color:#142019}.notice{margin:28px auto 0;padding:12px 14px;border:1px solid rgba(215,186,130,.18);border-radius:8px;background:rgba(215,186,130,.045);color:#c8b98e;font-size:10px;line-height:1.6;text-align:left}
+    .section-title{margin:0 0 18px;font:400 27px Georgia,serif}.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.step{padding:17px;border:1px solid var(--line);border-radius:10px;background:rgba(24,33,29,.76)}.step-number{color:#91aa98;font-size:8px;font-weight:760;letter-spacing:.15em}.step h3{margin:8px 0 7px;font:400 17px Georgia,serif}.step p{margin:0;color:#9aa69c;font-size:10px;line-height:1.65}.wide{grid-column:1/-1}code{color:#c8dfcc;font:10px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}pre{overflow:auto;margin:10px 0 0;padding:12px;border:1px solid rgba(209,228,213,.09);border-radius:7px;background:#0b100d;color:#c8dfcc;font:9px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.links{display:flex;flex-wrap:wrap;gap:16px;margin-top:18px}.text-link{color:#bcd8c2;font-size:10px;text-decoration:none}.callout{margin:22px 0 0;padding:15px 17px;border:1px solid rgba(188,223,200,.14);border-radius:9px;background:rgba(188,223,200,.035)}.callout strong{color:#d5e5d7;font-size:10px}.callout p{margin:6px 0 0;color:#96a399;font-size:10px;line-height:1.65}footer{display:flex;justify-content:space-between;gap:12px;padding:19px 0 25px;border-top:1px solid var(--line);color:#748078;font-size:9px}
+    @media(max-width:640px){header{align-items:flex-start}nav{gap:11px;font-size:9px}main{padding-top:48px}.steps{grid-template-columns:1fr}.wide{grid-column:auto}.lead{font-size:13px}footer{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="#top" aria-label="Velveteen Network home"><span class="mark">v</span><span><strong>velveteen</strong><small>NETWORK RESEARCH PREVIEW</small></span></a>
+      <nav><a href="#join">Join</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">Source</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases">Downloads</a></nav>
+    </header>
+    <main id="top">
+      <section class="hero">
+        <p class="eyebrow">A DECENTRALIZED LANGUAGE MODEL EXPERIMENT</p>
+        <h1>Train locally.<br><em>Share what you learn.</em></h1>
+        <p class="lead">Velveteen lets each participant train a signed model update on their own computer and publish its provenance through a shared Holochain network.</p>
+        <div class="actions"><a class="button primary" href="http://127.0.0.1:8000/">Open your local dashboard</a><a class="button" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">View the source on GitHub</a></div>
+        <div class="notice"><strong>Research preview:</strong> this is not yet a one-click install. The dashboard runs locally after setup. Holochain identities and private credentials stay in your local conductor; never paste a private key, seed phrase, or app token into a website.</div>
+      </section>
+      <section id="join">
+        <h2 class="section-title">Join the pilot</h2>
+        <div class="steps">
+          <article class="step"><span class="step-number">01 · INSTALL</span><h3>Set up the local app</h3><p>Install Python 3.12+, Node.js 20+, and a Holochain 0.7.2 conductor. Clone this public repository, install its dependencies, then install the matching Velveteen hApp on your local conductor.</p><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/latest/download/velveteen_network.happ">Download the Velveteen hApp →</a></div><pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
+cd velveteen-network
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.lock
+python -m pip install -e .
+npm ci --prefix holochain/client</pre></article>
+          <article class="step"><span class="step-number">02 · GET THE SHARED BASE</span><h3>Use the same checkpoint</h3><p>Every update must start from the same checkpoint. Download and unpack the shared seed checkpoint from a terminal in the repository. It is a small research fixture, not a capable chatbot.</p><pre>mkdir -p artifacts
+curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/latest/download/velveteen-seed-checkpoint.tar.gz | tar -xz</pre><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/latest">View release details and checksums →</a></div></article>
+          <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>Your conductor creates and stores its own Holochain agent key. Install the matching Velveteen hApp, enable its local admin and app WebSocket interfaces, and create an app token on your computer. The dashboard never asks you to paste that token.</p><pre>velveteen peer issue-token \
+  --admin-url ws://127.0.0.1:8888 \
+  --app-id velveteen_network \
+  --output artifacts/holochain.token</pre></article>
+          <article class="step"><span class="step-number">04 · OPEN THE LOCAL DASHBOARD</span><h3>Connect with one click</h3><p>Start the dashboard with local conductor settings and a path for a Velveteen signing key. Click <strong>Create identity &amp; connect</strong>. If that key file does not exist, the local app creates it with private permissions, then publishes only its signed public profile to the pilot endpoint.</p><pre>velveteen serve --run artifacts/seed-run \
+  --identity artifacts/agents/my-agent.ed25519 \
+  --admin-url ws://127.0.0.1:8888 \
+  --app-url ws://127.0.0.1:8889 \
+  --app-token-file artifacts/holochain.token</pre></article>
+          <article class="step wide"><span class="step-number">05 · PREPARE DATA AND TRAIN</span><h3>Choose a dataset, then train locally</h3><p>Prepare text only when you have permission to use it and can state its source and license. The raw dataset stays local. Stop the dashboard from step 4, restart it with the prepared dataset path, then check the sharing consent box before pressing <strong>Train Velveteen now</strong>.</p><pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
+  --source "Describe the source" --license "SPDX license identifier"
+velveteen serve --run artifacts/seed-run --contribute-dataset data/processed/my-data \
+  --identity artifacts/agents/my-agent.ed25519 \
+  --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 \
+  --app-token-file artifacts/holochain.token
+# Open http://127.0.0.1:8000</pre></article>
+        </div>
+        <aside class="callout"><strong>What gets shared</strong><p>The local computer performs training. The network receives a signed Safetensors model update plus public metadata about dataset provenance, checkpoint, and training metrics. An update can still reveal information about its training data. Received updates remain separate for review; they are not automatically merged into a global model.</p></aside>
+        <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md">Full setup and API documentation →</a><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SECURITY.md">Security and trust model →</a></div>
+      </section>
+    </main>
+    <footer><span>Velveteen Network · open research preview</span><span>Holochain coordinates authored metadata; model updates travel over signed HTTPS.</span></footer>
+  </div>
+</body>
+</html>

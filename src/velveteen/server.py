@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import torch
 
 from .checkpoint import load_checkpoint, read_checkpoint_metadata
-from .config import ModelConfig
+from .config import ModelConfig, TrainingConfig
 from .model import VelveteenLM
 from .tokenizer import ByteBPETokenizer
 
@@ -97,14 +97,218 @@ class ModelRuntime:
         return cleaned, actual_seed, min(len(prompt_ids), self.model.config.context_length)
 
 
+class ContributionService:
+    def __init__(
+        self,
+        *,
+        base_run: Path,
+        dataset_dir: Path | None,
+        identity_path: Path,
+        admin_url: str,
+        app_url: str,
+        token_file: Path,
+        role_name: str,
+        peer_endpoint_url: str,
+        output_dir: Path,
+        shared_dir: Path,
+        agent_name: str,
+        steps: int,
+        num_threads: int,
+    ) -> None:
+        self.base_run = base_run.expanduser()
+        self.dataset_dir = dataset_dir.expanduser() if dataset_dir is not None else None
+        self.identity_path = identity_path.expanduser()
+        self.admin_url = admin_url
+        self.app_url = app_url
+        self.token_file = token_file.expanduser()
+        self.role_name = role_name
+        self.peer_endpoint_url = peer_endpoint_url
+        self.output_dir = output_dir.expanduser()
+        self.shared_dir = shared_dir.expanduser()
+        self.agent_name = agent_name
+        self.steps = steps
+        self.num_threads = num_threads
+        self._lock = threading.Lock()
+        self._job: dict[str, Any] = {"status": "idle"}
+        self._join_job: dict[str, Any] = {"status": "idle"}
+        self._peer_status: dict[str, Any] | None = None
+        self._peer_status_at = 0.0
+
+    def _client(self) -> Any:
+        from .holochain_bridge import HolochainClient
+
+        return HolochainClient(
+            admin_url=self.admin_url,
+            app_url=self.app_url,
+            token_file=self.token_file,
+            role_name=self.role_name,
+        )
+
+    def peer_status(self, *, refresh: bool = False) -> dict[str, Any]:
+        if not self.identity_path.exists():
+            return {"status": "identity_missing"}
+        with self._lock:
+            if not refresh and self._peer_status is not None and time.monotonic() - self._peer_status_at < 30:
+                return dict(self._peer_status)
+        try:
+            from .peer_transport import peer_registration_status
+
+            status = peer_registration_status(
+                identity_path=self.identity_path,
+                holochain=self._client(),
+            )
+        except Exception as exc:
+            status = {"status": "unavailable", "message": str(exc)[:300]}
+        with self._lock:
+            self._peer_status = status
+            self._peer_status_at = time.monotonic()
+            return dict(status)
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            job = dict(self._job)
+            join_job = dict(self._join_job)
+        return {
+            "configured": True,
+            "enabled": self.dataset_dir is not None,
+            "peer": self.peer_status(),
+            "join": join_job,
+            "job": job,
+        }
+
+    def join(self) -> dict[str, Any]:
+        with self._lock:
+            if self._join_job.get("status") in {"queued", "running"}:
+                raise RequestError(409, "join_in_progress", "Holochain connection is already in progress.")
+            self._join_job = {
+                "status": "queued",
+                "message": "Connecting to the local Holochain app.",
+            }
+        worker = threading.Thread(target=self._run_join, name="velveteen-peer-join", daemon=True)
+        worker.start()
+        with self._lock:
+            return dict(self._join_job)
+
+    def _run_join(self) -> None:
+        try:
+            from .identity import create_identity
+            from .peer_transport import register_peer_identity
+
+            self._join_job_update(status="running", message="Creating or loading the local signing identity.")
+            created = not self.identity_path.exists()
+            if created:
+                create_identity(self.identity_path)
+            result = register_peer_identity(
+                identity_path=self.identity_path,
+                endpoint_url=self.peer_endpoint_url,
+                holochain=self._client(),
+            )
+            connected = {
+                "status": "connected",
+                "agent_id": result["agent_id"],
+                "endpoint_url": result["endpoint_url"],
+                "holochain_agent_pubkey": result["holochain_agent_pubkey"],
+            }
+            with self._lock:
+                self._peer_status = connected
+                self._peer_status_at = time.monotonic()
+                self._join_job = {
+                    "status": "complete",
+                    "message": "Local Holochain identity connected to the shared peer endpoint.",
+                    "agent_id": result["agent_id"],
+                    "identity_created": created,
+                }
+        except Exception as exc:
+            self._join_job_update(status="failed", message=str(exc)[:400])
+
+    def _join_job_update(self, **values: Any) -> None:
+        with self._lock:
+            self._join_job.update(values)
+
+    def start(self) -> dict[str, Any]:
+        if self.dataset_dir is None:
+            raise RequestError(503, "training_not_configured", "Start the dashboard with a prepared local dataset to enable training.")
+        with self._lock:
+            if self._job.get("status") in {"queued", "running"}:
+                raise RequestError(409, "training_in_progress", "A local training contribution is already running.")
+            job_id = str(time.time_ns())
+            self._job = {
+                "id": job_id,
+                "status": "queued",
+                "phase": "waiting",
+                "message": "Waiting for the local Holochain connection.",
+                "contribution_id": None,
+            }
+        worker = threading.Thread(target=self._run, args=(job_id,), name="velveteen-contribution", daemon=True)
+        worker.start()
+        with self._lock:
+            return dict(self._job)
+
+    def _set_job(self, job_id: str, **values: Any) -> None:
+        with self._lock:
+            if self._job.get("id") == job_id:
+                self._job.update(values)
+
+    def _run(self, job_id: str) -> None:
+        try:
+            from .federation import create_contribution
+            from .peer_transport import peer_registration_status, publish_contribution_bundle
+
+            client = self._client()
+            registration = peer_registration_status(identity_path=self.identity_path, holochain=client)
+            if registration.get("status") != "connected":
+                raise RuntimeError("Connect this local Holochain identity before training a shared contribution.")
+            self._set_job(job_id, status="running", phase="training", message="Training the signed update on this machine.")
+            bundle_dir = self.output_dir / job_id
+            bundle = create_contribution(
+                base_run=self.base_run,
+                dataset_dir=self.dataset_dir,
+                identity_path=self.identity_path,
+                output_dir=bundle_dir,
+                training_config=TrainingConfig(steps=self.steps, num_threads=self.num_threads),
+                agent_name=self.agent_name,
+            )
+            self._set_job(job_id, phase="sharing", message="Uploading the signed update and publishing its public provenance.")
+            published = publish_contribution_bundle(
+                bundle_dir=bundle_dir,
+                base_run=self.base_run,
+                identity_path=self.identity_path,
+                share_dir=self.shared_dir,
+                holochain=client,
+                upload_to_hub=True,
+            )
+            self._set_job(
+                job_id,
+                status="complete",
+                phase="complete",
+                message="Contribution uploaded and indexed on Holochain.",
+                contribution_id=published["contribution_id"],
+                training_metrics=bundle.get("metrics"),
+            )
+        except Exception as exc:
+            self._set_job(
+                job_id,
+                status="failed",
+                phase="failed",
+                message=str(exc)[:400],
+            )
+
+
 class LocalHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
     request_queue_size = 16
 
-    def __init__(self, port: int, runtime: ModelRuntime, network_status_file: Path) -> None:
+    def __init__(
+        self,
+        port: int,
+        runtime: ModelRuntime,
+        network_status_file: Path,
+        contribution_service: ContributionService | None = None,
+    ) -> None:
         self.runtime = runtime
         self.network_status_file = network_status_file.expanduser()
+        self.contribution_service = contribution_service
         super().__init__(("127.0.0.1", port), LocalRequestHandler)
 
 
@@ -226,6 +430,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     {"method": "GET", "path": "/api/health", "description": "Model, checkpoint, and connected-node status"},
                     {"method": "POST", "path": "/api/chat", "description": "Generate a reply from a message and recent transcript"},
                     {"method": "POST", "path": "/api/generate", "description": "Generate text from a raw prompt"},
+                    {"method": "GET", "path": "/api/peer", "description": "Local Holochain peer-profile status"},
+                    {"method": "POST", "path": "/api/peer/join", "description": "Create or connect a local identity to the shared peer endpoint"},
+                    {"method": "GET", "path": "/api/training", "description": "Local contribution training status"},
+                    {"method": "POST", "path": "/api/training", "description": "Train locally and share a signed model update after explicit consent"},
                 ],
                 "limits": {
                     "request_bytes": MAX_BODY_BYTES,
@@ -233,6 +441,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     "history_messages": MAX_HISTORY_MESSAGES,
                     "generated_tokens": MAX_GENERATED_TOKENS,
                 },
+                "training_available": (
+                    self.server.contribution_service is not None
+                    and self.server.contribution_service.dataset_dir is not None
+                ),
             })
             return
         if path == "/api/health":
@@ -242,6 +454,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "step": self.runtime.metadata.get("step"),
                 "dataset_id": self.runtime.metadata.get("dataset_id"),
                 "network": self._network_status(),
+                "training_available": (
+                    self.server.contribution_service is not None
+                    and self.server.contribution_service.dataset_dir is not None
+                ),
                 "model": {
                     "architecture": self.runtime.model.config.architecture_version,
                     "context_length": self.runtime.model.config.context_length,
@@ -249,6 +465,20 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     "parameters": self.runtime.model.parameter_count(),
                 },
             })
+            return
+        if path == "/api/peer":
+            service = self.server.contribution_service
+            if service is None:
+                self._send_json(200, {"status": "not_configured"})
+            else:
+                self._send_json(200, service.peer_status())
+            return
+        if path == "/api/training":
+            service = self.server.contribution_service
+            if service is None:
+                self._send_json(200, {"enabled": False, "job": {"status": "disabled"}})
+            else:
+                self._send_json(200, service.status())
             return
         if path == "/":
             self._serve_asset("index.html", "text/html; charset=utf-8")
@@ -351,11 +581,27 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
             return
         path = urlsplit(self.path).path
-        if path not in {"/api/chat", "/api/generate"}:
+        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/peer/join"}:
             self._send_error_json(404, "not_found", "No local API route matches this path.")
             return
         try:
             body = self._read_json()
+            if path == "/api/peer/join":
+                service = self.server.contribution_service
+                if service is None:
+                    raise RequestError(503, "holochain_not_configured", "Start the dashboard with local Holochain connection settings first.")
+                if body.get("confirm_join") is not True:
+                    raise RequestError(400, "join_not_confirmed", "Confirm that Velveteen may create or use a local signing key and publish its public Holochain profile.")
+                self._send_json(202, service.join())
+                return
+            if path == "/api/training":
+                service = self.server.contribution_service
+                if service is None:
+                    raise RequestError(503, "training_not_configured", "Start the local dashboard with contribution and Holochain settings first.")
+                if body.get("confirm_share") is not True:
+                    raise RequestError(400, "sharing_not_confirmed", "Confirm that you want to share a signed model update and its public training metadata.")
+                self._send_json(202, service.start())
+                return
             if path == "/api/generate":
                 prompt = body.get("prompt")
                 if not isinstance(prompt, str) or not prompt.strip():
@@ -408,11 +654,46 @@ def serve(
     run_dir: Path,
     port: int = 8000,
     network_status_file: Path = DEFAULT_NETWORK_STATUS_FILE,
+    *,
+    dataset_dir: Path | None = None,
+    identity_path: Path | None = None,
+    admin_url: str | None = None,
+    app_url: str | None = None,
+    app_token_file: Path | None = None,
+    role_name: str = "velveteen",
+    peer_endpoint_url: str = "https://localhost-0.tail023305.ts.net:8443",
+    contribution_output_dir: Path = Path("artifacts/dashboard-contributions"),
+    shared_dir: Path = Path("artifacts/peer-shared"),
+    agent_name: str = "Velveteen participant",
+    training_steps: int = 10,
+    training_threads: int = 2,
 ) -> None:
     if not 1 <= port <= 65_535:
         raise ValueError("port must be between 1 and 65535")
     runtime = ModelRuntime.load(run_dir)
-    server = LocalHTTPServer(port, runtime, network_status_file)
+    connection_values = (identity_path, admin_url, app_url, app_token_file)
+    if any(value is not None for value in connection_values) and not all(value is not None for value in connection_values):
+        raise ValueError("dashboard Holochain mode requires identity path, admin/app URLs, and app token file")
+    service = None
+    if all(value is not None for value in connection_values):
+        if not 1 <= training_steps <= 10_000 or not 1 <= training_threads <= 8:
+            raise ValueError("dashboard training steps must be 1..10000 and CPU threads must be 1..8")
+        service = ContributionService(
+            base_run=run_dir,
+            dataset_dir=dataset_dir,
+            identity_path=identity_path,  # type: ignore[arg-type]
+            admin_url=admin_url,  # type: ignore[arg-type]
+            app_url=app_url,  # type: ignore[arg-type]
+            token_file=app_token_file,  # type: ignore[arg-type]
+            role_name=role_name,
+            peer_endpoint_url=peer_endpoint_url,
+            output_dir=contribution_output_dir,
+            shared_dir=shared_dir,
+            agent_name=agent_name,
+            steps=training_steps,
+            num_threads=training_threads,
+        )
+    server = LocalHTTPServer(port, runtime, network_status_file, service)
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
     print("Local API: http://127.0.0.1:{}/api".format(port), flush=True)
     print(f"Checkpoint: {runtime.metadata.get('checkpoint_id')} (step {runtime.metadata.get('step')})", flush=True)

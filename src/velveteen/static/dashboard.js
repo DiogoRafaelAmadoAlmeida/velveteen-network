@@ -2,6 +2,10 @@ const state = {
   messages: [],
   busy: false,
   contextLength: null,
+  connectionConfigured: false,
+  contributionEnabled: false,
+  peerConnected: false,
+  trainingBusy: false,
 };
 
 const elements = {
@@ -22,6 +26,11 @@ const elements = {
   connectedNodes: document.querySelector("#connected-nodes"),
   networkBadge: document.querySelector("#network-badge"),
   networkDot: document.querySelector("#network-dot"),
+  peerState: document.querySelector("#peer-state"),
+  joinButton: document.querySelector("#join-button"),
+  shareConsent: document.querySelector("#share-consent"),
+  trainingButton: document.querySelector("#training-button"),
+  contributionStatus: document.querySelector("#contribution-status"),
 };
 
 function showStatus(message, isError = false) {
@@ -117,6 +126,146 @@ async function loadHealth() {
   }
 }
 
+function renderContributionStatus(data) {
+  const peer = data.peer || { status: "not_configured" };
+  const join = data.join || { status: "idle" };
+  const job = data.job || { status: "idle" };
+  const active = job.status === "queued" || job.status === "running";
+  const joining = join.status === "queued" || join.status === "running";
+  state.connectionConfigured = data.configured === true;
+  state.contributionEnabled = data.enabled === true;
+  state.peerConnected = peer.status === "connected";
+  state.trainingBusy = active;
+
+  elements.peerState.classList.toggle("connected", state.peerConnected);
+  elements.peerState.classList.toggle("error", peer.status === "unavailable");
+  if (state.peerConnected) {
+    elements.peerState.textContent = `Holochain connected · ${peer.agent_id.slice(0, 15)}…`;
+  } else if (peer.status === "not_joined") {
+    elements.peerState.textContent = "Holochain identity not joined";
+  } else if (peer.status === "identity_missing") {
+    elements.peerState.textContent = "Create local identity";
+  } else if (peer.status === "unavailable") {
+    elements.peerState.textContent = "Holochain unavailable";
+  } else {
+    elements.peerState.textContent = "Local setup needed";
+  }
+
+  if (!state.connectionConfigured) {
+    elements.contributionStatus.textContent = "Start the dashboard with your local Holochain app settings to connect this machine.";
+  } else if (joining) {
+    elements.contributionStatus.textContent = join.message || "Connecting to Holochain…";
+  } else if (join.status === "failed") {
+    elements.contributionStatus.textContent = join.message || "Could not connect to Holochain.";
+  } else if (peer.status === "identity_missing") {
+    elements.contributionStatus.textContent = "Click Create identity & connect. Velveteen will store a new private signing key on this machine.";
+  } else if (peer.status === "not_joined") {
+    elements.contributionStatus.textContent = "Your local Holochain app is reachable. Click Connect Holochain to publish this identity's peer profile.";
+  } else if (peer.status === "unavailable") {
+    elements.contributionStatus.textContent = peer.message || "Could not reach the local Holochain conductor. Check that the hApp and conductor are running.";
+  } else if (!state.contributionEnabled) {
+    elements.contributionStatus.textContent = "Holochain is connected. Start the dashboard with --contribute-dataset to enable training.";
+  } else if (active) {
+    elements.contributionStatus.textContent = job.message || "Training is running on this machine.";
+  } else if (job.status === "complete") {
+    const shortId = job.contribution_id ? ` · ${job.contribution_id.slice(0, 20)}…` : "";
+    elements.contributionStatus.textContent = `${job.message || "Contribution shared."}${shortId}`;
+  } else if (job.status === "failed") {
+    elements.contributionStatus.textContent = job.message || "The contribution could not be completed.";
+  } else {
+    elements.contributionStatus.textContent = "Connected. Select the consent box to enable local training and sharing.";
+  }
+
+  elements.contributionStatus.classList.toggle("error", job.status === "failed" || peer.status === "unavailable");
+  const joinLabel = elements.joinButton.querySelector("span") || elements.joinButton;
+  if (joinLabel === elements.joinButton) {
+    elements.joinButton.textContent = joining
+      ? "Connecting…"
+      : (peer.status === "identity_missing" ? "Create identity & connect" : "Connect Holochain");
+  }
+  elements.joinButton.disabled = !state.connectionConfigured || state.peerConnected || joining;
+  elements.shareConsent.disabled = !state.contributionEnabled;
+  const trainLabel = elements.trainingButton.querySelector("span:first-child");
+  trainLabel.textContent = active
+    ? (job.phase === "sharing" ? "Sharing update…" : "Training locally…")
+    : "Train Velveteen now";
+  elements.trainingButton.disabled = !state.contributionEnabled || !state.peerConnected
+    || !elements.shareConsent.checked || active;
+}
+
+async function loadContributionStatus() {
+  try {
+    const response = await fetch("/api/training", { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("Could not load local training status.");
+    const data = await response.json();
+    renderContributionStatus(data);
+  } catch (error) {
+    state.connectionConfigured = false;
+    state.contributionEnabled = false;
+    state.peerConnected = false;
+    elements.peerState.classList.remove("connected");
+    elements.peerState.classList.add("error");
+    elements.peerState.textContent = "Local API unavailable";
+    elements.contributionStatus.textContent = error.message || "Could not reach the local API.";
+    elements.contributionStatus.classList.add("error");
+    elements.joinButton.disabled = true;
+    elements.trainingButton.disabled = true;
+  } finally {
+    window.setTimeout(loadContributionStatus, state.trainingBusy ? 1500 : 15_000);
+  }
+}
+
+async function startTraining() {
+  if (elements.trainingButton.disabled || !elements.shareConsent.checked) return;
+  elements.trainingButton.disabled = true;
+  elements.contributionStatus.classList.remove("error");
+  elements.contributionStatus.textContent = "Starting local training…";
+  try {
+    const response = await fetch("/api/training", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ confirm_share: true }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || "Could not start training.");
+    renderContributionStatus({ enabled: true, peer: { status: "connected", agent_id: "local participant" }, job: result });
+    window.setTimeout(loadContributionStatus, 800);
+  } catch (error) {
+    elements.contributionStatus.textContent = error.message || "Could not start local training.";
+    elements.contributionStatus.classList.add("error");
+    elements.trainingButton.disabled = !state.contributionEnabled || !state.peerConnected
+      || !elements.shareConsent.checked || state.trainingBusy;
+  }
+}
+
+async function connectHolochain() {
+  if (elements.joinButton.disabled) return;
+  elements.joinButton.disabled = true;
+  elements.contributionStatus.classList.remove("error");
+  elements.contributionStatus.textContent = "Connecting to your local Holochain app…";
+  try {
+    const response = await fetch("/api/peer/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ confirm_join: true }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || "Could not connect to Holochain.");
+    renderContributionStatus({
+      configured: true,
+      enabled: state.contributionEnabled,
+      peer: { status: "not_joined" },
+      join: result,
+      job: { status: "idle" },
+    });
+    window.setTimeout(loadContributionStatus, 800);
+  } catch (error) {
+    elements.contributionStatus.textContent = error.message || "Could not connect to Holochain.";
+    elements.contributionStatus.classList.add("error");
+    elements.joinButton.disabled = !state.connectionConfigured || state.peerConnected;
+  }
+}
+
 function updateNetworkStatus(network) {
   const connected = Number.isSafeInteger(network?.connected_nodes) && network.connected_nodes >= 0
     ? network.connected_nodes
@@ -126,8 +275,8 @@ function updateNetworkStatus(network) {
   elements.networkDot.classList.toggle("online", online);
   elements.networkDot.classList.toggle("offline", !online);
   elements.networkBadge.title = online
-    ? "This node and trusted peers responding on the same training checkpoint."
-    : "Peer node is offline or its status has expired. Start `velveteen peer run` to publish live node status.";
+    ? "This counts this peer service and reachable peer services on the same checkpoint. It does not count every Holochain profile or show active training."
+    : "Peer service is offline or its status expired. Shared-endpoint participants are not counted as separately reachable peer services.";
 }
 
 async function sendMessage(message) {
@@ -200,6 +349,14 @@ elements.newChat.addEventListener("click", () => {
   elements.input.focus();
 });
 
+elements.shareConsent.addEventListener("change", () => {
+  elements.trainingButton.disabled = !state.contributionEnabled || !state.peerConnected
+    || !elements.shareConsent.checked || state.trainingBusy;
+});
+
+elements.joinButton.addEventListener("click", connectHolochain);
+elements.trainingButton.addEventListener("click", startTraining);
+
 document.querySelectorAll(".suggestion").forEach((button) => {
   button.addEventListener("click", () => {
     elements.input.value = button.textContent.trim();
@@ -210,3 +367,4 @@ document.querySelectorAll(".suggestion").forEach((button) => {
 
 renderHistory();
 loadHealth();
+loadContributionStatus();

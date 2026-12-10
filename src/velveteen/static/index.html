@@ -50,11 +50,29 @@
             <div class="research-note"><span class="note-mark" aria-hidden="true">i</span><p><strong>Early research build.</strong> The seed model was trained briefly on a tiny fixture and is not chat fine-tuned. Replies may be incoherent. Each turn is generated on this machine from the recent transcript.</p></div>
           </section>
 
+          <section class="contribution-panel" aria-labelledby="contribution-title">
+            <div class="contribution-heading">
+              <div><p class="contribution-kicker">LOCAL TRAINING · SHARED UPDATES</p><h2 id="contribution-title">Help train Velveteen</h2><p>Your machine trains a signed update from the shared checkpoint. The prepared dataset stays on your computer.</p></div>
+              <span class="peer-state" id="peer-state">Checking Holochain…</span>
+            </div>
+            <div class="join-action-row"><p>Connect this dashboard to the Holochain app running on your machine. If needed, Velveteen creates a private signing key locally and publishes only its public profile.</p><button class="connect-button" id="join-button" type="button" disabled>Create identity &amp; connect</button></div>
+            <div class="contribution-action-row">
+              <label class="share-consent"><input id="share-consent" type="checkbox"><span>I understand that a signed model update and public training metadata will be shared. Updates may reveal information about their training data.</span></label>
+              <button class="training-button" id="training-button" type="button" disabled><span>Train Velveteen now</span><span aria-hidden="true">↗</span></button>
+            </div>
+            <p class="contribution-status" id="contribution-status" role="status" aria-live="polite">Connect a local Holochain app and configure a prepared dataset to enable training.</p>
+            <details class="join-help">
+              <summary>How Holochain sign-in works</summary>
+              <p>Holochain credentials stay in the local conductor on this computer. Velveteen never asks you to paste a private key, seed phrase, or app token into a webpage. Create a local signing identity, connect it to your installed Velveteen hApp, then publish its profile to the shared HTTPS peer endpoint.</p>
+              <p>Once joined, the dashboard checks that local profile. Training runs on this computer; only the signed model update and its provenance metadata are sent to the shared network.</p>
+            </details>
+          </section>
+
           <section class="conversation-card" aria-label="Conversation">
             <div class="conversation-head">
               <div><span class="conversation-kicker">YOUR SESSION</span><h2 id="conversation-title">A new conversation</h2></div>
               <div class="conversation-badges">
-                <span class="network-badge" id="network-badge" title="This node and trusted peers responding on the same training checkpoint.">
+                <span class="network-badge" id="network-badge" title="Reachable peer services on the same checkpoint; this does not show active training.">
                   <span class="network-indicator" id="network-dot" aria-hidden="true"></span>
                   <span>Nodes connected: <strong id="connected-nodes">—</strong></span>
                 </span>
@@ -95,7 +113,10 @@
               <div class="endpoint-row"><span class="method get">GET</span><code>/api</code><span>Endpoint overview and request limits</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/chat</code><span>Message plus recent transcript</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/generate</code><span>Raw text prompt generation</span></div>
-              <p class="api-footnote">JSON requests only. The API binds to <code>127.0.0.1</code> and accepts local browser origins.</p>
+              <div class="endpoint-row"><span class="method get">GET</span><code>/api/peer</code><span>Local Holochain profile status</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/peer/join</code><span>Create or connect a local identity</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/training</code><span>Train and share after explicit consent</span></div>
+              <p class="api-footnote">The API binds to <code>127.0.0.1</code> and accepts local browser origins. Holochain tokens and signing keys remain in local files and the conductor.</p>
             </div>
           </details>
           <footer class="page-footer"><span>Built for experiments, not benchmarks.</span><span id="footer-model">Waiting for local model status</span></footer>

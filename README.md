@@ -4,9 +4,11 @@ Velveteen is an open research project for building a small decentralized languag
 
 The first implementation is a CPU-first research prototype. It contains an independently trained byte-level BPE tokenizer, a hand-written decoder-only Transformer in PyTorch, a local next-token training loop, safe tensor checkpoints, and a reproducible dataset preparation command. The first run uses a small original CC0 text fixture to validate the pipeline; it is not evidence of useful general language ability.
 
+**Pilot onboarding:** [open the public join guide](https://diogorafaelamadoalmeida.github.io/velveteen-network/). The dashboard and Holochain credentials stay local to each participant's computer.
+
 ## Current status
 
-The local Phase 1 proof of concept, browser dashboard/API, local contribution aggregation, and Holochain peer transport are implemented. Peer profiles bind a Holochain-authored identity to a locally held Ed25519 key with a proof signed by both identities. Closed peer mode uses an explicit trust allowlist. An experimental `--open-network` mode accepts signed requests from every valid, discoverable Holochain peer profile and downloads their contributions for local review. A public pilot peer endpoint is now reachable through Tailscale Funnel, but a true click-to-join experience is not ready yet: the project still needs production-grade shared Holochain bootstrap/relay infrastructure, a packaged one-step installer/onboarding flow, and a live multi-conductor demonstration. The tiny seeded model is an experiment and will not perform like a modern chatbot. See PROGRESS.md for measured results and unfinished items.
+The local Phase 1 proof of concept, browser dashboard/API, local signed contributions, and Holochain peer transport are implemented. The dashboard can train a signed update on the participant's own machine and upload it to the shared HTTPS peer endpoint after explicit consent. `velveteen peer join` binds a local Ed25519 signing identity to the local Holochain agent and shared endpoint; private keys and app tokens remain on that machine. A public onboarding page and downloadable seed checkpoint are available, but this remains a technical research pilot rather than a one-click install: participants must set up a Holochain conductor and the matching hApp, use the pilot Holochain network, and configure local dataset and API paths. Two independent conductors have not yet completed a live join and transfer. The tiny seeded model is an experiment and will not perform like a modern chatbot. See PROGRESS.md for measured results and remaining work.
 
 ## Quick start
 
@@ -38,7 +40,16 @@ Start the browser dashboard with the local checkpoint:
 
 Open <http://127.0.0.1:8000>. Stop the server with Ctrl-C. The server verifies and loads the checkpoint at startup, binds only to `127.0.0.1`, and uses Python's standard-library HTTP server; no additional package is required. Prompts are processed locally. The conversation transcript stays in browser memory and is not saved by the server.
 
-The conversation panel shows **Nodes connected**: this machine plus trusted peers in closed mode, or discovered peers in open mode, that answered an authenticated status request and are using the same base checkpoint for contribution exchange. The peer service writes this status to `artifacts/peer-node/network-status.json`; the dashboard reads that same path by default. If you choose another path, pass it to both `velveteen peer run --network-status-file ...` and `velveteen serve --network-status-file ...`. The count is refreshed on the peer service's polling interval and does not indicate that optimizer steps are running at that exact moment.
+To connect the dashboard to Holochain, install the matching hApp on the local conductor and issue an app token. Start the dashboard with a local identity file path (it can be created by the dashboard), the local conductor settings, and a prepared dataset:
+
+    velveteen peer issue-token --admin-url ws://127.0.0.1:8888 --app-id velveteen_network --output artifacts/holochain.token
+    velveteen serve --run artifacts/seed-run --contribute-dataset data/processed/my-data --identity artifacts/agents/my-agent.ed25519 --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --peer-endpoint-url https://localhost-0.tail023305.ts.net:8443
+
+In the dashboard, click **Create identity & connect**. If the configured identity file does not exist, the local server creates a mode-600 Ed25519 key. The button then connects to the local Holochain app and publishes the profile to the shared endpoint. No private key or app token is sent to the browser. The HTTPS certificate is verified with the system CA store; `velveteen peer join --tls-fingerprint ...` is available for endpoints using a certificate without a trusted CA. The Holochain profile may take up to the peer polling interval to appear at the upload service.
+
+The dashboard action trains from the configured prepared dataset and the loaded checkpoint on the local CPU, then uploads a signed Safetensors delta and publishes public dataset/training metadata. The user must check the sharing consent box before starting. Raw dataset text is not uploaded; model updates may still reveal information about training data. Uploaded updates remain separate for review and are not automatically aggregated into a global model. This action is available only when the dashboard was started with all contribution settings.
+
+The conversation panel shows **Nodes connected**: this peer service plus trusted peers in closed mode, or discovered peer services in open mode, that answered an authenticated status request and are using the same base checkpoint. Participants who use only the shared hub are not counted as separately reachable peer services. The number does not count all Holochain profiles or indicate that optimizer steps are running. The peer service writes this status to `artifacts/peer-node/network-status.json`; the dashboard reads that same path by default. If you choose another path, pass it to both `velveteen peer run --network-status-file ...` and `velveteen serve --network-status-file ...`.
 
 The dashboard offers a chat-style view, but the model is only trained for next-token prediction, not conversation. Its short smoke-training run can produce incoherent replies. The browser sends the recent transcript with each request; generation uses only the last tokens that fit the checkpoint's context window. Starting a new conversation clears the browser transcript.
 
@@ -48,6 +59,10 @@ The JSON API is served from the same origin:
 - `GET /api/health` reports the loaded checkpoint, model configuration, and `network.connected_nodes` (`0` when the peer node is offline or its status expires).
 - `POST /api/chat` accepts `{"message":"...","history":[]}` and returns a generated `reply`.
 - `POST /api/generate` accepts `{"prompt":"..."}` and returns generated `text`.
+- `GET /api/peer` reports whether the configured local Holochain app has a joined peer profile.
+- `POST /api/peer/join` creates or loads the configured local signing key and publishes its Holochain-bound peer profile after an explicit dashboard action.
+- `GET /api/training` reports contribution setup and local training status.
+- `POST /api/training` starts local training only when sent `{"confirm_share":true}`.
 
 Generation options such as `max_new_tokens`, `temperature`, `top_k`, `top_p`, and `seed` are optional on both POST endpoints. Request sizes and token counts are bounded. The server does not enable CORS or listen on a network interface.
 
@@ -76,7 +91,7 @@ By default, aggregation rejects a candidate whose validation loss regresses by m
 
 ## Holochain peer transport
 
-Peer transport requires a running Holochain 0.7.2 conductor with the Velveteen hApp installed on every participant, plus Node.js 20 or newer. All participants must use the same hApp/DNA and the same Holochain bootstrap and relay services. The DHT carries public peer endpoints, TLS fingerprints, signed identity bindings, and contribution metadata. Model update files stay outside Holochain and are served directly over HTTPS. Each peer must be reachable at its advertised address.
+Peer transport requires a running Holochain 0.7.2 conductor with the Velveteen hApp installed on every participant, plus Node.js 20 or newer. All participants must use the same hApp/DNA and the same Holochain bootstrap and relay services. The DHT carries public peer endpoints, TLS fingerprints, signed identity bindings, and contribution metadata. Model update files stay outside Holochain and travel over HTTPS. Pilot joiners can point their profiles to the shared upload/download endpoint, so they do not have to open an inbound port on their own machines. This pilot still relies on test Holochain infrastructure and has not been demonstrated across two conductors.
 
 Build the hApp and install the Node bridge dependency:
 
@@ -108,14 +123,21 @@ For an experimental open-membership peer, omit `--trusted-agent` and add `--open
 
 Open mode accepts signed requests from any valid peer profile returned by this Holochain DHT and automatically downloads compatible contributions for local review. It does not merge or adopt updates; aggregation still requires explicit agent IDs and local evaluation. The service caps active requests at 64, times out idle sockets after 30 seconds, limits each signed peer to 120 requests per minute, and caps incoming downloads per cycle and on disk. Contribution metadata and published peer profiles are public, and model updates may reveal information about their training data. Only enable open mode when you intend to share these artifacts and can operate the public endpoint safely. This experimental mode is not a one-click join service and has not been demonstrated across two conductors.
 
+To join the shared HTTPS endpoint without hosting a peer server on every volunteer machine, install the same hApp and create a local signing identity, then publish its profile:
+
+    velveteen identity create --output artifacts/agents/my-agent.ed25519
+    velveteen peer join --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --identity artifacts/agents/my-agent.ed25519 --endpoint-url https://localhost-0.tail023305.ts.net:8443
+
+The host peer must be running in `--open-network` mode. Uploading requires a discovered Holochain profile and a contribution with the same parent checkpoint as the hub. The hub validates the signature, content ID, agent identity, parent checkpoint, and transfer bounds before storing the update. It serves the content-addressed update to other joined agents. Profile discovery can lag by one peer polling interval.
+
 The peer service serves an authenticated `/v1/status` endpoint and writes the dashboard's live node count to `artifacts/peer-node/network-status.json` by default. A peer counts only if it responds over its Holochain-published, certificate-pinned HTTPS endpoint and reports the same base checkpoint. In closed mode, the count only includes allowlisted peers; in open mode, it checks all discovered peer profiles.
 
-Repeat on each participant. In closed mode, add the other agents' IDs to each operator's `--trusted-agent` list. In open mode, each participant uses `--open-network`. Keep the process running and make the HTTPS port reachable through the participant's firewall/NAT/VPN.
+The shared pilot host runs in `--open-network` mode. Keep its process running; volunteer machines using the shared endpoint do not need an inbound HTTPS port. Operators who run their own peer service must keep that process running and make its advertised HTTPS port reachable.
 
-After training a contribution from the common base checkpoint, publish its metadata and make its files available to the running peer service:
+After training a contribution from the common base checkpoint, upload the signed files to the HTTPS endpoint in the local Holochain profile, then publish metadata:
 
     velveteen contribute --base-run artifacts/seed-run --dataset data/processed/agent-a --identity artifacts/agents/agent-a.ed25519 --output artifacts/contributions/agent-a --name agent-a --steps 10 --seed 41
-    velveteen peer publish --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --bundle artifacts/contributions/agent-a --base-run artifacts/seed-run --identity artifacts/agents/agent-a.ed25519 --shared-dir artifacts/peer-shared
+    velveteen peer publish --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --bundle artifacts/contributions/agent-a --base-run artifacts/seed-run --identity artifacts/agents/agent-a.ed25519 --shared-dir artifacts/peer-shared --upload-to-hub
 
 `peer run` downloads contributions into `artifacts/peer-incoming` from the allowlist or, in open mode, from all discovered profiles. To run a one-time pull instead, use `velveteen peer sync` with the same app URL, token, base run, identity, output directory, and either trusted-agent IDs or `--open-network`. Downloaded bundles still need the local `velveteen aggregate` validation and evaluation step before their updates are adopted.
 
