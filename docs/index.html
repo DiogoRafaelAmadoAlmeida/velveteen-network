@@ -32,7 +32,7 @@
       <section id="join">
         <h2 class="section-title">Join the pilot</h2>
         <div class="steps">
-          <article class="step"><span class="step-number">01 · INSTALL</span><h3>Set up the local app</h3><p>Install Python 3.12+, Node.js 20+, and a Holochain 0.7.2 conductor. Each participant must use the same Velveteen hApp and pilot Holochain bootstrap and relay settings: <code>https://dev-test-bootstrap2.holochain.org/</code> and <code>https://use1-1.relay.n0.iroh-canary.iroh.link./</code>. Clone this public repository, install its dependencies, then install the matching Velveteen hApp on your local conductor.</p><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen_network.happ">Download the Velveteen hApp →</a></div><pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
+          <article class="step"><span class="step-number">01 · INSTALL</span><h3>Set up the local app</h3><p>Required tools: Python 3.12+, Node.js 20+, and Holochain 0.7.2 CLI/conductor (<a href="https://developer.holochain.org/get-started/">official setup guide</a>). Every participant uses the same Velveteen hApp, pilot network seed, bootstrap, relay, and base checkpoint. The bootstrap and relay addresses are Holochain service endpoints, not websites to open in a browser.</p><p>Repository setup and dependencies:</p><pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
 cd velveteen-network
 python3 -m venv .venv
 . .venv/bin/activate
@@ -41,7 +41,17 @@ python -m pip install -e .
 npm ci --prefix holochain/client</pre></article>
           <article class="step"><span class="step-number">02 · GET THE SHARED BASE</span><h3>Use the same checkpoint</h3><p>Every update must start from the same checkpoint. Download and unpack the shared seed checkpoint from a terminal in the repository. It is a small research fixture, not a capable chatbot.</p><pre>mkdir -p artifacts
 curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz | tar -xz</pre><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot">View release details and checksums →</a></div></article>
-          <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>Your conductor creates and stores its own Holochain agent key. Install the matching Velveteen hApp, enable its local admin and app WebSocket interfaces, and create an app token on your computer. The dashboard never asks you to paste that token.</p><pre>velveteen peer issue-token \
+          <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>The local conductor creates and stores its Holochain agent key. The command below installs the hApp included in the repository and starts a conductor with the pilot network settings.</p><pre>mkdir -p artifacts/peer-node/conductors
+hc sandbox --force-admin-ports=8888 generate \
+  --app-id velveteen_network \
+  --network-seed velveteen-network-v1 \
+  --root artifacts/peer-node/conductors \
+  --directories local \
+  --run=8889 \
+  --in-process-lair \
+  holochain/happ/velveteen_network.happ \
+  network --bootstrap https://dev-test-bootstrap2.holochain.org/ \
+  quic https://use1-1.relay.n0.iroh-canary.iroh.link./</pre><p>App-token command:</p><pre>velveteen peer issue-token \
   --admin-url ws://127.0.0.1:8888 \
   --app-id velveteen_network \
   --output artifacts/holochain.token</pre></article>
