@@ -495,7 +495,11 @@ class PeerRuntime:
         signature_hex = handler.headers.get("X-Velveteen-Signature", "")
         if not _is_sha256_id(agent_id):
             return False
-        if not self.open_network and agent_id not in self.trusted_agent_ids:
+        if (
+            not self.open_network
+            and agent_id != self.own_agent_id
+            and agent_id not in self.trusted_agent_ids
+        ):
             return False
         with self._profile_lock:
             profile = self._profiles.get(agent_id)
