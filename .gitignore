@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+artifacts/*
+!artifacts/.gitkeep
+data/processed/
+*.safetensors
+*.sqlite3
+.DS_Store
+target/
+.hc

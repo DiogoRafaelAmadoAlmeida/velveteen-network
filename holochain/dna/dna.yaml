@@ -1,0 +1,14 @@
+manifest_version: '0'
+name: velveteen
+integrity:
+  network_seed: velveteen-network-v1
+  properties: null
+  zomes:
+    - name: velveteen_integrity
+      path: ../../target/wasm32-unknown-unknown/release/velveteen_integrity.wasm
+coordinator:
+  zomes:
+    - name: velveteen_coordinator
+      path: ../../target/wasm32-unknown-unknown/release/velveteen_coordinator.wasm
+      dependencies:
+        - name: velveteen_integrity

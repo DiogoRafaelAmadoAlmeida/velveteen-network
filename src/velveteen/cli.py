@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+import argparse
+import json
+import unicodedata
+from pathlib import Path
+from typing import Sequence
+
+import torch
+
+from .checkpoint import load_checkpoint, read_checkpoint_metadata, verify_checkpoint
+from .config import ModelConfig, TrainingConfig
+from .dataset import canonical_json, load_prepared_dataset, prepare_dataset
+from .model import VelveteenLM
+from .tokenizer import ByteBPETokenizer
+from .training import Trainer
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="velveteen", description="Train and inspect the local Velveteen prototype")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    prepare = commands.add_parser("prepare-dataset", help="clean, split, and hash one text file")
+    prepare.add_argument("input", type=Path)
+    prepare.add_argument("output", type=Path)
+    prepare.add_argument("--source", required=True)
+    prepare.add_argument("--license", required=True)
+    prepare.add_argument("--validation-fraction", type=float, default=0.2)
+    prepare.add_argument("--seed", type=int, default=17)
+    prepare.add_argument("--max-documents", type=int)
+
+    train = commands.add_parser("train", help="train from random weights or resume a local run")
+    train.add_argument("--dataset", type=Path, required=True)
+    train.add_argument("--output", type=Path, required=True)
+    train.add_argument("--steps", type=int, default=20, help="total target optimizer steps")
+    train.add_argument("--vocab-size", type=int, default=320)
+    train.add_argument("--context-length", type=int, default=64)
+    train.add_argument("--d-model", type=int, default=160)
+    train.add_argument("--layers", type=int, default=4)
+    train.add_argument("--heads", type=int, default=4)
+    train.add_argument("--batch-size", type=int, default=4)
+    train.add_argument("--gradient-accumulation", type=int, default=1)
+    train.add_argument("--learning-rate", type=float, default=3e-4)
+    train.add_argument("--warmup-steps", type=int, default=2)
+    train.add_argument("--eval-interval", type=int, default=10)
+    train.add_argument("--eval-batches", type=int, default=4)
+    train.add_argument("--checkpoint-interval", type=int, default=10)
+    train.add_argument("--seed", type=int, default=17)
+    train.add_argument("--num-threads", type=int, default=2)
+    train.add_argument("--resume", action="store_true", help="resume from OUTPUT/latest.json")
+
+    generate = commands.add_parser("generate", help="sample text from the latest local checkpoint")
+    generate.add_argument("--run", type=Path, required=True)
+    generate.add_argument("--prompt", required=True)
+    generate.add_argument("--max-new-tokens", type=int, default=80)
+    generate.add_argument("--temperature", type=float, default=1.0)
+    generate.add_argument("--top-k", type=int)
+    generate.add_argument("--top-p", type=float, default=1.0)
+    generate.add_argument("--seed", type=int, default=17)
+
+    inspect = commands.add_parser("inspect", help="print verified checkpoint metadata")
+    inspect.add_argument("--run", type=Path, required=True)
+    return parser
+
+
+def _train(args: argparse.Namespace) -> dict[str, object]:
+    dataset = load_prepared_dataset(args.dataset)
+    output = args.output
+    has_checkpoint = (output / "latest.json").is_file()
+    if has_checkpoint and not args.resume:
+        raise ValueError(f"{output} already contains a checkpoint; pass --resume or choose a new output directory")
+    if args.resume and not has_checkpoint:
+        raise FileNotFoundError(f"--resume requested but no latest checkpoint exists in {output}")
+    if not args.resume and (output / "tokenizer.json").exists():
+        raise FileExistsError("output already has a tokenizer; use a fresh output directory")
+
+    output.mkdir(parents=True, exist_ok=True)
+    provenance_file = output / "dataset_manifest.json"
+    if provenance_file.exists():
+        saved_manifest = json.loads(provenance_file.read_text(encoding="utf-8"))
+        if canonical_json(saved_manifest) != canonical_json(dataset.manifest):
+            raise ValueError("run directory dataset manifest does not match the requested dataset")
+    else:
+        provenance_file.write_bytes(canonical_json(dataset.manifest) + b"\n")
+
+    if args.resume:
+        _, previous = read_checkpoint_metadata(output)
+        model_config = ModelConfig.from_dict(previous["model_config"])
+        tokenizer = ByteBPETokenizer.load(output / "tokenizer.json")
+        if tokenizer.tokenizer_id != previous["tokenizer_id"]:
+            raise ValueError("saved tokenizer does not match checkpoint lineage")
+        if dataset.manifest.get("dataset_id") != previous.get("dataset_id"):
+            raise ValueError("resume dataset differs from checkpoint dataset")
+    else:
+        tokenizer = ByteBPETokenizer.train(dataset.train_documents, vocab_size=args.vocab_size)
+        model_config = ModelConfig(
+            vocab_size=tokenizer.vocab_size,
+            context_length=args.context_length,
+            d_model=args.d_model,
+            n_layers=args.layers,
+            n_heads=args.heads,
+        )
+        output.mkdir(parents=True, exist_ok=True)
+        tokenizer.save(output / "tokenizer.json")
+
+    training_config = TrainingConfig(
+        steps=args.steps,
+        batch_size=args.batch_size,
+        gradient_accumulation=args.gradient_accumulation,
+        learning_rate=args.learning_rate,
+        warmup_steps=args.warmup_steps,
+        eval_interval=args.eval_interval,
+        eval_batches=args.eval_batches,
+        checkpoint_interval=args.checkpoint_interval,
+        seed=args.seed,
+        num_threads=args.num_threads,
+    )
+    torch.set_num_threads(training_config.num_threads)
+    torch.manual_seed(training_config.seed)
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    model = VelveteenLM(model_config)
+    trainer = Trainer(
+        model=model,
+        dataset=dataset,
+        tokenizer=tokenizer,
+        run_dir=output,
+        training_config=training_config,
+        resume=args.resume,
+    )
+    return trainer.run()
+
+
+def _generate(args: argparse.Namespace) -> str:
+    tokenizer = ByteBPETokenizer.load(args.run / "tokenizer.json")
+    _, metadata = read_checkpoint_metadata(args.run)
+    config = ModelConfig.from_dict(metadata["model_config"])
+    model = VelveteenLM(config)
+    load_checkpoint(args.run, model, expected_tokenizer_id=tokenizer.tokenizer_id)
+    generator = torch.Generator(device="cpu").manual_seed(args.seed)
+    prompt_ids = tokenizer.encode(args.prompt, add_bos=True)
+    generated = model.generate(
+        prompt_ids,
+        max_new_tokens=args.max_new_tokens,
+        temperature=args.temperature,
+        top_k=args.top_k,
+        top_p=args.top_p,
+        generator=generator,
+    )
+    text = tokenizer.decode(generated)
+    return "".join(
+        char if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"} else "�"
+        for char in text
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.command == "prepare-dataset":
+        result = prepare_dataset(
+            args.input,
+            args.output,
+            args.source,
+            args.license,
+            args.validation_fraction,
+            args.seed,
+            args.max_documents,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "train":
+        print(json.dumps(_train(args), indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "generate":
+        print(_generate(args))
+        return 0
+    if args.command == "inspect":
+        checkpoint_dir, metadata = read_checkpoint_metadata(args.run)
+        verify_checkpoint(checkpoint_dir, metadata)
+        summary = {
+            key: metadata[key]
+            for key in (
+                "checkpoint_id", "created_utc", "step", "model_config", "tokenizer_id",
+                "dataset_id", "dataset_manifest_hash", "metrics", "parent_checkpoint_ids", "files",
+            )
+        }
+        print(json.dumps({"checkpoint_dir": str(checkpoint_dir), **summary}, indent=2, ensure_ascii=False))
+        return 0
+    raise AssertionError(f"unhandled command {args.command}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

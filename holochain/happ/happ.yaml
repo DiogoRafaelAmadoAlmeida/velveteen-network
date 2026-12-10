@@ -1,0 +1,10 @@
+manifest_version: '0'
+name: velveteen_network
+description: Velveteen metadata coordination hApp
+roles:
+  - name: velveteen
+    provisioning:
+      strategy: create
+      deferred: false
+    dna:
+      path: ../dna/velveteen.dna

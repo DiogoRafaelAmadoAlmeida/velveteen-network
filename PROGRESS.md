@@ -1,0 +1,70 @@
+# Progress
+
+Updated: 2026-12-10
+
+## Completed
+
+- Inspected the development host: AlmaLinux 10.3, Python 3.12.16, Intel Core i7-7500U with 2 cores / 4 threads, 15 GiB visible RAM, and no dedicated GPU exposed to this session.
+- Confirmed Rust 1.100.1, Cargo 1.100.1, Node 22.23.4, Git 2.52.0, and Holochain CLI/conductor 0.7.2 are available; the wasm32-unknown-unknown target is installed. PyTorch, Safetensors, FastAPI, and Hugging Face tokenizers were not installed before project setup.
+- Created this independent Git repository and established Phase 1 boundaries.
+- Reviewed current PyTorch/Python install guidance, Safetensors serialization docs, Holochain 0.7 compatibility/validation docs, and primary research on FedAvg, gossip SGD, D-PSGD, DiLoCo-based decentralized training, collaborative inference, model merging, continual learning, and unlearning. See RESEARCH.md.
+- Completed a metadata-only Holochain hApp: integrity and coordinator zomes, immutable dataset and contribution entries, dataset-indexed lookup, WASM builds, and packed DNA/hApp bundles.
+
+## Current implementation status
+
+Phase 1 proof of concept is implemented and exercised locally.
+
+- Tokenizer: deterministic byte-level BPE, Unicode round trips, serialization, and immutable SHA-256 lineage ID.
+- Model: configurable four-layer decoder Transformer with 1,288,640 parameters in the seed configuration.
+- Dataset: CC0 original smoke fixture, deterministic 6/2 document split, source/license manifest, and split integrity checks.
+- Training: 20 AdamW optimizer steps from random weights on CPU; cross-entropy, cosine schedule, gradient clipping, validation loss/perplexity, throughput and resource metrics.
+- Checkpoint recovery: model, optimizer and RNG stored in Safetensors; JSON manifests are hashed; CLI resume path and test verified.
+- Text generation: prompt generation with temperature, top-k and top-p sampling; output controls are sanitized for terminal display.
+- Tests: 8 tests pass, including Unicode/BPE, dataset size caps and tamper detection, causal attention, generation, checkpoint recovery/resume, RNG restoration, and checkpoint artifact tampering.
+- Holochain: the coordinator publishes and reads provenance/contribution records; integrity validation checks structure, dataset references, index links, and immutability. `cargo test --workspace --locked --offline` passes 2 Rust validation tests; both WASM zomes compile and the DNA/hApp bundles pack successfully.
+- Holochain runtime: a sandbox install was attempted, but the conductor could not bind its Iroh socket under the current execution restrictions. No running-conductor zome call or multi-node test has completed.
+
+The host differs slightly from the original machine description: the observed CPU is Intel Core i7-7500U, and the OS reports AlmaLinux 10.3 (not i7-7600U / AlmaLinux 10.2). The installed runtime is Python 3.12.16 with glibc 2.39. The selected CPU PyTorch wheel reports CUDA unavailable.
+
+## Decisions
+
+- Use byte-level BPE with all 256 bytes as base tokens and versioned special tokens. This guarantees Unicode round trips without an unknown byte.
+- Use a compact pre-norm decoder Transformer with rotary positions, causal multi-head self-attention, GELU feed-forward layers, and tied token/output embeddings.
+- Keep all model dimensions configurable. The smoke configuration is intended to fit modest CPU memory.
+- Use a fully original CC0 fixture for the first training smoke run. This is a pipeline fixture, not a meaningful foundation corpus.
+- Keep tensor weights in Safetensors and checkpoint/training metadata in JSON.
+- Use the installed Holochain 0.7.2 conductor/CLI with HDK 0.7.2 and HDI 0.8.2. The 0.7.1/0.8.1 combination exposed duplicate transitive Wasmer error types; matching the installed 0.7.2 crate family resolved the build and compiles against the current host toolchain.
+
+## Actual metrics
+
+Seed smoke run: 20 steps, batch size 4, context length 64, 5,120 input tokens by the configured token-count estimate, 1,288,640 parameters, PyTorch 2.15.0+cpu, two CPU threads.
+
+- At step 10: training loss 4.9095, validation loss 5.1153, validation perplexity 166.55.
+- At step 20: training loss 4.6936, validation loss 5.0150, validation perplexity 150.65.
+- Throughput over the final 10-step interval: 3,692.7 tokens/second (project counter uses batch × context × steps).
+- Process RSS at step 20: about 362.9 MiB; observed system RAM use was 47.9% of 15.26 GiB.
+- Safetensors checkpoint ID: sha256:4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1.
+- A generated sample is visibly nonsensical, as expected from 20 steps on a tiny fixture. These values are pipeline smoke metrics, not model benchmarks or evidence of useful language ability.
+- Tests: 8 passed with pytest 9.2.0. `pip check` reports no broken requirements.
+- The CLI resume command reopened the step-20 checkpoint and returned the same checkpoint ID and metrics without taking an additional optimizer step.
+- The run now retains a copy of the exact dataset manifest alongside checkpoint metadata so the referenced provenance record remains available.
+- Holochain validation: 2 Rust unit tests passed for valid records and malformed hash/split/count rejection.
+- Holochain WASM build: `RUSTFLAGS='--cfg getrandom_backend="custom"' cargo build --workspace --release --target wasm32-unknown-unknown --offline` passed.
+- Holochain packaging: `hc dna pack holochain/dna` and `hc app pack holochain/happ` both passed. The bundles are `holochain/dna/velveteen.dna` and `holochain/happ/velveteen_network.happ`.
+- Packaged artifact IDs: DNA hash `uhC0k6VKQrHkaBEgOWVR5odshK343MeQwESECq3rhA0FDiyJM8jUo`; DNA SHA-256 `154ba6ec3701750e77aa41c8dbcf8425537b4cffd3b70c4ece764f0a5dba2c7b`; hApp SHA-256 `9a478bcc26e1b1eafa89d8b712768d7b8e8e20fb4b49704c25f1d562570a2fde`.
+- Runtime sandbox attempt failed with `Failed to bind iroh endpoint` / `Operation not permitted`; the limitation is the execution environment's socket permission, not a reported manifest or WASM validation error. `cargo fmt --all -- --check` was unavailable because `rustfmt` is not installed.
+
+## Known issues
+
+- The included fixture is not a broad training corpus; no larger openly licensed corpus has been prepared.
+- No peer artifact transfer, distributed aggregation, running-conductor zome call, two-node Holochain run, API, or dashboard exists.
+- Checkpoints include optimizer state and CPU RNG states; the generated sample quality is very low and not benchmarked.
+- Package versions are pinned for the initial CPU setup; accelerator variants for future GPU participants need separate lock profiles.
+
+## Next steps
+
+1. Prepare a larger openly licensed corpus with deterministic manifests and held-out evaluation data.
+2. Add an artifact transport layer outside the DHT with bounded downloads and byte-level hash verification.
+3. Run a single-conductor zome-call smoke test where local Iroh socket binding is available.
+4. Demonstrate two independent conductors and peer discovery before implementing distributed aggregation.
+5. Specify and evaluate contribution compatibility, privacy, poisoning resistance, and aggregation policy.

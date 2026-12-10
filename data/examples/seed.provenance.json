@@ -1,0 +1,6 @@
+{
+  "source": "Velveteen original seed fixture",
+  "license": "CC0-1.0",
+  "notice": "Original short text written for pipeline smoke tests; not a broad training corpus.",
+  "path": "data/examples/seed.txt"
+}

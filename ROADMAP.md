@@ -1,0 +1,58 @@
+# Roadmap
+
+## Phase 1 — Birth of Velveteen
+
+- [x] Inspect host and create an independent repository.
+- [x] Implement byte-level tokenizer and immutable lineage identifier.
+- [x] Prepare and manifest a small legally clear initial fixture.
+- [x] Implement configurable decoder Transformer and generation.
+- [x] Implement deterministic CPU training and safe checkpoint recovery.
+- [x] Run tests and train a randomly initialized seed checkpoint.
+- [x] Record measured training metrics and model limitations.
+
+## Phase 2 — Birth of Velveteen Network
+
+- [x] Select a supported stable Holochain release and Rust crate set from the compatibility table.
+- [x] Create integrity and coordinator zomes for authored dataset and model contribution metadata.
+- [x] Validate identifier formats, provenance fields, immutable entries, published-dataset references, and index links.
+- [x] Add metadata references to content-addressed artifacts without putting their bytes on the DHT.
+- [ ] Add independent-agent discovery and content-addressed artifact transport outside the DHT.
+- [ ] Demonstrate two independent local conductors.
+
+## Phase 3 — Decentralized training
+
+- [ ] Specify deterministic delta format and contributor weighting.
+- [ ] Add compatibility, signature, non-finite, size, and evaluation checks.
+- [ ] Implement local training contributions and synchronous two-node aggregation.
+- [ ] Compare against a local-only baseline on a fixed, licensed data split.
+- [ ] Add branch conflict handling and asynchronous experiments.
+
+## Phase 4 — Versioned neural evolution
+
+- [ ] Add immutable lineage manifests, branching, import/export, and rollback.
+- [ ] Add independent candidate evaluation and contribution quarantine.
+- [ ] Investigate model merging only for compatible architectures and common lineage.
+- [ ] Evaluate adapters as optional contribution artifacts, never as a replacement for foundation training.
+
+## Phase 5 — Controlled continuous learning
+
+- [ ] Add evaluation suites, retention checks, regression alerts, and resource-aware scheduling.
+- [ ] Compare continual-learning methods and data-replay baselines.
+- [ ] Establish opt-in data governance and reproducible contribution approval policies.
+- [ ] Investigate privacy-preserving updates and their communication/utility trade-offs.
+- [ ] Explore collaborative inference and heterogeneous hardware allocation.
+
+## Phase 6 — Public release
+
+- [ ] Complete dashboard and local API.
+- [ ] Add install packaging and reproducible multi-node demos.
+- [ ] Publish technical documentation and a research report.
+- [ ] Consider artifact publication only after explicit authorization.
+
+## Research gates
+
+- No claim of useful general language ability from the seed fixture.
+- No claim of safe/beneficial updates from signatures or hashes.
+- No claim that rollback is machine unlearning.
+- No claim that Holochain gives global consensus.
+- No external model, dataset, or checkpoint is published without licensing and authorization review.

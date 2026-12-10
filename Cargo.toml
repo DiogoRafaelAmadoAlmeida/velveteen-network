@@ -1,0 +1,15 @@
+[workspace]
+members = ["holochain/dna/zomes/*/*"]
+resolver = "2"
+
+[workspace.dependencies]
+hdi = "=0.8.2"
+hdk = "=0.7.2"
+serde = { version = "1", features = ["derive"] }
+holochain_serialized_bytes = "0.0.57"
+
+[profile.dev]
+opt-level = "z"
+
+[profile.release]
+opt-level = "z"

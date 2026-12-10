@@ -1,0 +1,15 @@
+Velveteen Network is a small experiment in local learning and shared records. Each participant keeps a copy of the model on a computer that they control. A network can share a signed description of a change while each participant decides whether to inspect it, test it, or keep it.
+
+A model begins with numbers chosen at random. During training it reads a sequence of tokens and predicts the next token. The training loop compares each prediction with the next observed token and changes the model parameters to reduce the error. A small training run can check that the software works, but it cannot teach a broad account of the world.
+
+A tokenizer turns text into a sequence of symbols. Velveteen starts with every byte value, so words in any Unicode script can be represented. It can learn frequent adjacent byte pairs from an approved training set. When the vocabulary changes, the tokenizer receives a new identity because token numbers must keep the same meaning for a model.
+
+A checkpoint contains model tensors, configuration, training position, and provenance. The file hash can detect whether bytes changed after publication. A signature can identify the agent that signed a manifest. Neither fact proves that the training data was kind, lawful, private, or useful.
+
+A participant may keep several branches of learning. One branch can test a new document set while another remains unchanged. An evaluator compares both branches on a fixed collection of examples and on retention checks. A participant can return to an older checkpoint, but returning does not erase copies or guarantee that any fact was unlearned.
+
+A peer network can be slow, interrupted, or dishonest. Every downloaded file should have a size limit and a content hash. Every model update should be checked for shape, finite values, compatible architecture, and measured behavior. A candidate is only an experiment until an independent participant has examined the evidence.
+
+Local-first software leaves choices with the person running it. The owner chooses which data to prepare, how much processor time to spend, which peers to contact, and which model branch to use. Learning should pause when the computer needs its resources for other work.
+
+These paragraphs were written for a software smoke test. They are released under CC0-1.0 and are not a general language corpus. A lower loss on these paragraphs says only that the training code can adjust a randomly initialized model to predict this small text.

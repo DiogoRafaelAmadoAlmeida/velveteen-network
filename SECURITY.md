@@ -1,0 +1,40 @@
+# Security and trust
+
+This project exchanges learned parameters and future peer metadata. Treat both as untrusted input.
+
+## Current safeguards
+
+- No remote code execution or arbitrary model architecture loading.
+- Tensor checkpoints use Safetensors; metadata is parsed as JSON.
+- Checkpoint hashes bind the metadata and tensor files.
+- Model configuration is validated before allocation.
+- Model and optimizer tensors are checked for expected names, shapes, dtypes, and finite values on load.
+- Dataset inputs require explicit source and license metadata.
+- Local paths and resource settings are explicit; no automatic ingestion of home-directory data.
+- Holochain DHT entries are public, authored metadata. Integrity validation checks their declared structure and identifiers; it cannot prove the referenced bytes, license, training process, or reported loss values.
+- Contributions reference a valid published dataset record, and dataset/contribution index links are checked against valid targets and matching content IDs. The link does not prove that the underlying update improves a model.
+
+## Planned threat coverage
+
+| Threat | Planned controls | Limitation |
+| --- | --- | --- |
+| Malicious parameter updates/backdoors | Quarantine, update norm bounds, independent multi-domain evaluation, branch isolation | A finite update with a valid signature may still be malicious |
+| Data poisoning | Dataset manifest, held-out tests, canary/backdoor probes, contributor review | Provenance does not prove the source corpus is benign |
+| Sybil/reputation manipulation | Per-agent history, rate limits, diverse independent reviewers, governance policy | Public-key identity alone has no one-human-one-agent property |
+| False evaluation reports | Reproducible evaluation runs and signed result manifests | Signatures only establish who reported a result |
+| Corrupt artifact | Content hashes, bounded downloads, tensor schema validation | Hash integrity does not imply quality |
+| Private data leakage | Opt-in data, local evaluation, no raw dataset publishing, privacy research | Gradients and model updates can leak information |
+| Resource exhaustion | Maximum sizes, CPU/RAM limits, bounded context, timeout and quota | Local machine policy remains necessary |
+| Malicious serialization | Safetensors plus strict JSON parsing; reject unknown keys and shapes | Parsing libraries and numeric kernels still need updates |
+
+## Contribution validation policy
+
+Future network code must verify identity signature, immutable artifact hashes, parent lineage, architecture version, tokenizer ID, tensor schema, numeric finiteness, declared resource bounds, and contribution policy before evaluation. Evaluators should run candidate models in an isolated process with fixed resource limits and a versioned test suite. Rejected contributions remain quarantined with an auditable reason; they are not silently merged.
+
+A signed manifest is not proof that the signer trained the update, that the data claim is true, or that the update is harmless. Aggregation requires robust evaluation and explicit local adoption policy.
+
+The current zomes reject updates and deletes to provenance/contribution entries so those records remain immutable. The local hApp package has not been exercised on a running conductor in this host: the sandbox's conductor could not bind its Iroh socket under the current execution restrictions. No two-node network test has been completed.
+
+## Reversibility and deletion
+
+Checkpoint rollback selects a prior artifact. It does not retract copies held by peers and does not guarantee machine unlearning. Future deletion workflows need to name affected datasets and descendant branches, report retained copies, and distinguish retraining from approximate parameter editing.
