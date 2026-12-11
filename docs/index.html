@@ -60,13 +60,24 @@ hc sandbox --force-admin-ports=8888 generate \
   --admin-url ws://127.0.0.1:8888 \
   --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token</pre></article>
-          <article class="step wide"><span class="step-number">05 · PREPARE DATA AND TRAIN</span><h3>Choose a dataset, then train locally</h3><p>Prepare text only when you have permission to use it and can state its source and license. The raw dataset stays local. Stop the dashboard from step 4, restart it with the prepared dataset path, then check the sharing consent box and press <strong>Train Velveteen now</strong>. That button trains locally, then automatically uploads the signed model update and publishes its Holochain metadata when training finishes; there is no separate sync button.</p><pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
+          <article class="step wide">
+            <span class="step-number">05 · PREPARE DATA AND TRAIN</span>
+            <h3>Choose a dataset, then train locally</h3>
+            <p>Prepare text only when you have permission to use it and can state its source and license. The raw dataset stays on your machine. The command below expects a UTF-8 plain-text file named <code>my-data.txt</code> in the repository folder—the same folder as <code>README.md</code>. Create it in a text editor and save it there, or create it from a terminal in the repository with:</p>
+            <pre>cat &gt; my-data.txt &lt;&lt;'EOF'
+Replace this with your first text example.
+
+Replace this with a second, different text example.
+EOF</pre>
+            <p>Replace the sample lines with text you have permission to use. Put each example in its own paragraph, with a blank line between examples; the preparer needs at least two unique, non-empty paragraphs and splits them into training and validation data. <code>./my-data.txt</code> means “my-data.txt in the current folder.” The prepared files go into <code>data/processed/my-data/</code>. Enter the real source and license in the command. Then stop the dashboard from step 4 and restart it with that prepared dataset path. Check the sharing consent box and press <strong>Train Velveteen now</strong>. Training runs locally, then automatically uploads the signed model update and publishes its Holochain metadata when it finishes; there is no separate sync button.</p>
+            <pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
   --source "Describe the source" --license "SPDX license identifier"
 velveteen serve --run artifacts/seed-run --contribute-dataset data/processed/my-data \
   --identity artifacts/agents/my-agent.ed25519 \
   --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token
-# Open http://127.0.0.1:8000</pre></article>
+# Open http://127.0.0.1:8000</pre>
+          </article>
         </div>
         <aside class="callout"><strong>What gets shared</strong><p>The local computer performs training. The network receives a signed Safetensors model update plus public metadata about dataset provenance, checkpoint, and training metrics. An update can still reveal information about its training data. Received updates remain separate for review; they are not automatically merged into a global model.</p></aside>
         <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md">Full setup and API documentation →</a><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SECURITY.md">Security and trust model →</a></div>
