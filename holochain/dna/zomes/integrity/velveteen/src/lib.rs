@@ -4,7 +4,6 @@ use sha2::{Digest, Sha256};
 const MAX_SOURCE_URI_BYTES: usize = 2_048;
 const MAX_LICENSE_BYTES: usize = 128;
 const MAX_ARCHITECTURE_ID_BYTES: usize = 128;
-const MAX_PEER_ENDPOINT_BYTES: usize = 2_048;
 
 #[hdk_entry_helper]
 #[derive(Clone, PartialEq, Eq)]
@@ -18,11 +17,7 @@ pub struct AgentPeerProfile {
     pub holochain_agent_pubkey: String,
     /// Ed25519 signature over the profile fields and Holochain agent key.
     pub signing_proof: String,
-    /// Public HTTPS base URL for this agent's opt-in contribution file service.
-    pub endpoint_url: String,
-    /// SHA-256 fingerprint of the TLS certificate served at endpoint_url.
-    pub tls_cert_sha256: String,
-    /// Unix time after which peers should stop using this endpoint profile.
+    /// Unix time after which peers should stop using this profile.
     pub expires_at_unix_seconds: u64,
 }
 
@@ -120,7 +115,7 @@ fn hex_digest(bytes: &[u8]) -> String {
 }
 
 fn peer_profile_error(profile: &AgentPeerProfile) -> Option<&'static str> {
-    if profile.schema_version != 1 {
+    if profile.schema_version != 2 {
         return Some("unsupported peer profile schema version");
     }
     if !is_sha256_id(&profile.agent_id)
@@ -141,13 +136,8 @@ fn peer_profile_error(profile: &AgentPeerProfile) -> Option<&'static str> {
     if profile.agent_id != expected_id {
         return Some("peer profile agent ID does not match its signing public key");
     }
-    if !profile.endpoint_url.starts_with("https://")
-        || !is_bounded_text(&profile.endpoint_url, MAX_PEER_ENDPOINT_BYTES)
-    {
-        return Some("peer endpoint must be a bounded HTTPS URL");
-    }
-    if !is_lower_hex(&profile.tls_cert_sha256, 64) || profile.expires_at_unix_seconds == 0 {
-        return Some("peer TLS fingerprint or profile expiry is malformed");
+    if profile.expires_at_unix_seconds == 0 {
+        return Some("peer profile expiry is malformed");
     }
     None
 }
@@ -205,6 +195,7 @@ fn model_contribution_error(entry: &ModelContribution) -> Option<&'static str> {
     }
     None
 }
+
 
 fn validate_contribution_entry(
     contribution: ModelContribution,

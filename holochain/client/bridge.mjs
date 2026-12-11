@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import {
   AdminWebsocket,
   AppWebsocket,
@@ -13,6 +13,10 @@ const input = JSON.parse(readFileSync(0, "utf8"));
 let appClient;
 let adminClient;
 
+const TRANSFER_CHUNK_BYTES = 256 * 1024;
+const MAX_TRANSFER_BYTES = 128 * 1024 * 1024;
+const MAX_TRANSFER_MANIFEST_BYTES = 1024 * 1024;
+
 function hashToBase64(value) {
   return encodeHashToBase64(Uint8Array.from(value));
 }
@@ -26,11 +30,18 @@ function normalizeProfileRecord(record) {
 }
 
 function normalizeContributionRecord(record) {
+  const contribution = record.contribution;
   return {
     holochain_agent_pubkey: hashToBase64(record.agent_pub_key),
     action_hash: hashToBase64(record.action_hash),
-    contribution: record.contribution,
+    contribution,
   };
+}
+
+function asBytes(value, label) {
+  if (value instanceof Uint8Array || Buffer.isBuffer(value)) return Buffer.from(value);
+  if (Array.isArray(value)) return Buffer.from(value);
+  throw new Error(`${label} did not return byte data.`);
 }
 
 async function connectApp() {
@@ -113,6 +124,11 @@ async function ensureSigningCredentials(cellId) {
               ["velveteen_coordinator", "publish_agent_peer_profile"],
               ["velveteen_coordinator", "publish_dataset_provenance"],
               ["velveteen_coordinator", "publish_model_contribution"],
+              ["velveteen_coordinator", "send_contribution_transfer_signal"],
+              ["velveteen_coordinator", "request_contribution_transfer"],
+              ["velveteen_coordinator", "send_contribution_transfer_ack"],
+              ["velveteen_coordinator", "probe_peer"],
+              ["velveteen_coordinator", "get_peer_presence"],
             ],
           },
         },
@@ -195,6 +211,121 @@ async function main() {
       input.parent_checkpoint_id,
     );
     return records.map(normalizeContributionRecord);
+  }
+  if (input.operation === "push-contribution-transfer") {
+    const manifestInfo = lstatSync(input.manifest_path);
+    if (!manifestInfo.isFile() || manifestInfo.isSymbolicLink()
+        || manifestInfo.size < 1 || manifestInfo.size > MAX_TRANSFER_MANIFEST_BYTES) {
+      throw new Error("Contribution manifest file is outside the Holochain transfer limit.");
+    }
+    const manifestFd = openSync(input.manifest_path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    let manifestBytes;
+    try {
+      manifestBytes = readFileSync(manifestFd);
+    } finally {
+      closeSync(manifestFd);
+    }
+    const manifest = JSON.parse(manifestBytes.toString("utf8"));
+    const updatePath = input.update_path;
+    const updateInfo = lstatSync(updatePath);
+    if (!updateInfo.isFile() || updateInfo.isSymbolicLink()
+        || !Number.isSafeInteger(updateInfo.size) || updateInfo.size < 1 || updateInfo.size > MAX_TRANSFER_BYTES) {
+      throw new Error("Contribution update file is outside the Holochain transfer limit.");
+    }
+    const updateFd = openSync(updatePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const { size } = updateInfo;
+      if (!Number.isSafeInteger(size) || size < 1 || size > MAX_TRANSFER_BYTES) {
+        throw new Error("Contribution update size is outside the Holochain transfer limit.");
+      }
+      if (manifestBytes.length < 1 || manifestBytes.length > MAX_TRANSFER_MANIFEST_BYTES) {
+        throw new Error("Contribution manifest size is outside the Holochain transfer limit.");
+      }
+      if (manifest.delta_bytes !== size || manifest.contribution_id !== input.contribution_id) {
+        throw new Error("Contribution transfer inputs do not match the signed manifest.");
+      }
+      const totalChunks = Math.ceil(size / TRANSFER_CHUNK_BYTES);
+      if (totalChunks < 1 || totalChunks > 512) {
+        throw new Error("Contribution has too many Holochain transfer chunks.");
+      }
+      const remoteAgent = decodeHashFromBase64(input.remote_agent_pubkey);
+      await callZome(cellId, "send_contribution_transfer_signal", {
+        remote_agent: remoteAgent,
+        signal: {
+          type: "manifest",
+          contribution_id: input.contribution_id,
+          total_chunks: totalChunks,
+          manifest_json: manifestBytes,
+        },
+      });
+      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+        const remaining = size - chunkIndex * TRANSFER_CHUNK_BYTES;
+        const chunk = Buffer.alloc(Math.min(TRANSFER_CHUNK_BYTES, remaining));
+        let offset = 0;
+        while (offset < chunk.length) {
+          const count = readSync(updateFd, chunk, offset, chunk.length - offset, null);
+          if (count === 0) throw new Error("Contribution update ended before all transfer chunks were read.");
+          offset += count;
+        }
+        await callZome(cellId, "send_contribution_transfer_signal", {
+          remote_agent: remoteAgent,
+          signal: {
+            type: "chunk",
+            contribution_id: input.contribution_id,
+            chunk_index: chunkIndex,
+            total_chunks: totalChunks,
+            bytes: chunk,
+          },
+        });
+      }
+      return { contribution_id: input.contribution_id, total_chunks: totalChunks, update_bytes: size };
+    } finally {
+      closeSync(updateFd);
+    }
+  }
+  if (input.operation === "request-contribution-transfer") {
+    return await callZome(cellId, "request_contribution_transfer", {
+      remote_agent: decodeHashFromBase64(input.remote_agent_pubkey),
+      contribution_id: input.contribution_id,
+    });
+  }
+  if (input.operation === "ack-contribution-transfer") {
+    return await callZome(cellId, "send_contribution_transfer_ack", {
+      remote_agent: decodeHashFromBase64(input.remote_agent_pubkey),
+      contribution_id: input.contribution_id,
+    });
+  }
+  if (input.operation === "listen-transfer-signals") {
+    await callZome(cellId, "get_peer_presence", null);
+    const unsubscribe = appClient.on("signal", (signal) => {
+      if (signal?.type !== "app" || signal?.value?.zome_name !== "velveteen_coordinator") return;
+      const event = signal.value.payload;
+      if (!event || typeof event !== "object") return;
+      const fromAgent = event.value?.from_agent;
+      if (event.type === "transfer") {
+        const transfer = event.value?.signal;
+        if (!transfer || typeof transfer !== "object") return;
+        const normalized = { ...transfer };
+        if (transfer.type === "manifest") {
+          normalized.manifest_json = Buffer.from(asBytes(transfer.manifest_json, "Transfer manifest")).toString("base64");
+        } else if (transfer.type === "chunk") {
+          normalized.bytes = Buffer.from(asBytes(transfer.bytes, "Transfer chunk")).toString("base64");
+        } else return;
+        process.stdout.write(`${JSON.stringify({ event: "transfer", from_agent: hashToBase64(fromAgent), signal: normalized })}\n`);
+      } else if (event.type === "request" || event.type === "ack") {
+        process.stdout.write(`${JSON.stringify({ event: event.type, from_agent: hashToBase64(fromAgent), contribution_id: event.value?.contribution_id })}\n`);
+      }
+    });
+    process.stdout.write(`${JSON.stringify({ status: "listening" })}\n`);
+    await new Promise((resolve) => {
+      process.once("SIGTERM", resolve);
+      process.once("SIGINT", resolve);
+    });
+    unsubscribe();
+    return { status: "stopped" };
+  }
+  if (input.operation === "probe-peer") {
+    return await callZome(cellId, "probe_peer", decodeHashFromBase64(input.remote_agent_pubkey));
   }
   throw new Error(`Unsupported bridge operation: ${input.operation}`);
 }

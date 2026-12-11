@@ -23,6 +23,198 @@ pub struct DatasetProvenanceRecord {
     pub dataset: DatasetProvenance,
 }
 
+const MAX_TRANSFER_CHUNK_BYTES: usize = 256 * 1024;
+const MAX_TRANSFER_CHUNKS: u32 = 512;
+const MAX_TRANSFER_MANIFEST_BYTES: usize = 1024 * 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ContributionTransferSignal {
+    Manifest {
+        contribution_id: String,
+        total_chunks: u32,
+        manifest_json: Vec<u8>,
+    },
+    Chunk {
+        contribution_id: String,
+        chunk_index: u32,
+        total_chunks: u32,
+        bytes: Vec<u8>,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum PeerSignal {
+    Transfer { from_agent: AgentPubKey, signal: ContributionTransferSignal },
+    Request { from_agent: AgentPubKey, contribution_id: String },
+    Ack { from_agent: AgentPubKey, contribution_id: String },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RemoteTransferSignalInput {
+    pub remote_agent: AgentPubKey,
+    pub signal: ContributionTransferSignal,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RemoteContributionInput {
+    pub remote_agent: AgentPubKey,
+    pub contribution_id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TransferAckInput {
+    pub contribution_id: String,
+    pub recipient_agent: AgentPubKey,
+}
+
+fn valid_contribution_id(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with("sha256:")
+        && value[7..].bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn check_transfer_signal(signal: &ContributionTransferSignal) -> ExternResult<()> {
+    match signal {
+        ContributionTransferSignal::Manifest { contribution_id, total_chunks, manifest_json } => {
+            if !valid_contribution_id(contribution_id)
+                || *total_chunks == 0
+                || *total_chunks > MAX_TRANSFER_CHUNKS
+                || manifest_json.is_empty()
+                || manifest_json.len() > MAX_TRANSFER_MANIFEST_BYTES
+            {
+                return Err(wasm_error!(WasmErrorInner::Guest("transfer manifest exceeds the Holochain P2P bounds".into())));
+            }
+        }
+        ContributionTransferSignal::Chunk { contribution_id, chunk_index, total_chunks, bytes } => {
+            if !valid_contribution_id(contribution_id)
+                || *total_chunks == 0
+                || *total_chunks > MAX_TRANSFER_CHUNKS
+                || *chunk_index >= *total_chunks
+                || bytes.is_empty()
+                || bytes.len() > MAX_TRANSFER_CHUNK_BYTES
+            {
+                return Err(wasm_error!(WasmErrorInner::Guest("transfer chunk exceeds the Holochain P2P bounds".into())));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn remote_unit(response: ZomeCallResponse) -> ExternResult<()> {
+    match response {
+        ZomeCallResponse::Ok(output) => output.decode().map_err(|error| wasm_error!(error.to_string())),
+        ZomeCallResponse::Unauthorized(_, _, _, _) => Err(wasm_error!(WasmErrorInner::Guest(
+            "remote Velveteen peer did not authorize this call".into()
+        ))),
+        _ => Err(wasm_error!(WasmErrorInner::Guest("remote Velveteen peer call failed".into()))),
+    }
+}
+
+#[hdk_extern]
+pub fn init(_: ()) -> ExternResult<InitCallbackResult> {
+    let zome_name = zome_info()?.name;
+    let mut functions = HashSet::new();
+    for function in [
+        "receive_contribution_transfer_signal",
+        "receive_contribution_transfer_request",
+        "receive_contribution_transfer_ack",
+        "get_peer_presence",
+    ] {
+        functions.insert((zome_name.clone(), function.into()));
+    }
+    create_cap_grant(CapGrant::new_zome_call_grant(
+        "velveteen-p2p-transfer-v1".into(),
+        GrantConstraint::Unrestricted,
+        GrantedFunctions::Listed(functions),
+    ))?;
+    Ok(InitCallbackResult::Pass)
+}
+
+#[hdk_extern]
+pub fn send_contribution_transfer_signal(input: RemoteTransferSignalInput) -> ExternResult<()> {
+    check_transfer_signal(&input.signal)?;
+    let response = call_remote(
+        input.remote_agent,
+        zome_info()?.name,
+        "receive_contribution_transfer_signal".into(),
+        None,
+        input.signal,
+    )?;
+    remote_unit(response)
+}
+
+#[hdk_extern]
+pub fn receive_contribution_transfer_signal(signal: ContributionTransferSignal) -> ExternResult<()> {
+    check_transfer_signal(&signal)?;
+    emit_signal(PeerSignal::Transfer { from_agent: call_info()?.provenance, signal })?;
+    Ok(())
+}
+
+#[hdk_extern]
+pub fn request_contribution_transfer(input: RemoteContributionInput) -> ExternResult<()> {
+    if !valid_contribution_id(&input.contribution_id) {
+        return Err(wasm_error!(WasmErrorInner::Guest("contribution ID is malformed".into())));
+    }
+    let response = call_remote(
+        input.remote_agent,
+        zome_info()?.name,
+        "receive_contribution_transfer_request".into(),
+        None,
+        input.contribution_id,
+    )?;
+    remote_unit(response)
+}
+
+#[hdk_extern]
+pub fn receive_contribution_transfer_request(contribution_id: String) -> ExternResult<()> {
+    if !valid_contribution_id(&contribution_id) {
+        return Err(wasm_error!(WasmErrorInner::Guest("contribution ID is malformed".into())));
+    }
+    emit_signal(PeerSignal::Request { from_agent: call_info()?.provenance, contribution_id })?;
+    Ok(())
+}
+
+#[hdk_extern]
+pub fn send_contribution_transfer_ack(input: RemoteContributionInput) -> ExternResult<()> {
+    let recipient_agent = agent_info()?.agent_initial_pubkey;
+    let response = call_remote(
+        input.remote_agent,
+        zome_info()?.name,
+        "receive_contribution_transfer_ack".into(),
+        None,
+        TransferAckInput { contribution_id: input.contribution_id, recipient_agent },
+    )?;
+    remote_unit(response)
+}
+
+#[hdk_extern]
+pub fn receive_contribution_transfer_ack(input: TransferAckInput) -> ExternResult<()> {
+    if !valid_contribution_id(&input.contribution_id) || input.recipient_agent != call_info()?.provenance {
+        return Err(wasm_error!(WasmErrorInner::Guest("transfer acknowledgement identity is invalid".into())));
+    }
+    emit_signal(PeerSignal::Ack { from_agent: input.recipient_agent, contribution_id: input.contribution_id })?;
+    Ok(())
+}
+
+#[hdk_extern]
+pub fn get_peer_presence(_: ()) -> ExternResult<()> {
+    Ok(())
+}
+
+#[hdk_extern]
+pub fn probe_peer(remote_agent: AgentPubKey) -> ExternResult<bool> {
+    let response = call_remote(remote_agent, zome_info()?.name, "get_peer_presence".into(), None, ())?;
+    match response {
+        ZomeCallResponse::Ok(output) => output.decode::<()>()
+            .map(|_| true)
+            .map_err(|error| wasm_error!(error.to_string())),
+        ZomeCallResponse::Unauthorized(_, _, _, _) => Ok(false),
+        _ => Ok(false),
+    }
+}
+
 fn dataset_path(dataset_id: &str) -> Path {
     Path::from(format!("dataset:{dataset_id}"))
 }

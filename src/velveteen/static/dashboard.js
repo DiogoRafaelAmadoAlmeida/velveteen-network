@@ -275,8 +275,8 @@ function updateNetworkStatus(network) {
   elements.networkDot.classList.toggle("online", online);
   elements.networkDot.classList.toggle("offline", !online);
   elements.networkBadge.title = online
-    ? "This counts this peer service and reachable peer services on the same checkpoint. It does not count every Holochain profile or show active training."
-    : "Peer service is offline or its status expired. Shared-endpoint participants are not counted as separately reachable peer services.";
+    ? "This counts this peer service and Holochain conductors that answered a direct presence call. It does not count every profile or show active training."
+    : "Holochain peer service is offline or its status expired. Start `velveteen peer run` to receive and serve signed updates.";
 }
 
 async function sendMessage(message) {

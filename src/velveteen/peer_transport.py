@@ -1,24 +1,18 @@
 from __future__ import annotations
 
+import base64
 import hashlib
-import http.client
-import ipaddress
 import json
 import math
 import os
-import secrets
 import shutil
-import socket
-import ssl
 import stat
 import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import torch
 from cryptography.exceptions import InvalidSignature
@@ -37,7 +31,7 @@ from .identity import agent_id_from_public_key, load_identity, public_key_bytes,
 from .model import VelveteenLM
 from .tokenizer import ByteBPETokenizer
 
-PEER_SCHEMA = 1
+PEER_SCHEMA = 2
 PROFILE_LIFETIME_SECONDS = 86_400
 MAX_PROFILE_FUTURE_SECONDS = 86_400
 MAX_PEER_PROFILES = 10_000
@@ -46,14 +40,9 @@ MAX_SHARED_BYTES = 512 * 1024 * 1024
 MAX_INCOMING_BUNDLES = 2_000
 MAX_INCOMING_BYTES = 512 * 1024 * 1024
 MAX_DOWNLOADS_PER_SYNC = 10
-MAX_CLOCK_SKEW_SECONDS = 300
-MAX_REPLAY_NONCES = 20_000
-MAX_AGENT_REQUESTS_PER_MINUTE = 120
-MAX_ACTIVE_PEER_REQUESTS = 64
-PEER_REQUEST_SOCKET_TIMEOUT_SECONDS = 30
-PEER_TIMEOUT_SECONDS = 120
-MAX_UPLOADS_IN_FLIGHT = 2
-PROFILE_SIGNATURE_DOMAIN = b"velveteen-peer-profile-v1\n"
+MAX_ACTIVE_TRANSFER_COUNT = 10
+TRANSFER_CHUNK_BYTES = 256 * 1024
+PROFILE_SIGNATURE_DOMAIN = b"velveteen-peer-profile-v2\n"
 
 
 def _is_sha256_id(value: object) -> bool:
@@ -132,40 +121,6 @@ def _bundle_manifest(bundle_dir: Path, *, verify_delta: bool) -> dict[str, Any]:
     return manifest
 
 
-def _validate_endpoint(endpoint_url: str) -> tuple[str, int]:
-    parsed = urlsplit(endpoint_url)
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-        or parsed.path not in ("", "/")
-    ):
-        raise ValueError("peer endpoint must be a root HTTPS URL without credentials or query parameters")
-    hostname = parsed.hostname.rstrip(".").lower()
-    if hostname == "localhost" or hostname.endswith(".localhost"):
-        raise ValueError("advertised peer endpoint must be reachable by other agents")
-    try:
-        address = ipaddress.ip_address(hostname)
-    except ValueError:
-        if hostname and all(char.isdigit() or char == "." for char in hostname):
-            raise ValueError("advertised peer endpoint has a malformed IP address")
-        address = None
-    if address is not None and (
-        address.is_loopback or address.is_unspecified or address.is_multicast or address.is_link_local
-    ):
-        raise ValueError("advertised peer endpoint must not use a loopback, unspecified, multicast, or link-local address")
-    try:
-        port = parsed.port or 443
-    except ValueError as exc:
-        raise ValueError("peer endpoint has an invalid port") from exc
-    if not 1 <= port <= 65535:
-        raise ValueError("peer endpoint has an invalid port")
-    return parsed.hostname, port
-
-
 def _verified_profile_record(record: dict[str, Any]) -> dict[str, Any] | None:
     profile = record.get("profile")
     author = record.get("holochain_agent_pubkey")
@@ -173,15 +128,12 @@ def _verified_profile_record(record: dict[str, Any]) -> dict[str, Any] | None:
         return None
     agent_id = profile.get("agent_id")
     public_hex = profile.get("signing_public_key")
-    endpoint = profile.get("endpoint_url")
-    cert_hash = profile.get("tls_cert_sha256")
     expires = profile.get("expires_at_unix_seconds")
     proof_hex = profile.get("signing_proof")
     claimed_author = profile.get("holochain_agent_pubkey")
     if (profile.get("schema_version") != PEER_SCHEMA
             or not _is_sha256_id(agent_id)
             or not _is_hex(public_hex, 64)
-            or not _is_hex(cert_hash, 64)
             or claimed_author != author
             or not isinstance(proof_hex, str)
             or not _is_hex(proof_hex, 128)
@@ -192,7 +144,6 @@ def _verified_profile_record(record: dict[str, Any]) -> dict[str, Any] | None:
         public_key = bytes.fromhex(public_hex)
         if agent_id_from_public_key(public_key) != agent_id:
             return None
-        _validate_endpoint(endpoint)
         unsigned = {key: value for key, value in profile.items() if key != "signing_proof"}
         verify_signature(
             public_key,
@@ -204,8 +155,6 @@ def _verified_profile_record(record: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "agent_id": agent_id,
         "signing_public_key": public_hex,
-        "endpoint_url": endpoint.rstrip("/"),
-        "tls_cert_sha256": cert_hash,
         "expires_at_unix_seconds": expires,
         "holochain_agent_pubkey": author,
         "action_hash": record.get("action_hash"),
@@ -237,14 +186,6 @@ def _profile_map(records: list[dict[str, Any]], *, now: int | None = None) -> di
             continue
         result[agent_id] = max(candidates, key=lambda item: item["expires_at_unix_seconds"])
     return result
-
-
-def _request_bytes(method: str, path: str, timestamp: str, nonce: str, agent_id: str,
-                   holochain_agent_pubkey: str) -> bytes:
-    return (
-        "velveteen-peer-v1\n"
-        f"{method}\n{path}\n{timestamp}\n{nonce}\n{agent_id}\n{holochain_agent_pubkey}\n"
-    ).encode("utf-8")
 
 
 class PeerBundleStore:
@@ -302,59 +243,6 @@ class PeerBundleStore:
             self._bundles[manifest["contribution_id"]] = target
         self.refresh()
         return manifest
-
-    def register_upload(
-        self,
-        *,
-        contribution_id: str,
-        agent_id: str,
-        expected_parent_id: str,
-        body: Any,
-        content_length: int,
-    ) -> dict[str, Any]:
-        if not _is_sha256_id(contribution_id) or not _is_sha256_id(agent_id):
-            raise ValueError("contribution or agent ID is malformed")
-        if content_length < 5 or content_length > 4 + MAX_MANIFEST_BYTES + MAX_CONTRIBUTION_BYTES:
-            raise ValueError("uploaded bundle length is outside the transfer limits")
-        staging = Path(tempfile.mkdtemp(prefix=".upload-", dir=self.root))
-        try:
-            length_prefix = body.read(4)
-            if len(length_prefix) != 4:
-                raise ValueError("upload is missing its manifest length")
-            manifest_length = int.from_bytes(length_prefix, "big")
-            if not 1 <= manifest_length <= MAX_MANIFEST_BYTES:
-                raise ValueError("uploaded manifest length is outside the transfer limits")
-            update_length = content_length - 4 - manifest_length
-            if not 1 <= update_length <= MAX_CONTRIBUTION_BYTES:
-                raise ValueError("uploaded update length is outside the transfer limits")
-            manifest_path = staging / "manifest.json"
-            update_path = staging / "update.safetensors"
-            with manifest_path.open("wb") as manifest_file:
-                remaining = manifest_length
-                while remaining:
-                    chunk = body.read(min(1024 * 1024, remaining))
-                    if not chunk:
-                        raise ValueError("upload ended before the manifest was complete")
-                    manifest_file.write(chunk)
-                    remaining -= len(chunk)
-            with update_path.open("wb") as update_file:
-                remaining = update_length
-                while remaining:
-                    chunk = body.read(min(1024 * 1024, remaining))
-                    if not chunk:
-                        raise ValueError("upload ended before the model update was complete")
-                    update_file.write(chunk)
-                    remaining -= len(chunk)
-            manifest = _bundle_manifest(staging, verify_delta=True)
-            if manifest["contribution_id"] != contribution_id:
-                raise ValueError("uploaded content does not match the requested contribution ID")
-            if manifest["agent_id"] != agent_id:
-                raise ValueError("uploaded contribution is not authored by the authenticated agent")
-            if manifest.get("parent_checkpoint_id") != expected_parent_id:
-                raise ValueError("uploaded contribution targets a different base checkpoint")
-            return self.register(staging)
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
 
     @staticmethod
     def _stat_signature(path: Path) -> tuple[int, ...]:
@@ -434,272 +322,7 @@ class PeerBundleStore:
             return self._bundles.get(contribution_id)
 
 
-class PeerRuntime:
-    def __init__(
-        self,
-        *,
-        identity_path: str | Path,
-        own_agent_id: str,
-        own_holochain_agent_pubkey: str,
-        trusted_agent_ids: set[str],
-        open_network: bool,
-        profiles: dict[str, dict[str, Any]],
-        store: PeerBundleStore,
-        base_checkpoint_id: str,
-    ) -> None:
-        self.identity = load_identity(identity_path)
-        self.own_agent_id = own_agent_id
-        self.own_holochain_agent_pubkey = own_holochain_agent_pubkey
-        self.trusted_agent_ids = trusted_agent_ids
-        self.open_network = open_network
-        self.store = store
-        self.base_checkpoint_id = base_checkpoint_id
-        self._profiles = profiles
-        self._profile_lock = threading.Lock()
-        self._nonce_lock = threading.Lock()
-        self._seen_nonces: dict[tuple[str, str], int] = {}
-        self._request_times: dict[str, list[int]] = {}
-        self.upload_slots = threading.BoundedSemaphore(MAX_UPLOADS_IN_FLIGHT)
-
-    def update_profiles(self, profiles: dict[str, dict[str, Any]]) -> None:
-        with self._profile_lock:
-            self._profiles = profiles
-
-    def _take_nonce(self, agent_id: str, nonce: str, now: int) -> bool:
-        key = (agent_id, nonce)
-        with self._nonce_lock:
-            for existing, timestamp in list(self._seen_nonces.items()):
-                if now - timestamp > MAX_CLOCK_SKEW_SECONDS:
-                    self._seen_nonces.pop(existing, None)
-            if key in self._seen_nonces or len(self._seen_nonces) >= MAX_REPLAY_NONCES:
-                return False
-            recent_requests = [
-                timestamp for timestamp in self._request_times.get(agent_id, [])
-                if now - timestamp < 60
-            ]
-            if len(recent_requests) >= MAX_AGENT_REQUESTS_PER_MINUTE:
-                return False
-            recent_requests.append(now)
-            self._request_times[agent_id] = recent_requests
-            if len(self._request_times) > MAX_PEER_PROFILES:
-                oldest_agent = min(self._request_times, key=lambda agent: self._request_times[agent][-1])
-                self._request_times.pop(oldest_agent, None)
-            self._seen_nonces[key] = now
-            return True
-
-    def authenticate(self, handler: BaseHTTPRequestHandler, path: str, method: str) -> bool:
-        agent_id = handler.headers.get("X-Velveteen-Agent", "")
-        holochain_agent = handler.headers.get("X-Velveteen-Holochain-Agent", "")
-        timestamp = handler.headers.get("X-Velveteen-Timestamp", "")
-        nonce = handler.headers.get("X-Velveteen-Nonce", "")
-        signature_hex = handler.headers.get("X-Velveteen-Signature", "")
-        if not _is_sha256_id(agent_id):
-            return False
-        if (
-            not self.open_network
-            and agent_id != self.own_agent_id
-            and agent_id not in self.trusted_agent_ids
-        ):
-            return False
-        with self._profile_lock:
-            profile = self._profiles.get(agent_id)
-        if profile is None or profile["holochain_agent_pubkey"] != holochain_agent:
-            return False
-        try:
-            timestamp_int = int(timestamp)
-            if abs(int(time.time()) - timestamp_int) > MAX_CLOCK_SKEW_SECONDS:
-                return False
-            if not (32 <= len(nonce) <= 64) or any(char not in "0123456789abcdef" for char in nonce):
-                return False
-            if not _is_hex(signature_hex, 128):
-                return False
-            public_key = bytes.fromhex(profile["signing_public_key"])
-            verify_signature(
-                public_key,
-                bytes.fromhex(signature_hex),
-                _request_bytes(method, path, timestamp, nonce, agent_id, holochain_agent),
-            )
-        except (ValueError, InvalidSignature):
-            return False
-        return self._take_nonce(agent_id, nonce, int(time.time()))
-
-
-class PeerHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
-    daemon_threads = True
-    request_queue_size = 32
-
-    def __init__(self, bind: str, port: int, runtime: PeerRuntime) -> None:
-        self.runtime = runtime
-        self._request_slots = threading.BoundedSemaphore(MAX_ACTIVE_PEER_REQUESTS)
-        super().__init__((bind, port), PeerRequestHandler)
-
-    def process_request(self, request: Any, client_address: Any) -> None:
-        if not self._request_slots.acquire(blocking=False):
-            self.shutdown_request(request)
-            return
-        try:
-            super().process_request(request, client_address)
-        except Exception:
-            self._request_slots.release()
-            raise
-
-    def process_request_thread(self, request: Any, client_address: Any) -> None:
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self._request_slots.release()
-
-    def get_request(self) -> tuple[Any, Any]:
-        request, client_address = super().get_request()
-        request.settimeout(PEER_REQUEST_SOCKET_TIMEOUT_SECONDS)
-        return request, client_address
-
-
-class PeerRequestHandler(BaseHTTPRequestHandler):
-    server_version = "VelveteenPeer/0.1"
-    protocol_version = "HTTP/1.1"
-
-    @property
-    def runtime(self) -> PeerRuntime:
-        return self.server.runtime  # type: ignore[attr-defined, no-any-return]
-
-    def log_message(self, format: str, *args: object) -> None:
-        print(f"{self.log_date_time_string()} peer {format % args}", flush=True)
-
-    def _send_json(self, status: int, value: object) -> None:
-        body = json.dumps(value, separators=(",", ":")).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self) -> None:
-        parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or not self.runtime.authenticate(self, parsed.path, "GET"):
-            self._send_json(403, {"error": "peer authentication failed"})
-            return
-        if parsed.path == "/v1/contributions":
-            self._send_json(200, {"contributions": self.runtime.store.list()})
-            return
-        if parsed.path == "/v1/status":
-            self._send_json(200, {
-                "status": "online",
-                "agent_id": self.runtime.own_agent_id,
-                "checkpoint_id": self.runtime.base_checkpoint_id,
-            })
-            return
-        prefix = "/v1/contributions/"
-        if not parsed.path.startswith(prefix):
-            self._send_json(404, {"error": "not found"})
-            return
-        tail = parsed.path[len(prefix):]
-        contribution_id, separator, item = tail.partition("/")
-        if not separator or not _is_sha256_id(contribution_id) or item not in {"manifest", "update"}:
-            self._send_json(404, {"error": "not found"})
-            return
-        bundle = self.runtime.store.get(contribution_id)
-        if bundle is None:
-            self._send_json(404, {"error": "contribution not found"})
-            return
-        filename = "manifest.json" if item == "manifest" else "update.safetensors"
-        path = bundle / filename
-        try:
-            size = path.stat().st_size
-            maximum = MAX_MANIFEST_BYTES if item == "manifest" else MAX_CONTRIBUTION_BYTES
-            if size < 1 or size > maximum:
-                raise ValueError("shared file exceeds the transfer limit")
-            content_type = "application/json" if item == "manifest" else "application/octet-stream"
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(size))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            with path.open("rb") as stream:
-                shutil.copyfileobj(stream, self.wfile, length=1024 * 1024)
-        except (OSError, ValueError):
-            self._send_json(500, {"error": "shared contribution is unavailable"})
-
-    def do_POST(self) -> None:
-        self.close_connection = True
-        parsed = urlsplit(self.path)
-        prefix = "/v1/contributions/"
-        contribution_id = parsed.path[len(prefix):] if parsed.path.startswith(prefix) else ""
-        if (parsed.query or parsed.fragment or not _is_sha256_id(contribution_id)
-                or not self.runtime.authenticate(self, parsed.path, "POST")):
-            self._send_json(403, {"error": "peer authentication failed"})
-            return
-        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-        if content_type != "application/vnd.velveteen.bundle":
-            self._send_json(415, {"error": "unsupported contribution content type"})
-            return
-        content_length = self.headers.get("Content-Length", "")
-        if not content_length.isdecimal() or len(content_length) > 20:
-            self._send_json(411, {"error": "content length is required"})
-            return
-        length = int(content_length)
-        if length < 5 or length > 4 + MAX_MANIFEST_BYTES + MAX_CONTRIBUTION_BYTES:
-            self._send_json(413, {"error": "uploaded bundle exceeds transfer limits"})
-            return
-        if not self.runtime.upload_slots.acquire(blocking=False):
-            self._send_json(503, {"error": "upload capacity is busy; retry later"})
-            return
-        try:
-            manifest = self.runtime.store.register_upload(
-                contribution_id=contribution_id,
-                agent_id=self.headers.get("X-Velveteen-Agent", ""),
-                expected_parent_id=self.runtime.base_checkpoint_id,
-                body=self.rfile,
-                content_length=length,
-            )
-            self._send_json(200, {
-                "status": "stored",
-                "contribution_id": manifest["contribution_id"],
-                "parent_checkpoint_id": manifest["parent_checkpoint_id"],
-            })
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            self._send_json(400, {"error": str(exc)[:400]})
-        finally:
-            self.runtime.upload_slots.release()
-
-
-def _certificate_fingerprint(certificate_path: str | Path) -> str:
-    pem = Path(certificate_path).expanduser().read_text(encoding="ascii")
-    der = ssl.PEM_cert_to_DER_cert(pem)
-    if isinstance(der, str):
-        der = der.encode("latin-1")
-    return hashlib.sha256(der).hexdigest()
-
-
-def _peer_profile(
-    *,
-    identity_path: str | Path,
-    endpoint_url: str,
-    certificate_path: str | Path,
-    holochain_agent_pubkey: str,
-) -> dict[str, Any]:
-    return _peer_profile_with_fingerprint(
-        identity_path=identity_path,
-        endpoint_url=endpoint_url,
-        tls_fingerprint=_certificate_fingerprint(certificate_path),
-        holochain_agent_pubkey=holochain_agent_pubkey,
-    )
-
-
-def _peer_profile_with_fingerprint(
-    *,
-    identity_path: str | Path,
-    endpoint_url: str,
-    tls_fingerprint: str,
-    holochain_agent_pubkey: str,
-) -> dict[str, Any]:
-    _validate_endpoint(endpoint_url)
-    if not _is_hex(tls_fingerprint, 64):
-        raise ValueError("TLS certificate fingerprint must be 64 lowercase hexadecimal characters")
+def _peer_profile(*, identity_path: str | Path, holochain_agent_pubkey: str) -> dict[str, Any]:
     identity = load_identity(identity_path)
     public_key = public_key_bytes(identity)
     profile = {
@@ -707,8 +330,6 @@ def _peer_profile_with_fingerprint(
         "agent_id": agent_id_from_public_key(public_key),
         "signing_public_key": public_key.hex(),
         "holochain_agent_pubkey": holochain_agent_pubkey,
-        "endpoint_url": endpoint_url.rstrip("/"),
-        "tls_cert_sha256": tls_fingerprint,
         "expires_at_unix_seconds": int(time.time()) + PROFILE_LIFETIME_SECONDS,
     }
     profile["signing_proof"] = identity.sign(
@@ -717,29 +338,13 @@ def _peer_profile_with_fingerprint(
     return profile
 
 
-def _endpoint_certificate_fingerprint(endpoint_url: str) -> str:
-    host, port = _validate_endpoint(endpoint_url)
-    context = ssl.create_default_context()
-    with socket.create_connection((host, port), timeout=PEER_TIMEOUT_SECONDS) as raw_socket:
-        with context.wrap_socket(raw_socket, server_hostname=host) as tls_socket:
-            certificate = tls_socket.getpeercert(binary_form=True)
-            if not certificate:
-                raise ValueError("peer endpoint did not present a TLS certificate")
-            return hashlib.sha256(certificate).hexdigest()
-
-
 def register_peer_identity(
     *,
     identity_path: str | Path,
-    endpoint_url: str,
     holochain: HolochainClient,
-    tls_fingerprint: str | None = None,
 ) -> dict[str, Any]:
-    fingerprint = tls_fingerprint or _endpoint_certificate_fingerprint(endpoint_url)
-    profile = _peer_profile_with_fingerprint(
+    profile = _peer_profile(
         identity_path=identity_path,
-        endpoint_url=endpoint_url,
-        tls_fingerprint=fingerprint,
         holochain_agent_pubkey=holochain.local_agent_pubkey(),
     )
     existing_records = holochain.list_peer_profiles()
@@ -756,8 +361,6 @@ def register_peer_identity(
     return {
         "agent_id": profile["agent_id"],
         "holochain_agent_pubkey": profile["holochain_agent_pubkey"],
-        "endpoint_url": profile["endpoint_url"],
-        "tls_cert_sha256": profile["tls_cert_sha256"],
         "action_hash": published["action_hash"],
     }
 
@@ -776,7 +379,6 @@ def peer_registration_status(
     return {
         "status": "connected",
         "agent_id": own_agent_id,
-        "endpoint_url": profile["endpoint_url"],
         "holochain_agent_pubkey": local_holochain_agent,
     }
 
@@ -809,7 +411,6 @@ def publish_contribution_bundle(
     share_dir: str | Path,
     holochain: HolochainClient,
     max_update_norm: float = 10.0,
-    upload_to_hub: bool = False,
 ) -> dict[str, Any]:
     manifest = _bundle_manifest(Path(bundle_dir), verify_delta=True)
     base_metadata, tokenizer, base_state = _load_base_state(base_run)
@@ -839,14 +440,6 @@ def publish_contribution_bundle(
         raise ValueError("register this Ed25519 key in the Holochain peer profile before publishing contributions")
     store = PeerBundleStore(share_dir)
     store.register(bundle_dir)
-    if upload_to_hub:
-        _https_post_bundle(
-            profile=own_profile,
-            own_profile=own_profile,
-            identity=own_identity,
-            contribution_id=manifest["contribution_id"],
-            bundle_dir=Path(bundle_dir),
-        )
 
     dataset_id = manifest["dataset_id"]
     dataset_records = holochain.list_datasets(dataset_id)
@@ -902,7 +495,7 @@ def publish_contribution_bundle(
                 "contribution_id": manifest["contribution_id"],
                 "action_hash": record.get("action_hash"),
                 "shared_dir": str(store.root),
-                "uploaded_to_hub": upload_to_hub,
+                "transport": "holochain-p2p",
                 "already_published": True,
             }
     published = holochain.publish_contribution(holochain_entry, dataset_action_hash)
@@ -910,160 +503,9 @@ def publish_contribution_bundle(
         "contribution_id": manifest["contribution_id"],
         "action_hash": published["action_hash"],
         "shared_dir": str(store.root),
-        "uploaded_to_hub": upload_to_hub,
+        "transport": "holochain-p2p",
         "already_published": False,
     }
-
-
-def _https_post_bundle(
-    *,
-    profile: dict[str, Any],
-    own_profile: dict[str, Any],
-    identity: Any,
-    contribution_id: str,
-    bundle_dir: Path,
-    timeout_seconds: float = PEER_TIMEOUT_SECONDS,
-) -> None:
-    manifest_path = bundle_dir / "manifest.json"
-    update_path = bundle_dir / "update.safetensors"
-    manifest_size = manifest_path.stat().st_size
-    update_size = update_path.stat().st_size
-    if not 1 <= manifest_size <= MAX_MANIFEST_BYTES or not 1 <= update_size <= MAX_CONTRIBUTION_BYTES:
-        raise ValueError("contribution bundle exceeds the upload transfer limits")
-    body_length = 4 + manifest_size + update_size
-    if body_length > 4 + MAX_MANIFEST_BYTES + MAX_CONTRIBUTION_BYTES:
-        raise ValueError("contribution bundle exceeds the upload transfer limits")
-    path = f"/v1/contributions/{contribution_id}"
-    host, port = _validate_endpoint(profile["endpoint_url"])
-    context = ssl._create_unverified_context()
-    connection = http.client.HTTPSConnection(host, port, timeout=timeout_seconds, context=context)
-    try:
-        connection.connect()
-        if connection.sock is None:
-            raise ConnectionError("peer TLS connection has no socket")
-        certificate = connection.sock.getpeercert(binary_form=True)
-        fingerprint = hashlib.sha256(certificate).hexdigest()
-        if fingerprint != profile["tls_cert_sha256"]:
-            raise ValueError("peer TLS certificate does not match its Holochain-published fingerprint")
-        timestamp = str(int(time.time()))
-        nonce = secrets.token_hex(24)
-        agent_id = own_profile["agent_id"]
-        holochain_agent_pubkey = own_profile["holochain_agent_pubkey"]
-        signature = identity.sign(_request_bytes(
-            "POST", path, timestamp, nonce, agent_id, holochain_agent_pubkey,
-        )).hex()
-        connection.putrequest("POST", path, skip_host=True, skip_accept_encoding=True)
-        connection.putheader("Host", f"{host}:{port}")
-        connection.putheader("Content-Type", "application/vnd.velveteen.bundle")
-        connection.putheader("Content-Length", str(body_length))
-        connection.putheader("Connection", "close")
-        connection.putheader("X-Velveteen-Agent", agent_id)
-        connection.putheader("X-Velveteen-Holochain-Agent", holochain_agent_pubkey)
-        connection.putheader("X-Velveteen-Timestamp", timestamp)
-        connection.putheader("X-Velveteen-Nonce", nonce)
-        connection.putheader("X-Velveteen-Signature", signature)
-        connection.endheaders()
-        connection.send(manifest_size.to_bytes(4, "big"))
-        with manifest_path.open("rb") as manifest_stream:
-            connection.send(manifest_stream.read())
-        with update_path.open("rb") as update_stream:
-            for chunk in iter(lambda: update_stream.read(1024 * 1024), b""):
-                connection.send(chunk)
-        response = connection.getresponse()
-        raw_response = response.read(4_096)
-        if response.status != 200:
-            if response.status == 403:
-                raise ConnectionError(
-                    "peer upload was rejected. Wait for your Holochain profile to propagate and confirm that the shared peer is running open-network mode."
-                )
-            raise ConnectionError(f"peer upload returned HTTP {response.status}")
-        try:
-            result = json.loads(raw_response.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("peer upload returned malformed JSON") from exc
-        if not isinstance(result, dict) or result.get("contribution_id") != contribution_id:
-            raise ValueError("peer upload did not confirm the requested contribution")
-    finally:
-        connection.close()
-
-
-def _https_get(
-    *,
-    profile: dict[str, Any],
-    own_profile: dict[str, Any],
-    identity: Any,
-    path: str,
-    maximum_bytes: int,
-    timeout_seconds: float = PEER_TIMEOUT_SECONDS,
-) -> bytes:
-    host, port = _validate_endpoint(profile["endpoint_url"])
-    context = ssl._create_unverified_context()
-    connection = http.client.HTTPSConnection(host, port, timeout=timeout_seconds, context=context)
-    try:
-        connection.connect()
-        if connection.sock is None:
-            raise ConnectionError("peer TLS connection has no socket")
-        certificate = connection.sock.getpeercert(binary_form=True)
-        fingerprint = hashlib.sha256(certificate).hexdigest()
-        if fingerprint != profile["tls_cert_sha256"]:
-            raise ValueError("peer TLS certificate does not match its Holochain-published fingerprint")
-        timestamp = str(int(time.time()))
-        nonce = secrets.token_hex(24)
-        agent_id = own_profile["agent_id"]
-        holochain_agent_pubkey = own_profile["holochain_agent_pubkey"]
-        signature = identity.sign(_request_bytes(
-            "GET", path, timestamp, nonce, agent_id, holochain_agent_pubkey,
-        )).hex()
-        connection.request("GET", path, headers={
-            "X-Velveteen-Agent": agent_id,
-            "X-Velveteen-Holochain-Agent": holochain_agent_pubkey,
-            "X-Velveteen-Timestamp": timestamp,
-            "X-Velveteen-Nonce": nonce,
-            "X-Velveteen-Signature": signature,
-            "Accept": "application/json, application/octet-stream",
-            "Connection": "close",
-        })
-        response = connection.getresponse()
-        if response.status != 200:
-            response.read(4_096)
-            raise ConnectionError(f"peer returned HTTP {response.status}")
-        length = response.getheader("Content-Length")
-        if length is None or not length.isdecimal() or int(length) > maximum_bytes:
-            raise ValueError("peer response has an invalid or oversized Content-Length")
-        body = response.read(maximum_bytes + 1)
-        if len(body) != int(length) or len(body) > maximum_bytes:
-            raise ValueError("peer response length does not match its Content-Length")
-        return body
-    finally:
-        connection.close()
-
-
-def _peer_is_connected(
-    *,
-    agent_id: str,
-    profile: dict[str, Any],
-    own_profile: dict[str, Any],
-    identity: Any,
-    checkpoint_id: str,
-) -> bool:
-    try:
-        raw = _https_get(
-            profile=profile,
-            own_profile=own_profile,
-            identity=identity,
-            path="/v1/status",
-            maximum_bytes=4_096,
-            timeout_seconds=2.0,
-        )
-        status = json.loads(raw.decode("utf-8"))
-        return (
-            isinstance(status, dict)
-            and status.get("status") == "online"
-            and status.get("agent_id") == agent_id
-            and status.get("checkpoint_id") == checkpoint_id
-        )
-    except Exception:
-        return False
 
 
 def _connected_agents(
@@ -1071,35 +513,31 @@ def _connected_agents(
     profiles: dict[str, dict[str, Any]],
     trusted_agent_ids: set[str],
     own_agent_id: str,
-    own_profile: dict[str, Any],
-    identity: Any,
-    checkpoint_id: str,
-    open_network: bool = False,
+    open_network: bool,
+    holochain: HolochainClient,
 ) -> set[str]:
-    allowed_agent_ids = set(profiles) if open_network else trusted_agent_ids
     candidates = [
-        (agent_id, profiles[agent_id])
-        for agent_id in sorted(allowed_agent_ids)
-        if agent_id != own_agent_id and agent_id in profiles
+        (agent_id, profile)
+        for agent_id, profile in profiles.items()
+        if agent_id != own_agent_id and (open_network or agent_id in trusted_agent_ids)
     ]
     if not candidates:
         return set()
+
+    def probe(item: tuple[str, dict[str, Any]]) -> tuple[str, bool]:
+        agent_id, profile = item
+        try:
+            return agent_id, holochain.probe_peer(profile["holochain_agent_pubkey"])
+        except Exception:
+            return agent_id, False
+
     connected: set[str] = set()
-    with ThreadPoolExecutor(max_workers=min(32, len(candidates))) as pool:
-        futures = {
-            pool.submit(
-                _peer_is_connected,
-                agent_id=agent_id,
-                profile=profile,
-                own_profile=own_profile,
-                identity=identity,
-                checkpoint_id=checkpoint_id,
-            ): agent_id
-            for agent_id, profile in candidates
-        }
+    with ThreadPoolExecutor(max_workers=min(16, len(candidates))) as pool:
+        futures = [pool.submit(probe, item) for item in candidates]
         for future in as_completed(futures):
-            if future.result():
-                connected.add(futures[future])
+            agent_id, reachable = future.result()
+            if reachable:
+                connected.add(agent_id)
     return connected
 
 
@@ -1170,15 +608,306 @@ def _incoming_usage(root: Path) -> tuple[int, int]:
     bundle_count = 0
     total_bytes = 0
     for bundle in root.iterdir():
-        if bundle.name.startswith(".peer-download-") or bundle.is_symlink() or not bundle.is_dir():
+        if bundle.is_symlink():
+            raise ValueError(f"incoming directory contains a symbolic link: {bundle.name}")
+        if not bundle.is_dir():
             continue
-        bundle_count += 1
-        for item in bundle.iterdir():
+        if not bundle.name.startswith((".peer-download-", ".peer-transfer-")):
+            bundle_count += 1
+        for item in bundle.rglob("*"):
             info = item.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                continue
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError(f"incoming bundle contains a non-regular file: {item.name}")
             total_bytes += info.st_size
     return bundle_count, total_bytes
+
+
+def _incoming_reserved_bytes(root: Path) -> int:
+    reserved = 0
+    for staging in root.glob(".peer-transfer-*"):
+        if staging.is_symlink() or not staging.is_dir():
+            continue
+        state_path = staging / "state.json"
+        if not state_path.is_file() or state_path.is_symlink():
+            continue
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            expected = state.get("delta_bytes") if isinstance(state, dict) else None
+            if isinstance(expected, bool) or not isinstance(expected, int) or expected < 1:
+                continue
+            received = sum(
+                part.lstat().st_size
+                for part in (staging / "chunks").glob("*.part")
+                if part.is_file() and not part.is_symlink()
+            )
+            reserved += max(0, expected - received)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+    return reserved
+
+
+class PeerTransferInbox:
+    def __init__(
+        self,
+        *,
+        base_run: str | Path,
+        identity_path: str | Path,
+        output_dir: str | Path,
+        shared_dir: str | Path,
+        holochain: HolochainClient,
+        trusted_agent_ids: set[str],
+        open_network: bool,
+        max_update_norm: float,
+    ) -> None:
+        self.base_run = Path(base_run).expanduser()
+        self.identity_path = Path(identity_path).expanduser()
+        self.output = Path(output_dir).expanduser()
+        self.output.mkdir(parents=True, exist_ok=True)
+        if self.output.is_symlink() or not self.output.is_dir():
+            raise ValueError("incoming contribution path must be a real directory")
+        self.holochain = holochain
+        self.trusted_agent_ids = set(trusted_agent_ids)
+        self.open_network = open_network
+        self.max_update_norm = max_update_norm
+        self.store = PeerBundleStore(shared_dir)
+        self.base_metadata, self.tokenizer, self.base_state = _load_base_state(self.base_run)
+        self.model_config = ModelConfig.from_dict(self.base_metadata["model_config"])
+        self._lock = threading.RLock()
+        self._pending_requests: dict[str, float] = {}
+        self._acknowledged: set[tuple[str, str]] = set()
+        self._serve_slots = threading.BoundedSemaphore(2)
+        self._serving_transfers: set[tuple[str, str]] = set()
+        self._profile_cache: dict[str, dict[str, Any]] = {}
+        self._profile_cache_until = 0.0
+
+    def should_request(self, contribution_id: str) -> bool:
+        if (self.output / contribution_id[7:]).is_dir():
+            return False
+        now = time.monotonic()
+        with self._lock:
+            previous = self._pending_requests.get(contribution_id, 0.0)
+            if now - previous < 180:
+                return False
+            self._pending_requests[contribution_id] = now
+            return True
+
+    def handle_event(self, event: dict[str, Any]) -> None:
+        event_type = event.get("event")
+        if event_type == "ack":
+            peer_key = event.get("from_agent")
+            contribution_id = event.get("contribution_id")
+            if isinstance(peer_key, str) and _is_sha256_id(contribution_id):
+                with self._lock:
+                    self._acknowledged.add((peer_key, contribution_id))
+            return
+        if event_type == "request":
+            self._handle_request(event)
+            return
+        if event_type == "transfer":
+            self._handle_transfer(event)
+
+    def _peer_profile(self, holochain_agent_pubkey: str) -> dict[str, Any] | None:
+        now = time.monotonic()
+        with self._lock:
+            if now >= self._profile_cache_until:
+                self._profile_cache = _profile_map(self.holochain.list_peer_profiles())
+                self._profile_cache_until = now + 30
+            profile = next(
+                (item for item in self._profile_cache.values()
+                 if item["holochain_agent_pubkey"] == holochain_agent_pubkey),
+                None,
+            )
+        if profile is not None and not self.open_network and profile["agent_id"] not in self.trusted_agent_ids:
+            return None
+        return profile
+
+    def _handle_request(self, event: dict[str, Any]) -> None:
+        source_agent = event.get("from_agent")
+        contribution_id = event.get("contribution_id")
+        if not isinstance(source_agent, str) or not _is_sha256_id(contribution_id):
+            return
+        try:
+            if self._peer_profile(source_agent) is None:
+                return
+        except Exception as exc:
+            print(f"Could not authenticate Holochain transfer request: {exc}", flush=True)
+            return
+        transfer_key = (source_agent, contribution_id)
+        with self._lock:
+            if transfer_key in self._acknowledged or transfer_key in self._serving_transfers:
+                return
+        bundle = self.store.get(contribution_id)
+        if bundle is None or not self._serve_slots.acquire(blocking=False):
+            return
+        with self._lock:
+            self._serving_transfers.add(transfer_key)
+
+        def serve() -> None:
+            try:
+                result = self.holochain.push_contribution_transfer(
+                    remote_agent_pubkey=source_agent,
+                    bundle_dir=bundle,
+                    contribution_id=contribution_id,
+                )
+                print(json.dumps({"status": "p2p_transfer_sent", **result}, ensure_ascii=False), flush=True)
+            except Exception as exc:
+                print(f"Holochain transfer to {source_agent} failed: {exc}", flush=True)
+            finally:
+                with self._lock:
+                    self._serving_transfers.discard(transfer_key)
+                self._serve_slots.release()
+
+        threading.Thread(target=serve, name="velveteen-p2p-send", daemon=True).start()
+
+    def _handle_transfer(self, event: dict[str, Any]) -> None:
+        source_agent = event.get("from_agent")
+        signal = event.get("signal")
+        if not isinstance(source_agent, str) or not isinstance(signal, dict):
+            return
+        try:
+            if self._peer_profile(source_agent) is None:
+                return
+            signal_type = signal.get("type")
+            contribution_id = signal.get("contribution_id")
+            if not _is_sha256_id(contribution_id):
+                raise ValueError("transfer contribution ID is malformed")
+            destination = self.output / contribution_id[7:]
+            if destination.is_dir():
+                existing = _bundle_manifest(destination, verify_delta=True)
+                if existing["contribution_id"] != contribution_id:
+                    raise ValueError("existing incoming directory contains a different contribution")
+                self.store.register(destination)
+                self.holochain.acknowledge_contribution_transfer(source_agent, contribution_id)
+                return
+            staging = self.output / f".peer-transfer-{contribution_id[7:]}"
+            if staging.exists() and (staging.is_symlink() or not staging.is_dir()):
+                raise ValueError("transfer staging path is not a real directory")
+            if signal_type == "manifest":
+                raw_manifest = base64.b64decode(signal.get("manifest_json", ""), validate=True)
+                manifest = json.loads(raw_manifest.decode("utf-8"))
+                if (not isinstance(manifest, dict)
+                        or manifest.get("contribution_id") != contribution_id
+                        or isinstance(manifest.get("delta_bytes"), bool)
+                        or not isinstance(manifest.get("delta_bytes"), int)
+                        or not 1 <= manifest["delta_bytes"] <= MAX_CONTRIBUTION_BYTES
+                        or len(raw_manifest) > MAX_MANIFEST_BYTES):
+                    raise ValueError("transfer manifest is malformed or too large")
+                expected_chunks = math.ceil(manifest["delta_bytes"] / TRANSFER_CHUNK_BYTES)
+                if signal.get("total_chunks") != expected_chunks or expected_chunks > 512:
+                    raise ValueError("transfer chunk count does not match the manifest")
+                if not staging.exists():
+                    _, used_bytes = _incoming_usage(self.output)
+                    reserved_bytes = _incoming_reserved_bytes(self.output)
+                    if (used_bytes + reserved_bytes + manifest["delta_bytes"] + len(raw_manifest)
+                            > MAX_INCOMING_BYTES):
+                        raise ValueError("incoming contribution storage limit has been reached")
+                    active = sum(
+                        1 for path in self.output.glob(".peer-transfer-*")
+                        if path.is_dir() and not path.is_symlink()
+                    )
+                    if active >= MAX_ACTIVE_TRANSFER_COUNT:
+                        raise ValueError("too many contribution transfers are already in progress")
+                    staging.mkdir(mode=0o700)
+                    (staging / "chunks").mkdir(mode=0o700)
+                manifest_path = staging / "manifest.json"
+                if manifest_path.exists() and manifest_path.read_bytes() != raw_manifest:
+                    raise ValueError("conflicting manifests were received for one contribution ID")
+                manifest_path.write_bytes(raw_manifest)
+                state = json.loads((staging / "state.json").read_text(encoding="utf-8")) if (staging / "state.json").exists() else {}
+                state.update({"total_chunks": expected_chunks, "delta_bytes": manifest["delta_bytes"]})
+                (staging / "state.json").write_text(json.dumps(state), encoding="utf-8")
+            elif signal_type == "chunk":
+                state_path = staging / "state.json"
+                if not state_path.is_file():
+                    return
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                chunk_index = signal.get("chunk_index")
+                if (signal.get("total_chunks") != state.get("total_chunks")
+                        or isinstance(chunk_index, bool)
+                        or not isinstance(chunk_index, int)
+                        or not 0 <= chunk_index < state["total_chunks"]):
+                    raise ValueError("transfer chunk index is invalid")
+                chunk = base64.b64decode(signal.get("bytes", ""), validate=True)
+                expected_length = min(TRANSFER_CHUNK_BYTES, state["delta_bytes"] - chunk_index * TRANSFER_CHUNK_BYTES)
+                if len(chunk) != expected_length:
+                    raise ValueError("transfer chunk has the wrong length")
+                chunk_path = staging / "chunks" / f"{chunk_index:06d}.part"
+                if chunk_path.exists():
+                    if chunk_path.read_bytes() != chunk:
+                        raise ValueError("conflicting bytes were received for a contribution chunk")
+                else:
+                    chunk_path.write_bytes(chunk)
+            else:
+                return
+            if signal_type == "manifest" or (
+                signal_type == "chunk" and chunk_index == state["total_chunks"] - 1
+            ):
+                self._complete_if_ready(staging, contribution_id, source_agent)
+        except Exception as exc:
+            print(f"Rejected Holochain transfer signal: {str(exc)[:300]}", flush=True)
+
+    def _complete_if_ready(self, staging: Path, contribution_id: str, source_agent: str) -> None:
+        state_path = staging / "state.json"
+        manifest_path = staging / "manifest.json"
+        if not state_path.is_file() or not manifest_path.is_file():
+            return
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        chunks_dir = staging / "chunks"
+        chunk_paths = [chunks_dir / f"{index:06d}.part" for index in range(state["total_chunks"])]
+        if not all(path.is_file() for path in chunk_paths):
+            return
+        incoming_count, incoming_bytes = _incoming_usage(self.output)
+        if incoming_count >= MAX_INCOMING_BUNDLES or incoming_bytes > MAX_INCOMING_BYTES:
+            raise ValueError("incoming contribution storage limit has been reached")
+        completed = Path(tempfile.mkdtemp(prefix=".peer-download-", dir=self.output))
+        try:
+            shutil.copyfile(manifest_path, completed / "manifest.json")
+            with (completed / "update.safetensors").open("wb") as update:
+                for part in chunk_paths:
+                    with part.open("rb") as stream:
+                        shutil.copyfileobj(stream, update, length=TRANSFER_CHUNK_BYTES)
+                update.flush()
+                os.fsync(update.fileno())
+            manifest = _bundle_manifest(completed, verify_delta=True)
+            if manifest["contribution_id"] != contribution_id:
+                raise ValueError("assembled contribution ID does not match its transfer")
+            if manifest["parent_checkpoint_id"] != self.base_metadata["checkpoint_id"]:
+                raise ValueError("contribution was trained from a different base checkpoint")
+            records = self.holochain.list_contributions(manifest["parent_checkpoint_id"])
+            record = next((item for item in records
+                           if isinstance(item, dict)
+                           and isinstance(item.get("contribution"), dict)
+                           and item["contribution"].get("contribution_id") == contribution_id), None)
+            if record is None:
+                raise ValueError("contribution metadata has not reached this Holochain DHT yet")
+            contributor_profile = next((item for item in _profile_map(self.holochain.list_peer_profiles()).values()
+                                         if item["agent_id"] == manifest["agent_id"]), None)
+            if contributor_profile is None:
+                raise ValueError("contributor has no valid Holochain peer profile")
+            _check_holochain_contribution(record, manifest, contributor_profile)
+            load_and_verify_contribution(
+                completed,
+                expected_parent_id=self.base_metadata["checkpoint_id"],
+                expected_model_config_hash=sha256_bytes(canonical_json(self.base_metadata["model_config"])),
+                expected_architecture_version=self.model_config.architecture_version,
+                expected_tokenizer_id=self.tokenizer.tokenizer_id,
+                expected_context_length=self.model_config.context_length,
+                base_state=self.base_state,
+                max_update_norm=self.max_update_norm,
+            )
+            destination = self.output / contribution_id[7:]
+            if destination.exists():
+                shutil.rmtree(completed, ignore_errors=True)
+            else:
+                os.rename(completed, destination)
+            self.store.register(destination)
+            self.holochain.acknowledge_contribution_transfer(source_agent, contribution_id)
+            shutil.rmtree(staging, ignore_errors=True)
+            print(json.dumps({"status": "p2p_transfer_received", "contribution_id": contribution_id}, ensure_ascii=False), flush=True)
+        finally:
+            shutil.rmtree(completed, ignore_errors=True)
 
 
 def sync_contributions(
@@ -1190,7 +919,9 @@ def sync_contributions(
     holochain: HolochainClient,
     max_update_norm: float = 10.0,
     open_network: bool = False,
+    inbox: PeerTransferInbox | None = None,
 ) -> dict[str, Any]:
+    del max_update_norm  # Incoming artifacts are validated by PeerTransferInbox after assembly.
     if open_network and trusted_agent_ids:
         raise ValueError("--open-network cannot be combined with --trusted-agent")
     if not open_network and not trusted_agent_ids:
@@ -1198,7 +929,7 @@ def sync_contributions(
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
-    base_metadata, tokenizer, base_state = _load_base_state(base_run)
+    _, base_metadata = read_checkpoint_metadata(base_run)
     base_id = base_metadata["checkpoint_id"]
     own_identity = load_identity(identity_path)
     own_agent_id = agent_id_from_public_key(public_key_bytes(own_identity))
@@ -1211,7 +942,7 @@ def sync_contributions(
     if output.is_symlink() or not output.is_dir():
         raise ValueError("incoming contribution path must be a real directory")
     records = holochain.list_contributions(base_id)
-    downloaded: list[str] = []
+    requested: list[str] = []
     skipped: list[str] = []
     rejected: list[dict[str, str]] = []
     incoming_bundle_count, incoming_bytes = _incoming_usage(output)
@@ -1229,55 +960,32 @@ def sync_contributions(
             skipped.append(contribution_id)
             continue
         profile = profiles.get(agent_id)
-        if profile is None or profile["holochain_agent_pubkey"] != record.get("holochain_agent_pubkey"):
+        remote_agent_pubkey = record.get("holochain_agent_pubkey")
+        if (profile is None or profile["holochain_agent_pubkey"] != remote_agent_pubkey
+                or not isinstance(remote_agent_pubkey, str)):
             rejected.append({"contribution_id": contribution_id, "reason": "Holochain author has no matching signed peer profile"})
             continue
         destination = output / contribution_id[7:]
-        if destination.exists():
+        if destination.is_dir():
             skipped.append(contribution_id)
             continue
-        remaining_bytes = MAX_INCOMING_BYTES - incoming_bytes
-        if (len(downloaded) >= MAX_DOWNLOADS_PER_SYNC
+        if (len(requested) >= MAX_DOWNLOADS_PER_SYNC
                 or incoming_bundle_count >= MAX_INCOMING_BUNDLES
-                or remaining_bytes <= MAX_MANIFEST_BYTES):
+                or incoming_bytes >= MAX_INCOMING_BYTES):
             limited = True
             break
-        staging = Path(tempfile.mkdtemp(prefix=".peer-download-", dir=output))
+        if inbox is not None and not inbox.should_request(contribution_id):
+            skipped.append(contribution_id)
+            continue
         try:
-            prefix = f"/v1/contributions/{contribution_id}"
-            manifest_bytes = _https_get(
-                profile=profile, own_profile=own_profile, identity=own_identity,
-                path=f"{prefix}/manifest", maximum_bytes=MAX_MANIFEST_BYTES,
-            )
-            update_bytes = _https_get(
-                profile=profile, own_profile=own_profile, identity=own_identity,
-                path=f"{prefix}/update",
-                maximum_bytes=min(MAX_CONTRIBUTION_BYTES, remaining_bytes - MAX_MANIFEST_BYTES),
-            )
-            (staging / "manifest.json").write_bytes(manifest_bytes)
-            (staging / "update.safetensors").write_bytes(update_bytes)
-            downloaded_manifest = _bundle_manifest(staging, verify_delta=True)
-            _check_holochain_contribution(record, downloaded_manifest, profile)
-            load_and_verify_contribution(
-                staging,
-                expected_parent_id=base_id,
-                expected_model_config_hash=sha256_bytes(canonical_json(base_metadata["model_config"])),
-                expected_architecture_version=ModelConfig.from_dict(base_metadata["model_config"]).architecture_version,
-                expected_tokenizer_id=tokenizer.tokenizer_id,
-                expected_context_length=ModelConfig.from_dict(base_metadata["model_config"]).context_length,
-                base_state=base_state,
-                max_update_norm=max_update_norm,
-            )
-            os.rename(staging, destination)
-            downloaded.append(contribution_id)
-            incoming_bundle_count += 1
-            incoming_bytes += len(manifest_bytes) + len(update_bytes)
+            holochain.request_contribution_transfer(remote_agent_pubkey, contribution_id)
+            requested.append(contribution_id)
         except Exception as exc:
-            shutil.rmtree(staging, ignore_errors=True)
             rejected.append({"contribution_id": contribution_id, "reason": str(exc)[:400]})
     return {
         "parent_checkpoint_id": base_id,
-        "downloaded": downloaded,
+        "downloaded": [],
+        "requested": requested,
         "skipped": skipped,
         "rejected": rejected,
         "limited": limited,
@@ -1287,11 +995,6 @@ def sync_contributions(
 
 def run_peer_node(
     *,
-    bind: str,
-    port: int,
-    advertise_url: str,
-    tls_certificate: str | Path,
-    tls_private_key: str | Path,
     identity_path: str | Path,
     base_run: str | Path,
     shared_dir: str | Path,
@@ -1309,14 +1012,12 @@ def run_peer_node(
         raise ValueError(f"peer trust allowlist exceeds {MAX_PEER_PROFILES} agents")
     if open_network and trusted_agent_ids:
         raise ValueError("--open-network cannot be combined with --trusted-agent")
+    if not open_network and not trusted_agent_ids:
+        raise ValueError("provide --trusted-agent or enable --open-network")
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
-    _, port_from_url = _validate_endpoint(advertise_url)
-    if port_from_url != port:
-        raise ValueError("peer HTTPS endpoint port must match --port")
-    certificate = Path(tls_certificate).expanduser()
-    private_key = Path(tls_private_key).expanduser()
+
     identity = load_identity(identity_path)
     own_agent_id = agent_id_from_public_key(public_key_bytes(identity))
     own_holochain_agent = holochain.local_agent_pubkey()
@@ -1324,111 +1025,80 @@ def run_peer_node(
     base_checkpoint_id = base_metadata.get("checkpoint_id")
     if not _is_sha256_id(base_checkpoint_id):
         raise ValueError("base checkpoint metadata contains an invalid checkpoint ID")
-    own_profile_value = _peer_profile(
-        identity_path=identity_path,
-        endpoint_url=advertise_url,
-        certificate_path=certificate,
-        holochain_agent_pubkey=own_holochain_agent,
-    )
-    records = holochain.list_peer_profiles()
-    existing_authors = {
-        verified["holochain_agent_pubkey"]
-        for record in records
-        if isinstance(record, dict)
-        and (verified := _verified_profile_record(record)) is not None
-        and verified["agent_id"] == own_agent_id
-    }
-    if existing_authors - {own_holochain_agent}:
+
+    profiles = _profile_map(holochain.list_peer_profiles())
+    existing = profiles.get(own_agent_id)
+    if existing is not None and existing["holochain_agent_pubkey"] != own_holochain_agent:
         raise ValueError("this Ed25519 identity is already bound to another Holochain agent")
-    profiles = _profile_map(records)
-    registered_self = profiles.get(own_agent_id)
-    refresh_margin = PROFILE_LIFETIME_SECONDS // 2
-    profile_is_current = (
-        registered_self is not None
-        and registered_self["holochain_agent_pubkey"] == own_holochain_agent
-        and registered_self["signing_public_key"] == own_profile_value["signing_public_key"]
-        and registered_self["endpoint_url"] == own_profile_value["endpoint_url"]
-        and registered_self["tls_cert_sha256"] == own_profile_value["tls_cert_sha256"]
-        and registered_self["expires_at_unix_seconds"] > int(time.time()) + refresh_margin
-    )
-    store = PeerBundleStore(shared_dir)
-    runtime = PeerRuntime(
+    own_profile = existing
+    if (own_profile is None
+            or own_profile["signing_public_key"] != public_key_bytes(identity).hex()
+            or own_profile["expires_at_unix_seconds"] <= int(time.time()) + PROFILE_LIFETIME_SECONDS // 2):
+        profile_value = _peer_profile(identity_path=identity_path, holochain_agent_pubkey=own_holochain_agent)
+        published = holochain.publish_peer_profile(profile_value)
+        own_profile = {**profile_value, "action_hash": published["action_hash"]}
+        profiles[own_agent_id] = own_profile
+
+    inbox = PeerTransferInbox(
+        base_run=base_run,
         identity_path=identity_path,
-        own_agent_id=own_agent_id,
-        own_holochain_agent_pubkey=own_holochain_agent,
+        output_dir=incoming_dir,
+        shared_dir=shared_dir,
+        holochain=holochain,
         trusted_agent_ids=trusted_agent_ids,
         open_network=open_network,
-        profiles=profiles,
-        store=store,
-        base_checkpoint_id=base_checkpoint_id,
+        max_update_norm=max_update_norm,
     )
-    server = PeerHTTPServer(bind, port, runtime)
-    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    tls.minimum_version = ssl.TLSVersion.TLSv1_2
-    tls.load_cert_chain(str(certificate), str(private_key))
-    server.socket = tls.wrap_socket(server.socket, server_side=True)
-    try:
-        if profile_is_current:
-            own_binding = registered_self
-            active_own_profile = registered_self
-        else:
-            own_binding = holochain.publish_peer_profile(own_profile_value)
-            active_own_profile = {
-                **own_profile_value,
-                "holochain_agent_pubkey": own_holochain_agent,
-                "action_hash": own_binding.get("action_hash") if isinstance(own_binding, dict) else None,
-            }
-        if not isinstance(own_binding, dict) or not isinstance(own_binding.get("action_hash"), str):
-            raise RuntimeError("Holochain did not publish or locate this peer profile")
-        # Keep our freshly published binding locally available while the DHT record propagates.
-        profiles[own_agent_id] = active_own_profile
-        runtime.update_profiles(profiles)
-        connected = _connected_agents(
-            profiles=profiles,
-            trusted_agent_ids=trusted_agent_ids,
-            own_agent_id=own_agent_id,
-            own_profile=active_own_profile,
-            identity=identity,
-            checkpoint_id=base_checkpoint_id,
-            open_network=open_network,
-        )
-        _write_network_status(
-            network_status_file,
-            checkpoint_id=base_checkpoint_id,
-            connected_nodes=1 + len(connected),
-            poll_interval=poll_interval,
-        )
-    except Exception:
-        server.server_close()
-        raise
-    print(
-        json.dumps({
-            "status": "peer_online",
-            "agent_id": own_agent_id,
-            "holochain_agent_pubkey": own_holochain_agent,
-            "advertise_url": advertise_url.rstrip("/"),
-            "shared_dir": str(store.root),
-        }),
-        flush=True,
-    )
+    stop_reader = threading.Event()
 
-    stop = threading.Event()
-
-    def sync_loop() -> None:
-        last_profile_refresh = time.monotonic()
-        while not stop.wait(poll_interval):
+    def read_signals(process: Any) -> None:
+        if process.stdout is None:
+            return
+        for line in process.stdout:
+            if stop_reader.is_set():
+                break
             try:
-                profiles_now = _profile_map(holochain.list_peer_profiles())
-                profiles_now[own_agent_id] = profiles[own_agent_id]
-                runtime.update_profiles(profiles_now)
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict) and event.get("event") in {"transfer", "request", "ack"}:
+                inbox.handle_event(event)
+
+    def start_signal_listener() -> tuple[Any, threading.Thread]:
+        process = holochain.start_transfer_signal_listener()
+        reader_thread = threading.Thread(
+            target=read_signals,
+            args=(process,),
+            name="velveteen-holochain-signal-reader",
+            daemon=True,
+        )
+        reader_thread.start()
+        return process, reader_thread
+
+    signal_process, reader = start_signal_listener()
+    store = inbox.store
+    print(json.dumps({
+        "status": "peer_online",
+        "transport": "holochain-p2p",
+        "agent_id": own_agent_id,
+        "holochain_agent_pubkey": own_holochain_agent,
+        "shared_dir": str(store.root),
+    }), flush=True)
+
+    try:
+        while True:
+            try:
+                if signal_process.poll() is not None:
+                    print("Holochain transfer listener exited; reconnecting.", flush=True)
+                    signal_process, reader = start_signal_listener()
+                discovered = _profile_map(holochain.list_peer_profiles())
+                discovered[own_agent_id] = own_profile
                 connected = _connected_agents(
-                    profiles=profiles_now,
+                    profiles=discovered,
                     trusted_agent_ids=trusted_agent_ids,
                     own_agent_id=own_agent_id,
-                    own_profile=profiles[own_agent_id],
-                    identity=identity,
-                    checkpoint_id=base_checkpoint_id,
                     open_network=open_network,
+                    holochain=holochain,
                 )
                 _write_network_status(
                     network_status_file,
@@ -1437,51 +1107,39 @@ def run_peer_node(
                     poll_interval=poll_interval,
                 )
                 store.refresh()
-                if open_network or trusted_agent_ids:
-                    sync_result = sync_contributions(
-                        base_run=base_run,
+                sync_result = sync_contributions(
+                    base_run=base_run,
+                    identity_path=identity_path,
+                    output_dir=incoming_dir,
+                    trusted_agent_ids=trusted_agent_ids,
+                    holochain=holochain,
+                    max_update_norm=max_update_norm,
+                    open_network=open_network,
+                    inbox=inbox,
+                )
+                if sync_result["requested"] or sync_result["rejected"] or sync_result["limited"]:
+                    print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
+
+                if own_profile["expires_at_unix_seconds"] <= int(time.time()) + PROFILE_LIFETIME_SECONDS // 2:
+                    refreshed = _peer_profile(
                         identity_path=identity_path,
-                        output_dir=incoming_dir,
-                        trusted_agent_ids=trusted_agent_ids,
-                        holochain=holochain,
-                        max_update_norm=max_update_norm,
-                        open_network=open_network,
-                    )
-                    if sync_result["downloaded"] or sync_result["rejected"] or sync_result["limited"]:
-                        print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
-                if time.monotonic() - last_profile_refresh >= PROFILE_LIFETIME_SECONDS // 2:
-                    own_profile_value = _peer_profile(
-                        identity_path=identity_path,
-                        endpoint_url=advertise_url,
-                        certificate_path=certificate,
                         holochain_agent_pubkey=own_holochain_agent,
                     )
-                    renewed = holochain.publish_peer_profile(own_profile_value)
-                    if not isinstance(renewed, dict) or not isinstance(renewed.get("action_hash"), str):
-                        raise RuntimeError("Holochain did not renew the local peer profile")
-                    own_profile = {
-                        **own_profile_value,
-                        "holochain_agent_pubkey": own_holochain_agent,
-                        "action_hash": renewed["action_hash"],
-                    }
-                    profiles_now[own_agent_id] = own_profile
-                    profiles[own_agent_id] = own_profile
-                    runtime.update_profiles(profiles_now)
-                    last_profile_refresh = time.monotonic()
+                    published = holochain.publish_peer_profile(refreshed)
+                    own_profile = {**refreshed, "action_hash": published["action_hash"]}
             except Exception as exc:
-                print(f"Peer sync cycle failed: {exc}", flush=True)
-
-    worker = threading.Thread(target=sync_loop, name="velveteen-peer-sync", daemon=True)
-    worker.start()
-    try:
-        server.serve_forever(poll_interval=0.5)
+                print(f"Holochain peer cycle failed: {exc}", flush=True)
+            time.sleep(poll_interval)
     except KeyboardInterrupt:
-        print("Stopping Velveteen peer service", flush=True)
+        print("Stopping Velveteen Holochain peer service", flush=True)
     finally:
-        stop.set()
-        server.shutdown()
-        server.server_close()
-        worker.join(timeout=5)
+        stop_reader.set()
+        signal_process.terminate()
+        try:
+            signal_process.wait(timeout=5)
+        except Exception:
+            signal_process.kill()
+        reader.join(timeout=5)
         _write_network_status(
             network_status_file,
             checkpoint_id=base_checkpoint_id,

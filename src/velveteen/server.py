@@ -108,7 +108,6 @@ class ContributionService:
         app_url: str,
         token_file: Path,
         role_name: str,
-        peer_endpoint_url: str,
         output_dir: Path,
         shared_dir: Path,
         agent_name: str,
@@ -122,7 +121,6 @@ class ContributionService:
         self.app_url = app_url
         self.token_file = token_file.expanduser()
         self.role_name = role_name
-        self.peer_endpoint_url = peer_endpoint_url
         self.output_dir = output_dir.expanduser()
         self.shared_dir = shared_dir.expanduser()
         self.agent_name = agent_name
@@ -200,13 +198,11 @@ class ContributionService:
                 create_identity(self.identity_path)
             result = register_peer_identity(
                 identity_path=self.identity_path,
-                endpoint_url=self.peer_endpoint_url,
                 holochain=self._client(),
             )
             connected = {
                 "status": "connected",
                 "agent_id": result["agent_id"],
-                "endpoint_url": result["endpoint_url"],
                 "holochain_agent_pubkey": result["holochain_agent_pubkey"],
             }
             with self._lock:
@@ -214,7 +210,7 @@ class ContributionService:
                 self._peer_status_at = time.monotonic()
                 self._join_job = {
                     "status": "complete",
-                    "message": "Local Holochain identity connected to the shared peer endpoint.",
+                    "message": "Local identity joined the Holochain peer network.",
                     "agent_id": result["agent_id"],
                     "identity_created": created,
                 }
@@ -268,20 +264,19 @@ class ContributionService:
                 training_config=TrainingConfig(steps=self.steps, num_threads=self.num_threads),
                 agent_name=self.agent_name,
             )
-            self._set_job(job_id, phase="sharing", message="Uploading the signed update and publishing its public provenance.")
+            self._set_job(job_id, phase="sharing", message="Sharing the signed update over Holochain and publishing its provenance.")
             published = publish_contribution_bundle(
                 bundle_dir=bundle_dir,
                 base_run=self.base_run,
                 identity_path=self.identity_path,
                 share_dir=self.shared_dir,
                 holochain=client,
-                upload_to_hub=True,
             )
             self._set_job(
                 job_id,
                 status="complete",
                 phase="complete",
-                message="Contribution uploaded and indexed on Holochain.",
+                message="Contribution published to Holochain. Keep `velveteen peer run` online so peers can request its signed update.",
                 contribution_id=published["contribution_id"],
                 training_metrics=bundle.get("metrics"),
             )
@@ -427,11 +422,11 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "local_only": True,
                 "endpoints": [
                     {"method": "GET", "path": "/api", "description": "API overview"},
-                    {"method": "GET", "path": "/api/health", "description": "Model, checkpoint, and connected-node status"},
+                    {"method": "GET", "path": "/api/health", "description": "Model, checkpoint, and Holochain peer status"},
                     {"method": "POST", "path": "/api/chat", "description": "Generate a reply from a message and recent transcript"},
                     {"method": "POST", "path": "/api/generate", "description": "Generate text from a raw prompt"},
                     {"method": "GET", "path": "/api/peer", "description": "Local Holochain peer-profile status"},
-                    {"method": "POST", "path": "/api/peer/join", "description": "Create or connect a local identity to the shared peer endpoint"},
+                    {"method": "POST", "path": "/api/peer/join", "description": "Create or connect a local identity to Holochain"},
                     {"method": "GET", "path": "/api/training", "description": "Local contribution training status"},
                     {"method": "POST", "path": "/api/training", "description": "Train locally and share a signed model update after explicit consent"},
                 ],
@@ -661,7 +656,6 @@ def serve(
     app_url: str | None = None,
     app_token_file: Path | None = None,
     role_name: str = "velveteen",
-    peer_endpoint_url: str = "https://localhost-0.tail023305.ts.net:8443",
     contribution_output_dir: Path = Path("artifacts/dashboard-contributions"),
     shared_dir: Path = Path("artifacts/peer-shared"),
     agent_name: str = "Velveteen participant",
@@ -686,7 +680,6 @@ def serve(
             app_url=app_url,  # type: ignore[arg-type]
             token_file=app_token_file,  # type: ignore[arg-type]
             role_name=role_name,
-            peer_endpoint_url=peer_endpoint_url,
             output_dir=contribution_output_dir,
             shared_dir=shared_dir,
             agent_name=agent_name,

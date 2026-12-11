@@ -27,7 +27,7 @@
         <h1>Train locally.<br><em>Share what you learn.</em></h1>
         <p class="lead">Velveteen Network lets each participant train a signed model update on their own computer and publish its provenance through a shared Holochain network.</p>
         <div class="actions"><a class="button primary" href="#join">Start the join setup</a><a class="button" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">View the source on GitHub</a></div>
-        <div class="notice"><strong>Closed research pilot:</strong> this is not yet a one-click install. The contribution sync endpoint is private to the project's Tailscale tailnet, so every participating computer must join that same tailnet. Ask the project owner for access before joining. The dashboard runs locally after setup; Holochain identities and private credentials stay in your local conductor. Never paste a private key, seed phrase, or app token into a website.</div>
+        <div class="notice"><strong>Experimental Holochain peer network:</strong> Velveteen transfers update files with Holochain remote calls; it does not use a shared HTTPS file server, Tailscale, or router port forwarding. Holochain relay services may forward encrypted traffic when direct connections fail. Every participant needs the same Velveteen hApp/DNA and compatible Holochain bootstrap and relay settings. Cross-machine transfer has not yet been verified. Keep the local dashboard and peer service running when participating. Never paste a private key, seed phrase, or app token into a website.</div>
       </section>
       <section id="join">
         <h2 class="section-title">Join the pilot</h2>
@@ -41,7 +41,7 @@ python -m pip install -e .
 npm ci --prefix holochain/client</pre></article>
           <article class="step"><span class="step-number">02 · GET THE SHARED BASE</span><h3>Use the same checkpoint</h3><p>Every update must start from the same checkpoint. Download and unpack the shared seed checkpoint from a terminal in the repository. It is a small research fixture, not a capable chatbot.</p><pre>mkdir -p artifacts
 curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz | tar -xz</pre><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot">View release details and checksums →</a></div></article>
-          <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>The local conductor creates and stores its Holochain agent key. The command below installs the hApp included in the repository and starts a conductor with the pilot network settings.</p><pre>mkdir -p artifacts/peer-node/conductors
+          <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>The local conductor creates and stores its Holochain agent key. The command below installs the hApp included in the repository and starts a conductor with the pilot network settings. The bootstrap URL is used for Holochain network discovery; Velveteen does not upload model files to it. Holochain's relay service may forward encrypted peer traffic if a direct connection cannot be made.</p><pre>mkdir -p artifacts/peer-node/conductors
 hc sandbox --force-admin-ports=8888 generate \
   --app-id velveteen_network \
   --network-seed velveteen-network-v1 \
@@ -55,35 +55,41 @@ hc sandbox --force-admin-ports=8888 generate \
   --admin-url ws://127.0.0.1:8888 \
   --app-id velveteen_network \
   --output artifacts/holochain.token</pre></article>
-          <article class="step"><span class="step-number">04 · OPEN THE LOCAL DASHBOARD</span><h3>Connect with one click</h3><p>Start the dashboard with local conductor settings and a path for a Velveteen signing key. Click <strong>Create identity &amp; connect</strong>. If that key file does not exist, the local app creates it with private permissions, then publishes only its signed public profile to the pilot endpoint.</p><pre>velveteen serve --run artifacts/seed-run \
-  --identity artifacts/agents/my-agent.ed25519 \
-  --admin-url ws://127.0.0.1:8888 \
-  --app-url ws://127.0.0.1:8889 \
-  --app-token-file artifacts/holochain.token</pre></article>
           <article class="step wide">
-            <span class="step-number">05 · PREPARE DATA AND TRAIN</span>
-            <h3>Choose a dataset, then train locally</h3>
+            <span class="step-number">04 · PREPARE YOUR DATA</span>
+            <h3>Choose a dataset and save it locally</h3>
             <p>Your text can be about any topic. Use material only when you have permission and can state its source and license. The raw dataset stays on your machine. The command below expects a UTF-8 plain-text file named <code>my-data.txt</code> in the repository folder—the same folder as <code>README.md</code>. Create it in a text editor and save it there, or create it from a terminal in the repository with:</p>
             <pre>cat &gt; my-data.txt &lt;&lt;'EOF'
 Replace this with your first text example.
 
 Replace this with a second, different text example.
 EOF</pre>
-            <p>Replace the sample lines with text you have permission to use. Put each example in its own paragraph, with a blank line between examples; the preparer needs at least two unique, non-empty paragraphs and splits them into training and validation data. <code>./my-data.txt</code> means “my-data.txt in the current folder.” The prepared files go into <code>data/processed/my-data/</code>. Enter the real source and license in the command. Then stop the dashboard from step 4 and restart it with that prepared dataset path. Check the sharing consent box and press <strong>Train Velveteen now</strong>. Training runs locally, then automatically uploads the signed model update and publishes its Holochain metadata when it finishes; there is no separate sync button.</p>
+            <p>Replace the sample lines with text you have permission to use. Put each example in its own paragraph, with a blank line between examples; the preparer needs at least two unique, non-empty paragraphs and splits them into training and validation data. <code>./my-data.txt</code> means “my-data.txt in the current folder.” The prepared files go into <code>data/processed/my-data/</code>. Enter the real source and license in the command.</p>
             <pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
-  --source "Describe the source" --license "SPDX license identifier"
-velveteen serve --run artifacts/seed-run --contribute-dataset data/processed/my-data \
-  --identity artifacts/agents/my-agent.ed25519 \
-  --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 \
-  --app-token-file artifacts/holochain.token
-# Open http://127.0.0.1:8000</pre>
+  --source "Describe the source" --license "SPDX license identifier"</pre>
           </article>
+          <article class="step"><span class="step-number">05 · OPEN THE LOCAL DASHBOARD</span><h3>Connect your Holochain identity</h3><p>Start the dashboard with the prepared dataset and local conductor settings. Open the link shown in the terminal, then click <strong>Create identity &amp; connect</strong>. Velveteen creates a private local signing key if needed and publishes its signed public profile to the Holochain DHT.</p><pre>velveteen serve --run artifacts/seed-run \
+  --contribute-dataset data/processed/my-data \
+  --identity artifacts/agents/my-agent.ed25519 \
+  --admin-url ws://127.0.0.1:8888 \
+  --app-url ws://127.0.0.1:8889 \
+  --app-token-file artifacts/holochain.token
+# Open http://127.0.0.1:8000</pre></article>
+          <article class="step wide"><span class="step-number">06 · JOIN TRANSFERS AND TRAIN</span><h3>Keep the peer service online</h3><p>After the dashboard says the identity is connected, open a second terminal in the repository and start the peer service below. Leave this command running. It listens for Holochain transfer signals, requests compatible contributions from discovered peers, and serves signed bundles saved on this computer. The pilot's open mode accepts any discovered peer with a valid Holochain-bound profile; open membership does not prevent Sybil abuse.</p><pre>velveteen peer run \
+  --admin-url ws://127.0.0.1:8888 \
+  --app-url ws://127.0.0.1:8889 \
+  --app-token-file artifacts/holochain.token \
+  --identity artifacts/agents/my-agent.ed25519 \
+  --base-run artifacts/seed-run \
+  --shared-dir artifacts/peer-shared \
+  --incoming-dir artifacts/peer-incoming \
+  --open-network</pre><p>Return to the dashboard, check the sharing consent box, and press <strong>Train Velveteen now</strong>. Training and bundle creation happen locally. Holochain publishes provenance and hashes to the DHT; online peers request the signed bundle and transfer it through Holochain remote calls. Received files are assembled and validated on local disk. The source and receiver peer services must both be online. If a node is offline, a peer that already has a verified local copy can serve it when online.</p></article>
         </div>
-        <aside class="callout"><strong>What gets shared</strong><p>The local computer performs training. The network receives a signed Safetensors model update plus public metadata about dataset provenance, checkpoint, and training metrics. An update can still reveal information about its training data. Received updates remain separate for review; they are not automatically merged into a global model.</p></aside>
+        <aside class="callout"><strong>What gets shared</strong><p>The local computer performs training. Holochain carries the signed Safetensors update directly between online conductors; the DHT carries public metadata about dataset provenance, checkpoint, and training metrics. There is no shared file hub. An update can still reveal information about its training data. Received updates remain separate for review; they are not automatically merged into a global model.</p></aside>
         <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md">Full setup and API documentation →</a><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SECURITY.md">Security and trust model →</a></div>
       </section>
     </main>
-    <footer><span>Velveteen Network · open research preview</span><span>Holochain coordinates authored metadata; model updates travel over signed HTTPS.</span></footer>
+    <footer><span>Velveteen Network · open research preview</span><span>Holochain coordinates metadata and carries signed model updates between peers.</span></footer>
   </div>
 </body>
 </html>

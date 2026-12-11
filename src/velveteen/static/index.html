@@ -63,8 +63,8 @@
             <p class="contribution-status" id="contribution-status" role="status" aria-live="polite">Connect a local Holochain app and configure a prepared dataset to enable training.</p>
             <details class="join-help">
               <summary>How Holochain sign-in works</summary>
-              <p>Holochain credentials stay in the local conductor on this computer. Velveteen never asks you to paste a private key, seed phrase, or app token into a webpage. Create a local signing identity, connect it to your installed Velveteen hApp, then publish its profile to the shared HTTPS peer endpoint.</p>
-              <p>Once joined, the dashboard checks that local profile. Training runs on this computer; only the signed model update and its provenance metadata are sent to the shared network.</p>
+              <p>Holochain credentials stay in the local conductor on this computer. Velveteen never asks you to paste a private key, seed phrase, or app token into a webpage. Create a local signing identity and publish its profile to the shared Holochain DHT.</p>
+              <p>Training runs on this computer. Holochain carries the signed update directly between online peer conductors; the model file is assembled and checked on each receiver's disk. Keep <code>velveteen peer run</code> active to receive updates and make your validated contributions available to peers.</p>
             </details>
           </section>
 
@@ -72,7 +72,7 @@
             <div class="conversation-head">
               <div><span class="conversation-kicker">YOUR SESSION</span><h2 id="conversation-title">A new conversation</h2></div>
               <div class="conversation-badges">
-                <span class="network-badge" id="network-badge" title="Reachable peer services on the same checkpoint; this does not show active training.">
+                <span class="network-badge" id="network-badge" title="Reachable Holochain peer services; this does not show active training.">
                   <span class="network-indicator" id="network-dot" aria-hidden="true"></span>
                   <span>Nodes connected: <strong id="connected-nodes">—</strong></span>
                 </span>

@@ -76,11 +76,6 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--app-url", help="local Holochain app WebSocket URL")
     serve.add_argument("--app-token-file", type=Path, help="mode-600 local Holochain app token file")
     serve.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
-    serve.add_argument(
-        "--peer-endpoint-url",
-        default="https://localhost-0.tail023305.ts.net:8443",
-        help="shared HTTPS peer endpoint used when the dashboard joins Holochain",
-    )
     serve.add_argument("--contribution-output", type=Path, default=Path("artifacts/dashboard-contributions"))
     serve.add_argument("--shared-dir", type=Path, default=Path("artifacts/peer-shared"))
     serve.add_argument("--agent-name", default="Velveteen participant")
@@ -138,13 +133,8 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--app-token-file", type=Path, required=True)
         command.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
 
-    run_peer = peer_commands.add_parser("run", help="serve HTTPS bundles and poll Holochain for peer updates")
+    run_peer = peer_commands.add_parser("run", help="stay online for Holochain peer transfers and poll for contributions")
     add_holochain_connection(run_peer)
-    run_peer.add_argument("--bind", default="0.0.0.0")
-    run_peer.add_argument("--port", type=int, default=8443)
-    run_peer.add_argument("--advertise-url", required=True, help="public or LAN HTTPS URL other agents can reach")
-    run_peer.add_argument("--tls-certificate", type=Path, required=True)
-    run_peer.add_argument("--tls-private-key", type=Path, required=True)
     run_peer.add_argument("--identity", type=Path, required=True)
     run_peer.add_argument("--base-run", type=Path, required=True)
     run_peer.add_argument("--shared-dir", type=Path, required=True)
@@ -157,26 +147,21 @@ def _parser() -> argparse.ArgumentParser:
     )
     run_peer.add_argument(
         "--trusted-agent", dest="trusted_agents", action="append", default=[],
-        help="allowlist an agent ID for automatic transfers; omit to start in deny-all mode",
+        help="allowlist an agent ID for automatic contribution downloads",
     )
     run_peer.add_argument(
         "--open-network", action="store_true",
-        help="accept signed requests from every peer with a valid Holochain profile and sync their contributions",
+        help="download contributions from every valid, discovered Holochain peer",
     )
     run_peer.add_argument("--poll-interval", type=int, default=60)
     run_peer.add_argument("--max-update-norm", type=float, default=10.0)
 
     join_peer = peer_commands.add_parser(
         "join",
-        help="bind a local signing identity to this Holochain app and shared peer endpoint",
+        help="bind a local signing identity to this Holochain app",
     )
     add_holochain_connection(join_peer)
     join_peer.add_argument("--identity", type=Path, required=True)
-    join_peer.add_argument("--endpoint-url", required=True, help="shared HTTPS peer endpoint")
-    join_peer.add_argument(
-        "--tls-fingerprint",
-        help="optional SHA-256 certificate pin; otherwise validate the endpoint certificate with the system CA store",
-    )
 
     publish_peer = peer_commands.add_parser("publish", help="share a contribution bundle and publish its Holochain metadata")
     add_holochain_connection(publish_peer)
@@ -185,12 +170,8 @@ def _parser() -> argparse.ArgumentParser:
     publish_peer.add_argument("--identity", type=Path, required=True)
     publish_peer.add_argument("--shared-dir", type=Path, required=True)
     publish_peer.add_argument("--max-update-norm", type=float, default=10.0)
-    publish_peer.add_argument(
-        "--upload-to-hub", action="store_true",
-        help="upload the signed bundle to the HTTPS endpoint in this agent's Holochain profile",
-    )
 
-    sync_peer = peer_commands.add_parser("sync", help="download contributions indexed in Holochain")
+    sync_peer = peer_commands.add_parser("sync", help="download contributions directly from Holochain peers")
     add_holochain_connection(sync_peer)
     sync_peer.add_argument("--base-run", type=Path, required=True)
     sync_peer.add_argument("--identity", type=Path, required=True)
@@ -339,7 +320,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             app_url=args.app_url,
             app_token_file=args.app_token_file,
             role_name=args.role,
-            peer_endpoint_url=args.peer_endpoint_url,
             contribution_output_dir=args.contribution_output,
             shared_dir=args.shared_dir,
             agent_name=args.agent_name,
@@ -422,11 +402,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 role_name=args.role,
             )
             run_peer_node(
-                bind=args.bind,
-                port=args.port,
-                advertise_url=args.advertise_url,
-                tls_certificate=args.tls_certificate,
-                tls_private_key=args.tls_private_key,
                 identity_path=args.identity,
                 base_run=args.base_run,
                 shared_dir=args.shared_dir,
@@ -444,8 +419,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             result = register_peer_identity(
                 identity_path=args.identity,
-                endpoint_url=args.endpoint_url,
-                tls_fingerprint=args.tls_fingerprint,
                 holochain=HolochainClient(
                     admin_url=args.admin_url,
                     app_url=args.app_url,
@@ -470,7 +443,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                     role_name=args.role,
                 ),
                 max_update_norm=args.max_update_norm,
-                upload_to_hub=args.upload_to_hub,
             )
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0

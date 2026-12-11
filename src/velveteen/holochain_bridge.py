@@ -176,3 +176,80 @@ class HolochainClient:
         if not isinstance(result, dict) or not isinstance(result.get("action_hash"), str):
             raise RuntimeError("Holochain did not publish the contribution metadata")
         return result
+
+    def push_contribution_transfer(
+        self,
+        *,
+        remote_agent_pubkey: str,
+        bundle_dir: str | Path,
+        contribution_id: str,
+    ) -> dict[str, Any]:
+        root = Path(bundle_dir).expanduser().resolve()
+        result = call_holochain({
+            "operation": "push-contribution-transfer",
+            "admin_url": self.admin_url,
+            "app_url": self.app_url,
+            "app_token": self.app_token,
+            "signing_credentials_file": str(self.signing_credentials_path),
+            "role_name": self.role_name,
+            "manifest_path": str(root / "manifest.json"),
+            "update_path": str(root / "update.safetensors"),
+            "remote_agent_pubkey": remote_agent_pubkey,
+            "contribution_id": contribution_id,
+        }, timeout=900.0)
+        if not isinstance(result, dict) or result.get("contribution_id") != contribution_id:
+            raise RuntimeError("Holochain did not complete the peer transfer")
+        return result
+
+    def request_contribution_transfer(self, remote_agent_pubkey: str, contribution_id: str) -> None:
+        self.call(
+            "request-contribution-transfer",
+            remote_agent_pubkey=remote_agent_pubkey,
+            contribution_id=contribution_id,
+        )
+
+    def acknowledge_contribution_transfer(self, remote_agent_pubkey: str, contribution_id: str) -> None:
+        self.call(
+            "ack-contribution-transfer",
+            remote_agent_pubkey=remote_agent_pubkey,
+            contribution_id=contribution_id,
+        )
+
+    def start_transfer_signal_listener(self) -> subprocess.Popen[str]:
+        script = _bridge_script()
+        process = subprocess.Popen(
+            ["node", str(script)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            cwd=script.parent,
+        )
+        if process.stdin is None or process.stdout is None:
+            process.terminate()
+            raise RuntimeError("could not start the Holochain transfer signal listener")
+        payload = {
+            "operation": "listen-transfer-signals",
+            "admin_url": self.admin_url,
+            "app_url": self.app_url,
+            "app_token": self.app_token,
+            "signing_credentials_file": str(self.signing_credentials_path),
+            "role_name": self.role_name,
+        }
+        process.stdin.write(json.dumps(payload, separators=(",", ":")) + "\n")
+        process.stdin.close()
+        try:
+            ready = json.loads(process.stdout.readline())
+        except (json.JSONDecodeError, OSError) as exc:
+            process.terminate()
+            raise RuntimeError("Holochain transfer signal listener failed to start") from exc
+        if not isinstance(ready, dict) or ready.get("status") != "listening":
+            process.terminate()
+            raise RuntimeError("Holochain transfer signal listener returned an invalid status")
+        return process
+
+    def probe_peer(self, remote_agent_pubkey: str) -> bool:
+        result = self.call("probe-peer", remote_agent_pubkey=remote_agent_pubkey)
+        if not isinstance(result, bool):
+            raise RuntimeError("Holochain returned an invalid peer presence response")
+        return result
