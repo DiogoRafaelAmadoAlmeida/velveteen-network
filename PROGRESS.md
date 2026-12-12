@@ -2,6 +2,11 @@
 
 Updated: 2026-12-12
 
+## Latest milestone — Separate platform onboarding pages
+
+- Kept the Linux guide at the main onboarding URL and moved macOS setup to its own page with navigation between them.
+- Included the shared contribution steps on both pages and added macOS environment activation for its separate dashboard and peer-service terminals.
+
 ## Latest milestone — Linux and macOS onboarding
 
 - Kept the Linux setup guide and added clickable Linux/macOS choices at the start of onboarding.
