@@ -1,0 +1,94 @@
+name: Native platform and peer exchange
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-peer-exchange:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86_64
+            runner: ubuntu-24.04
+          - platform: macOS Apple Silicon ARM64
+            runner: macos-15
+    env:
+      VELVETEEN_E2E_NETWORK_SEED: velveteen-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install a clean platform-specific Python environment
+        shell: bash
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements.lock
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pip install -e .
+          .venv/bin/python -m pip check
+          mkdir -p artifacts
+          .venv/bin/python -m pip inspect > artifacts/platform-dependency-report.json
+          .venv/bin/python - <<'PY'
+          import platform
+          import sys
+          import torch
+
+          machine = platform.machine().lower()
+          expected = "2.15.0" if sys.platform == "darwin" else "2.15.0+cpu"
+          if torch.__version__ != expected:
+              raise SystemExit(f"wrong platform-specific PyTorch: {torch.__version__}; expected {expected}")
+          if sys.platform == "darwin" and machine != "arm64":
+              raise SystemExit(f"native Apple Silicon runner required; got {machine}")
+          if sys.platform == "linux" and machine not in {"x86_64", "amd64"}:
+              raise SystemExit(f"Linux x86_64 runner required; got {machine}")
+          print(f"Python {sys.version.split()[0]}, {platform.platform()}, torch {torch.__version__}")
+          PY
+
+      - name: Install the pinned Holochain JavaScript client
+        run: npm ci --prefix holochain/client
+
+      - name: Run unit tests including the native Apple Silicon check
+        run: .venv/bin/python -m pytest
+
+      - name: Install Holochain's Nix environment
+        shell: bash
+        run: |
+          bash <(curl --fail --silent --show-error --location https://holochain.github.io/holochain/setup.sh)
+          echo "/nix/var/nix/profiles/default/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare the shared pilot checkpoint
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz \
+            | tar -xz
+          test -f artifacts/seed-run/latest.json
+
+      - name: Register, restart, train, and exchange over Holochain
+        shell: bash
+        run: |
+          nix develop "github:holochain/holonix?ref=main-0.7" \
+            --command .venv/bin/python scripts/ci/run_native_peer_exchange.py
+
+      - name: Save the resolved dependency report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-report-${{ matrix.runner }}
+          path: artifacts/platform-dependency-report.json
+          if-no-files-found: ignore

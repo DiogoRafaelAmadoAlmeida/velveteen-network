@@ -2,6 +2,14 @@
 
 Updated: 2026-12-12
 
+## Latest milestone — Native macOS and cross-platform verification harness
+
+- Added Linux/macOS dependency markers so Linux resolves `torch==2.15.0+cpu` and macOS resolves `torch==2.15.0`; all currently pinned transitive packages remain in the lock file.
+- Added an Apple Silicon CPU forward/backward compatibility test and a GitHub Actions workflow that creates fresh Python 3.12 environments on Linux x86_64 and native macOS ARM64.
+- Added an end-to-end runner that installs the existing Holochain 0.7.2 hApp and preserved bootstrap/relay settings, registers an identity, restarts the same sandbox and checks the Holochain agent key is unchanged, trains and publishes a signed contribution, and waits for a signed contribution arriving from the other platform over Holochain calls.
+- Clarified the three-terminal setup and safe existing-conductor restart command in both platform guides and README while leaving the Linux installation commands and Holochain sandbox configuration intact.
+- The current editing environment is Linux x86_64; no native macOS or live cross-platform result has been observed yet. Do not mark the new integration as successful until the macOS ARM64 and Linux workflow jobs complete and their exchange succeeds.
+
 ## Latest milestone — Linux Holochain setup parity
 
 - Added the official one-time Nix/Holochain setup and 0.7.2 verification steps to the Linux guide, matching the macOS guide.

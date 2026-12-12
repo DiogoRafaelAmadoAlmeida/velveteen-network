@@ -17,5 +17,6 @@ pytest==9.2.0
 safetensors==0.8.0
 setuptools==84.2.1
 sympy==1.14.0
-torch==2.15.0+cpu
+torch==2.15.0+cpu; sys_platform == "linux"
+torch==2.15.0; sys_platform == "darwin"
 typing_extensions==4.16.0

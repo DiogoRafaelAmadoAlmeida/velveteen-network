@@ -1,60 +1,57 @@
 from __future__ import annotations
 
-import secrets
+import threading
 import time
 from types import SimpleNamespace
 
-from velveteen.identity import create_identity, load_identity
-from velveteen.peer_transport import PeerBundleStore, PeerRuntime, _request_bytes
+from velveteen.identity import create_identity
+from velveteen.peer_transport import PeerTransferInbox, _peer_profile, _profile_map
 
 
-def _signed_status_request(identity_path, agent_id: str, holochain_agent: str):
-    timestamp = str(int(time.time()))
-    nonce = secrets.token_hex(24)
-    signature = load_identity(identity_path).sign(
-        _request_bytes("GET", "/v1/status", timestamp, nonce, agent_id, holochain_agent)
-    ).hex()
-    return SimpleNamespace(headers={
-        "X-Velveteen-Agent": agent_id,
-        "X-Velveteen-Holochain-Agent": holochain_agent,
-        "X-Velveteen-Timestamp": timestamp,
-        "X-Velveteen-Nonce": nonce,
-        "X-Velveteen-Signature": signature,
-    })
+def _record(profile: dict[str, object], author: str) -> dict[str, object]:
+    return {
+        "profile": profile,
+        "holochain_agent_pubkey": author,
+        "action_hash": "test-action-hash",
+    }
 
 
-def test_closed_peer_accepts_own_signed_request_but_rejects_untrusted_agent(tmp_path):
+def test_closed_peer_accepts_only_allowlisted_holochain_bound_profiles(tmp_path):
     own_identity_path = tmp_path / "own.ed25519"
     other_identity_path = tmp_path / "other.ed25519"
     own = create_identity(own_identity_path)
     other = create_identity(other_identity_path)
     own_holochain_agent = "holochain-agent-own"
     other_holochain_agent = "holochain-agent-other"
-    profiles = {
-        own["agent_id"]: {
-            "agent_id": own["agent_id"],
-            "signing_public_key": own["public_key"],
-            "holochain_agent_pubkey": own_holochain_agent,
-        },
-        other["agent_id"]: {
-            "agent_id": other["agent_id"],
-            "signing_public_key": other["public_key"],
-            "holochain_agent_pubkey": other_holochain_agent,
-        },
-    }
-    runtime = PeerRuntime(
+    own_profile = _peer_profile(
         identity_path=own_identity_path,
-        own_agent_id=own["agent_id"],
-        own_holochain_agent_pubkey=own_holochain_agent,
-        trusted_agent_ids=set(),
-        open_network=False,
-        profiles=profiles,
-        store=PeerBundleStore(tmp_path / "shared"),
-        base_checkpoint_id="sha256:" + "a" * 64,
+        holochain_agent_pubkey=own_holochain_agent,
     )
+    other_profile = _peer_profile(
+        identity_path=other_identity_path,
+        holochain_agent_pubkey=other_holochain_agent,
+    )
+    tampered_profile = dict(other_profile)
+    tampered_profile["signing_proof"] = "0" * 128
+    mismatched_author = _record(own_profile, "holochain-agent-spoof")
+    records = [
+        _record(own_profile, own_holochain_agent),
+        _record(other_profile, other_holochain_agent),
+        _record(tampered_profile, other_holochain_agent),
+        mismatched_author,
+    ]
 
-    own_request = _signed_status_request(own_identity_path, own["agent_id"], own_holochain_agent)
-    other_request = _signed_status_request(other_identity_path, other["agent_id"], other_holochain_agent)
+    profiles = _profile_map(records, now=int(time.time()))
+    assert set(profiles) == {own["agent_id"], other["agent_id"]}
 
-    assert runtime.authenticate(own_request, "/v1/status", "GET")
-    assert not runtime.authenticate(other_request, "/v1/status", "GET")
+    inbox = PeerTransferInbox.__new__(PeerTransferInbox)
+    inbox._lock = threading.RLock()
+    inbox._profile_cache = {}
+    inbox._profile_cache_until = 0.0
+    inbox.holochain = SimpleNamespace(list_peer_profiles=lambda: records)
+    inbox.open_network = False
+    inbox.trusted_agent_ids = {own["agent_id"]}
+
+    assert inbox._peer_profile(own_holochain_agent)["agent_id"] == own["agent_id"]
+    assert inbox._peer_profile(other_holochain_agent) is None
+    assert inbox._peer_profile("holochain-agent-spoof") is None

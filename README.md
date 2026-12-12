@@ -12,7 +12,7 @@ The local Phase 1 proof of concept, browser dashboard/API, signed contributions,
 
 ## Quick start
 
-Requirements: Python 3.12 or newer, a C/C++ runtime supported by PyTorch, and the CPU PyTorch wheel and its runtime dependencies.
+Requirements: Python 3.12 or newer and a C/C++ runtime supported by PyTorch. Python 3.12 is recommended for the initial macOS Apple Silicon setup. Platform markers select `torch==2.15.0+cpu` on Linux and `torch==2.15.0` on macOS; `requirements.lock` pins the transitive Python dependencies.
 
     python3 -m venv .venv
     . .venv/bin/activate
@@ -93,7 +93,15 @@ By default, aggregation rejects a candidate whose validation loss regresses by m
 
 Velveteen transfers signed update bundles using Holochain remote calls between conductors running the same DNA. There is no shared HTTPS file endpoint, Tailscale dependency, router port-forwarding step, or model-file storage in the DHT. Holochain stores public identity/provenance/contribution metadata and the bundle hash. The contributor keeps its bundle on disk; the recipient's running local peer service receives bounded chunks through its Holochain app connection and writes the assembled files to its own disk.
 
-This path requires both conductors to use the same hApp/DNA and compatible Holochain bootstrap and relay configuration. The source agent must be online and running `velveteen peer run` when a recipient requests its bundle. The recipient also needs `peer run` active to receive the chunks. Holochain remote calls are synchronous and end-to-end encrypted; if a peer is offline or unreachable, the request is retried in a later polling cycle. Holochain discovery and relay infrastructure still matter for connectivity. A relay may temporarily forward encrypted peer traffic when a direct route is unavailable, but Velveteen does not upload bundles to a shared file-storage service. Cross-machine transfer remains experimental and must be validated between separate machines.
+This path requires both conductors to use the same hApp/DNA and compatible Holochain bootstrap and relay configuration. The source agent must be online and running `velveteen peer run` when a recipient requests its bundle. The recipient also needs `peer run` active to receive the chunks. Holochain remote calls are synchronous and end-to-end encrypted; if a peer is offline or unreachable, the request is retried in a later polling cycle. Holochain discovery and relay infrastructure still matter for connectivity. A relay may temporarily forward encrypted peer traffic when a direct route is unavailable, but Velveteen does not upload bundles to a shared file-storage service. Cross-machine transfer remains experimental until a native macOS/Linux exchange has passed.
+
+Run the three long-lived processes in separate terminals: Terminal 1 keeps the Holochain conductor running, Terminal 2 runs `velveteen serve` for the dashboard, and Terminal 3 runs `velveteen peer run` for transfers. The full Linux and macOS onboarding pages show the commands and settings for each terminal. To restart an existing conductor without creating a new Holochain identity, run this from the repository root in the Holochain 0.7.2 shell:
+
+    hc sandbox --force-admin-ports=8888 run --all
+
+This command reuses the conductor sandboxes listed in `.hc`; do not rerun `generate` to restart an existing sandbox.
+
+The `Native platform and peer exchange` workflow performs fresh dependency installs on Linux x86_64 and native macOS Apple Silicon ARM64 runners. It checks dependency consistency, trains and verifies a local contribution, registers a Holochain agent, confirms its key survives a conductor restart, then waits for a signed bundle from the peer on the other platform. A successful workflow run is the evidence for that specific test run; without one, cross-machine compatibility should be treated as unverified.
 
 Build and install the hApp and Node bridge dependencies:
 
