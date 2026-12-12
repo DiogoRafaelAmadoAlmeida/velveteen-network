@@ -2,6 +2,11 @@
 
 Updated: 2026-12-12
 
+## Latest milestone — Linux and macOS onboarding
+
+- Kept the Linux setup guide and added clickable Linux/macOS choices at the start of onboarding.
+- Added macOS Python and Node.js download links, Holochain's one-time Nix setup, 0.7.2 version checks, and the repository setup commands.
+
 ## Latest milestone — Interface visual refresh
 
 - Restyled the public onboarding page and local dashboard with light surfaces, cyan-to-violet accents, soft network motifs, and rounded cards while retaining Velveteen branding.

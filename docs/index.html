@@ -148,6 +148,10 @@
 
     .section-title { margin: 0 0 19px; color: var(--ink); font: 700 25px/1.2 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.04em; }
     .section-title::before { display: inline-block; width: 8px; height: 24px; margin: 0 11px -5px 0; border-radius: 5px; background: var(--accent); content: ""; }
+    .platform-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0 0 14px; padding: 13px 15px; border: 1px solid rgba(54, 68, 116, .1); border-radius: 13px; background: rgba(255, 255, 255, .86); }
+    .platform-choice strong { margin-right: 3px; color: #424a69; font-size: 10px; }
+    .platform-choice .button { min-height: 36px; border-radius: 999px; font-size: 10px; }
+    .platform-guide { scroll-margin-top: 20px; }
     .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .step {
       position: relative;
@@ -230,14 +234,46 @@
       </section>
       <section id="join">
         <h2 class="section-title">Join the pilot</h2>
+        <div class="platform-choice" aria-label="Choose an installation guide">
+          <strong>Choose your operating system:</strong>
+          <a class="button" href="#install-linux">Linux install guide</a>
+          <a class="button" href="#install-macos">macOS install guide</a>
+        </div>
         <div class="steps">
-          <article class="step"><span class="step-number">01 · INSTALL</span><h3>Set up the local app</h3><p>Required tools: Python 3.12+, Node.js 20+, and Holochain 0.7.2 CLI/conductor (<a href="https://developer.holochain.org/get-started/">official setup guide</a>). Every participant uses the same Velveteen hApp, pilot network seed, bootstrap, relay, and base checkpoint. The bootstrap and relay addresses are Holochain service endpoints, not websites to open in a browser.</p><p>Repository setup and dependencies:</p><pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
+          <article id="install-linux" class="step platform-guide">
+            <span class="step-number">01 · INSTALL · LINUX</span>
+            <h3>Set up the local app on Linux</h3>
+            <p>Required tools: Python 3.12+, Node.js 20+, and Holochain 0.7.2 CLI/conductor (<a href="https://developer.holochain.org/get-started/">official setup guide</a>). Every participant uses the same Velveteen hApp, pilot network seed, bootstrap, relay, and base checkpoint. The bootstrap and relay addresses are Holochain service endpoints, not websites to open in a browser.</p>
+            <p>Repository setup and dependencies:</p>
+            <pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
 cd velveteen-network
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.lock
 python -m pip install -e .
-npm ci --prefix holochain/client</pre></article>
+npm ci --prefix holochain/client</pre>
+          </article>
+          <article id="install-macos" class="step platform-guide">
+            <span class="step-number">01 · INSTALL · macOS</span>
+            <h3>Set up the local app on macOS</h3>
+            <p>Install Python 3.12+ and Node.js 20+ with their official macOS installers. Holochain's recommended development setup uses Nix on macOS. Run the setup script once; it installs Nix and configures Holochain's binary cache. Do not run it a second time.</p>
+            <div class="links"><a class="text-link" href="https://www.python.org/downloads/macos/">Python for macOS →</a><a class="text-link" href="https://nodejs.org/en/download">Node.js downloads →</a><a class="text-link" href="https://developer.holochain.org/get-started/">Holochain setup guide →</a></div>
+            <p>In Terminal, run the Holochain setup script:</p>
+            <pre>bash &lt;(curl https://holochain.github.io/holochain/setup.sh)</pre>
+            <p>After setup finishes, open a new Terminal, enter the Holochain 0.7 development shell, then check the version. This Velveteen pilot uses Holochain 0.7.2.</p>
+            <pre>nix develop "github:holochain/holonix?ref=main-0.7"</pre>
+            <p>Inside the Holochain shell, verify both commands report version 0.7.2:</p>
+            <pre>holochain --version
+hc --version</pre>
+            <p>Clone the repository and install its dependencies. Keep the Holochain shell open when you run the later conductor and peer commands.</p>
+            <pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
+cd velveteen-network
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.lock
+python -m pip install -e .
+npm ci --prefix holochain/client</pre>
+          </article>
           <article class="step"><span class="step-number">02 · GET THE SHARED BASE</span><h3>Use the same checkpoint</h3><p>Every update must start from the same checkpoint. Download and unpack the shared seed checkpoint from a terminal in the repository. It is a small research fixture, not a capable chatbot.</p><pre>mkdir -p artifacts
 curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz | tar -xz</pre><div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot">View release details and checksums →</a></div></article>
           <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>The local conductor creates and stores its Holochain agent key. The command below installs the hApp included in the repository and starts a conductor with the pilot network settings. The bootstrap URL is used for Holochain network discovery; Velveteen does not upload model files to it. Holochain's relay service may forward encrypted peer traffic if a direct connection cannot be made.</p><pre>mkdir -p artifacts/peer-node/conductors
