@@ -42,6 +42,8 @@ MAX_INCOMING_BYTES = 512 * 1024 * 1024
 MAX_DOWNLOADS_PER_SYNC = 10
 MAX_ACTIVE_TRANSFER_COUNT = 10
 TRANSFER_CHUNK_BYTES = 256 * 1024
+TRANSFER_ACK_WAIT_SECONDS = 15
+TRANSFER_ACK_RETRY_COUNT = 3
 PROFILE_SIGNATURE_DOMAIN = b"velveteen-peer-profile-v2\n"
 
 
@@ -713,6 +715,16 @@ class PeerTransferInbox:
         if event_type == "transfer":
             self._handle_transfer(event)
 
+    def _wait_for_transfer_ack(self, peer_key: str, contribution_id: str, timeout: int) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with self._lock:
+                if (peer_key, contribution_id) in self._acknowledged:
+                    return True
+            time.sleep(0.25)
+        with self._lock:
+            return (peer_key, contribution_id) in self._acknowledged
+
     def _peer_profile(self, holochain_agent_pubkey: str) -> dict[str, Any] | None:
         now = time.monotonic()
         with self._lock:
@@ -757,6 +769,30 @@ class PeerTransferInbox:
                     contribution_id=contribution_id,
                 )
                 print(json.dumps({"status": "p2p_transfer_sent", **result}, ensure_ascii=False), flush=True)
+                for attempt in range(TRANSFER_ACK_RETRY_COUNT + 1):
+                    if self._wait_for_transfer_ack(
+                        source_agent,
+                        contribution_id,
+                        TRANSFER_ACK_WAIT_SECONDS,
+                    ):
+                        break
+                    if attempt == TRANSFER_ACK_RETRY_COUNT:
+                        print(json.dumps({
+                            "status": "p2p_transfer_ack_unconfirmed",
+                            "from_agent": source_agent,
+                            "contribution_id": contribution_id,
+                        }), flush=True)
+                        break
+                    retry = self.holochain.retry_contribution_transfer_ack(
+                        remote_agent_pubkey=source_agent,
+                        bundle_dir=bundle,
+                        contribution_id=contribution_id,
+                    )
+                    print(json.dumps({
+                        "status": "p2p_transfer_ack_retry",
+                        "attempt": attempt + 1,
+                        **retry,
+                    }, ensure_ascii=False), flush=True)
             except Exception as exc:
                 print(f"Holochain transfer to {source_agent} failed: {exc}", flush=True)
             finally:

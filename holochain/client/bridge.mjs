@@ -275,7 +275,7 @@ async function main() {
             contribution_id: input.contribution_id,
             chunk_index: chunkIndex,
             total_chunks: totalChunks,
-          bytes: toRustByteVector(chunk),
+            bytes: toRustByteVector(chunk),
           },
         });
       }
@@ -283,6 +283,41 @@ async function main() {
     } finally {
       closeSync(updateFd);
     }
+  }
+  if (input.operation === "retry-contribution-transfer-ack") {
+    const manifestInfo = lstatSync(input.manifest_path);
+    if (!manifestInfo.isFile() || manifestInfo.isSymbolicLink()
+        || !Number.isSafeInteger(manifestInfo.size)
+        || manifestInfo.size < 1 || manifestInfo.size > MAX_TRANSFER_MANIFEST_BYTES) {
+      throw new Error("Contribution manifest file is outside the Holochain transfer limit.");
+    }
+    const manifestFd = openSync(input.manifest_path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    let manifestBytes;
+    try {
+      manifestBytes = readFileSync(manifestFd);
+    } finally {
+      closeSync(manifestFd);
+    }
+    const manifest = JSON.parse(manifestBytes.toString("utf8"));
+    if (manifest.contribution_id !== input.contribution_id
+        || !Number.isSafeInteger(manifest.delta_bytes)
+        || manifest.delta_bytes < 1 || manifest.delta_bytes > MAX_TRANSFER_BYTES) {
+      throw new Error("Contribution transfer retry does not match the signed manifest.");
+    }
+    const totalChunks = Math.ceil(manifest.delta_bytes / TRANSFER_CHUNK_BYTES);
+    if (totalChunks < 1 || totalChunks > 512) {
+      throw new Error("Contribution has too many Holochain transfer chunks.");
+    }
+    await callZome(cellId, "send_contribution_transfer_signal", {
+      remote_agent: decodeHashFromBase64(input.remote_agent_pubkey),
+      signal: {
+        type: "manifest",
+        contribution_id: input.contribution_id,
+        total_chunks: totalChunks,
+        manifest_json: toRustByteVector(manifestBytes),
+      },
+    });
+    return { contribution_id: input.contribution_id, total_chunks: totalChunks };
   }
   if (input.operation === "request-contribution-transfer") {
     return await callZome(cellId, "request_contribution_transfer", {

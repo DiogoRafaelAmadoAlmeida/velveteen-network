@@ -201,6 +201,29 @@ class HolochainClient:
             raise RuntimeError("Holochain did not complete the peer transfer")
         return result
 
+    def retry_contribution_transfer_ack(
+        self,
+        *,
+        remote_agent_pubkey: str,
+        bundle_dir: str | Path,
+        contribution_id: str,
+    ) -> dict[str, Any]:
+        root = Path(bundle_dir).expanduser().resolve()
+        result = call_holochain({
+            "operation": "retry-contribution-transfer-ack",
+            "admin_url": self.admin_url,
+            "app_url": self.app_url,
+            "app_token": self.app_token,
+            "signing_credentials_file": str(self.signing_credentials_path),
+            "role_name": self.role_name,
+            "manifest_path": str(root / "manifest.json"),
+            "remote_agent_pubkey": remote_agent_pubkey,
+            "contribution_id": contribution_id,
+        }, timeout=60.0)
+        if not isinstance(result, dict) or result.get("contribution_id") != contribution_id:
+            raise RuntimeError("Holochain did not retry the contribution acknowledgement signal")
+        return result
+
     def request_contribution_transfer(self, remote_agent_pubkey: str, contribution_id: str) -> None:
         self.call(
             "request-contribution-transfer",
