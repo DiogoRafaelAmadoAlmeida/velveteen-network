@@ -53,7 +53,7 @@ def start_sandbox_process(args: list[str], cwd: Path, log: IO[str]) -> subproces
 
 
 def stop_process_group(process: subprocess.Popen[bytes] | None) -> None:
-    if process is None or process.poll() is not None:
+    if process is None:
         return
     try:
         os.killpg(process.pid, signal.SIGTERM)
@@ -64,6 +64,30 @@ def stop_process_group(process: subprocess.Popen[bytes] | None) -> None:
         except ProcessLookupError:
             pass
         process.wait(timeout=10)
+
+    # hc sandbox may exit before its conductor child has released the Lair store.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.25)
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def wait_for_port_closed(port: int, timeout: int = 60) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                time.sleep(1)
+        except OSError:
+            return
+    raise TimeoutError(f"Holochain port {port} remained open after conductor shutdown")
 
 
 def wait_for_port(process: subprocess.Popen[bytes], port: int, timeout: int = 180) -> None:
@@ -312,6 +336,8 @@ def main() -> int:
         before_restart = join_peer(identity_path, first_token)
 
         stop_process_group(conductor)
+        wait_for_port_closed(8888)
+        wait_for_port_closed(8889)
         conductor = start_sandbox_process(
             sandbox_command(sandbox_home, restart=True, network_seed=network_seed),
             sandbox_home,

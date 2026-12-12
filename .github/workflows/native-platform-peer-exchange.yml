@@ -64,11 +64,51 @@ jobs:
       - name: Run unit tests including the native Apple Silicon check
         run: .venv/bin/python -m pytest
 
-      - name: Install Holochain's Nix environment
+      - name: Install checksum-pinned Holochain 0.7.2 binaries
         shell: bash
         run: |
-          bash <(curl --fail --silent --show-error --location https://holochain.github.io/holochain/setup.sh)
-          echo "/nix/var/nix/profiles/default/bin" >> "$GITHUB_PATH"
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Linux/X64)
+              hc_asset=hc-x86_64-unknown-linux-gnu
+              hc_sha256=52af35d1d68ebe40b15af8ae998b0a2dc50bd3bb488451b609d48587a68171bb
+              holochain_asset=holochain-x86_64-unknown-linux-gnu
+              holochain_sha256=7db9c857fe06beae6eb81491bfbbd2f09aa1c8d540f86b8fe78d2bfc29acc3c2
+              ;;
+            macOS/ARM64)
+              hc_asset=hc-aarch64-apple-darwin
+              hc_sha256=6d3505414eefae34e845a676ba0c662edf9dad13dc446f53148d61edebe8d33b
+              holochain_asset=holochain-aarch64-apple-darwin
+              holochain_sha256=aa9399112826bf734875572b990d2f66e74eafe4118a0290936c753ed5a8be79
+              ;;
+            *)
+              echo "Unsupported Holochain CI runner: $RUNNER_OS/$RUNNER_ARCH" >&2
+              exit 1
+              ;;
+          esac
+          bin_dir="$RUNNER_TEMP/holochain/bin"
+          release_url=https://github.com/holochain/holochain/releases/download/holochain-0.7.2
+          mkdir -p "$bin_dir"
+          download_verify() {
+            local asset="$1" expected="$2" destination="$3"
+            curl --fail --silent --show-error --location --retry 3 \
+              "$release_url/$asset" --output "$destination"
+            python3 - "$destination" "$expected" <<'PY'
+          import hashlib
+          import pathlib
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          actual = hashlib.sha256(path.read_bytes()).hexdigest()
+          if actual != sys.argv[2]:
+              raise SystemExit(f"SHA-256 mismatch for {path.name}: {actual}")
+          PY
+            chmod +x "$destination"
+          }
+          download_verify "$hc_asset" "$hc_sha256" "$bin_dir/hc"
+          download_verify "$holochain_asset" "$holochain_sha256" "$bin_dir/holochain"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          hc --version
+          holochain --version
 
       - name: Prepare the shared pilot checkpoint
         shell: bash
@@ -80,10 +120,7 @@ jobs:
           test -f artifacts/seed-run/latest.json
 
       - name: Register, restart, train, and exchange over Holochain
-        shell: bash
-        run: |
-          nix develop "github:holochain/holonix?ref=main-0.7" \
-            --command .venv/bin/python scripts/ci/run_native_peer_exchange.py
+        run: .venv/bin/python scripts/ci/run_native_peer_exchange.py
 
       - name: Save the resolved dependency report
         if: always()

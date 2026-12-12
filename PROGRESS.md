@@ -9,7 +9,8 @@ Updated: 2026-12-12
 - Added an end-to-end runner that installs the existing Holochain 0.7.2 hApp and preserved bootstrap/relay settings, registers an identity, restarts the same sandbox and checks the Holochain agent key is unchanged, trains and publishes a signed contribution, and waits for a signed contribution arriving from the other platform over Holochain calls.
 - Clarified the three-terminal setup and safe existing-conductor restart command in both platform guides and README while leaving the Linux installation commands and Holochain sandbox configuration intact.
 - The first GitHub run passed clean dependency installation and unit tests on Linux x86_64 and native macOS ARM64, including the Apple Silicon CPU compatibility test. Its Linux integration step reached conductor restart but failed because `hc sandbox run --all` did not reattach the app interface.
-- The restart test and both onboarding guides now pass `--ports 8889` explicitly. A follow-up CI run is required to verify agent registration after restart and complete the signed Linux/macOS exchange; that cross-platform exchange has not yet passed.
+- The first follow-up attached the app interface but exposed that the `hc sandbox` launcher could exit before its conductor child released the embedded Lair lock. The CI runner now waits for the full process group and both conductor ports to close before restarting.
+- The macOS Nix bootstrap also hit GitHub's unauthenticated API rate limit, so CI now downloads the official Holochain 0.7.2 Linux and Apple Silicon binaries and verifies their release SHA-256 checksums. The next run must still verify identity preservation and complete the signed Linux/macOS exchange; that exchange has not yet passed.
 
 ## Latest milestone — Linux Holochain setup parity
 
