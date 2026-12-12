@@ -65,24 +65,37 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
         process.wait(timeout=10)
 
 
-def sandbox_conductor_pids(sandbox_home: Path) -> list[int]:
+def sandbox_conductor_pids(sandbox_home: Path, *, diagnose: bool = False) -> list[int]:
     result = checked(["ps", "-axww", "-o", "pid=,command="])
     conductor_root = str((sandbox_home / "conductors").resolve())
     pids: list[int] = []
+    holochain_commands: list[str] = []
     for line in result.stdout.splitlines():
         parts = line.strip().split(maxsplit=1)
-        if len(parts) != 2 or conductor_root not in parts[1]:
+        if len(parts) != 2:
+            continue
+        if "holochain" in parts[1].lower():
+            holochain_commands.append(parts[1])
+        if conductor_root not in parts[1]:
             continue
         executable = Path(parts[1].split(maxsplit=1)[0]).name.lower()
         if executable == "holochain":
             pids.append(int(parts[0]))
+    if diagnose and not pids:
+        print(
+            "No Holochain process matched the sandbox path; visible Holochain commands: "
+            + repr(holochain_commands),
+            file=sys.stderr,
+            flush=True,
+        )
     return pids
 
 
 def stop_sandbox_conductor(process: subprocess.Popen[bytes] | None, sandbox_home: Path) -> None:
     # hc sandbox can return while its Holochain child continues in a separate session.
     stop_process(process)
-    pids = sandbox_conductor_pids(sandbox_home)
+    pids = sandbox_conductor_pids(sandbox_home, diagnose=True)
+    print(f"Stopping sandbox conductor process IDs: {pids}", flush=True)
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -108,11 +121,16 @@ def stop_sandbox_conductor(process: subprocess.Popen[bytes] | None, sandbox_home
 def wait_for_port_closed(port: int, timeout: int = 60) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=1):
-                time.sleep(1)
-        except OSError:
+        open_addresses = []
+        for address in ("127.0.0.1", "::1"):
+            try:
+                with socket.create_connection((address, port), timeout=1):
+                    open_addresses.append(address)
+            except OSError:
+                pass
+        if not open_addresses:
             return
+        time.sleep(1)
     raise TimeoutError(f"Holochain port {port} remained open after conductor shutdown")
 
 
