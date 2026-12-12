@@ -245,7 +245,7 @@
             <h3>Set up the local app on macOS</h3>
             <p>Install Python 3.12+ and Node.js 20+ with their official macOS installers. This pilot uses Holochain 0.7.2. Holochain's recommended development setup uses Nix on macOS.</p>
             <div class="links"><a class="text-link" href="https://www.python.org/downloads/macos/">Python for macOS →</a><a class="text-link" href="https://nodejs.org/en/download">Node.js downloads →</a><a class="text-link" href="https://developer.holochain.org/get-started/">Holochain setup guide →</a></div>
-            <p>Open Terminal and run Holochain's setup script once. It installs Nix and configures Holochain's binary cache. Do not run it a second time.</p>
+            <p>If Holochain's Nix environment is not already set up, open Terminal and run the setup script once. It installs Nix and configures Holochain's binary cache. Skip it if the setup is already installed; do not rerun it.</p>
             <pre>bash &lt;(curl https://holochain.github.io/holochain/setup.sh)</pre>
             <p>After setup finishes, open a new Terminal, clone the repository, and install its dependencies:</p>
             <pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
@@ -292,16 +292,14 @@ EOF</pre>
             <pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
   --source "Describe the source" --license "SPDX license identifier"</pre>
           </article>
-          <article class="step"><span class="step-number">05 · OPEN THE LOCAL DASHBOARD</span><h3>Connect your Holochain identity</h3><p>In a new Terminal, activate the project environment, then start the dashboard with the prepared dataset and local conductor settings. Open the link shown in the terminal, then click <strong>Create identity &amp; connect</strong>. Velveteen creates a private local signing key if needed and publishes its signed public profile to the Holochain DHT.</p><pre>cd velveteen-network
-. .venv/bin/activate</pre><pre>velveteen serve --run artifacts/seed-run \
+          <article class="step"><span class="step-number">05 · OPEN THE LOCAL DASHBOARD</span><h3>Connect your Holochain identity</h3><p>Open a new Terminal in the repository folder, activate the project environment, then start the dashboard with the prepared dataset and local conductor settings. Open the link shown in the terminal, then click <strong>Create identity &amp; connect</strong>. Velveteen creates a private local signing key if needed and publishes its signed public profile to the Holochain DHT.</p><pre>. .venv/bin/activate</pre><pre>velveteen serve --run artifacts/seed-run \
   --contribute-dataset data/processed/my-data \
   --identity artifacts/agents/my-agent.ed25519 \
   --admin-url ws://127.0.0.1:8888 \
   --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token
 # Open http://127.0.0.1:8000</pre></article>
-          <article class="step wide"><span class="step-number">06 · JOIN TRANSFERS AND TRAIN</span><h3>Keep the peer service online</h3><p>After the dashboard says the identity is connected, open a second terminal in the repository, activate the project environment, and start the peer service below:</p><pre>cd velveteen-network
-. .venv/bin/activate</pre><p>Leave the peer service running. It listens for Holochain transfer signals, requests compatible contributions from discovered peers, and serves signed bundles saved on this computer. The pilot's open mode accepts any discovered peer with a valid Holochain-bound profile; open membership does not prevent Sybil abuse.</p><pre>velveteen peer run \
+          <article class="step wide"><span class="step-number">06 · JOIN TRANSFERS AND TRAIN</span><h3>Keep the peer service online</h3><p>After the dashboard says the identity is connected, open a second terminal in the repository, activate the project environment, and start the peer service below:</p><pre>. .venv/bin/activate</pre><p>Leave the peer service running. It listens for Holochain transfer signals, requests compatible contributions from discovered peers, and serves signed bundles saved on this computer. The pilot's open mode accepts any discovered peer with a valid Holochain-bound profile; open membership does not prevent Sybil abuse.</p><pre>velveteen peer run \
   --admin-url ws://127.0.0.1:8888 \
   --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token \

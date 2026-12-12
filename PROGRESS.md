@@ -2,6 +2,11 @@
 
 Updated: 2026-12-12
 
+## Latest milestone — Linux Holochain setup parity
+
+- Added the official one-time Nix/Holochain setup and 0.7.2 verification steps to the Linux guide, matching the macOS guide.
+- Clarified Python environment activation for dashboard and peer commands in new terminals on both guides.
+
 ## Latest milestone — Separate platform onboarding pages
 
 - Kept the Linux guide at the main onboarding URL and moved macOS setup to its own page with navigation between them.
