@@ -8,7 +8,8 @@ Updated: 2026-12-12
 - Added an Apple Silicon CPU forward/backward compatibility test and a GitHub Actions workflow that creates fresh Python 3.12 environments on Linux x86_64 and native macOS ARM64.
 - Added an end-to-end runner that installs the existing Holochain 0.7.2 hApp and preserved bootstrap/relay settings, registers an identity, restarts the same sandbox and checks the Holochain agent key is unchanged, trains and publishes a signed contribution, and waits for a signed contribution arriving from the other platform over Holochain calls.
 - Clarified the three-terminal setup and safe existing-conductor restart command in both platform guides and README while leaving the Linux installation commands and Holochain sandbox configuration intact.
-- The current editing environment is Linux x86_64; no native macOS or live cross-platform result has been observed yet. Do not mark the new integration as successful until the macOS ARM64 and Linux workflow jobs complete and their exchange succeeds.
+- The first GitHub run passed clean dependency installation and unit tests on Linux x86_64 and native macOS ARM64, including the Apple Silicon CPU compatibility test. Its Linux integration step reached conductor restart but failed because `hc sandbox run --all` did not reattach the app interface.
+- The restart test and both onboarding guides now pass `--ports 8889` explicitly. A follow-up CI run is required to verify agent registration after restart and complete the signed Linux/macOS exchange; that cross-platform exchange has not yet passed.
 
 ## Latest milestone — Linux Holochain setup parity
 

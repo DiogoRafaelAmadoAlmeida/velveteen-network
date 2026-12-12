@@ -82,7 +82,8 @@ def wait_for_port(process: subprocess.Popen[bytes], port: int, timeout: int = 18
 def sandbox_command(sandbox_home: Path, *, restart: bool, network_seed: str) -> list[str]:
     command = ["hc", "sandbox", "--piped", "--force-admin-ports=8888"]
     if restart:
-        return command + ["run", "--all"]
+        # hc sandbox does not persist the app interface opened by --run=8889.
+        return command + ["run", "--all", "--ports", "8889"]
     return command + [
         "generate",
         "--app-id",

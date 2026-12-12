@@ -274,7 +274,7 @@ hc sandbox --force-admin-ports=8888 generate \
   --in-process-lair \
   holochain/happ/velveteen_network.happ \
   network --bootstrap https://dev-test-bootstrap2.holochain.org/ \
-  quic https://use1-1.relay.n0.iroh-canary.iroh.link./</pre><p>To restart this existing conductor after it has stopped, return to the repository root in Terminal 1, enter the Holochain shell, and run <code>hc sandbox --force-admin-ports=8888 run --all</code>. This reads the sandbox list in <code>.hc</code> and reuses the saved conductor data and Holochain identity. Do not run <code>generate</code> to restart it.</p><p>Open Terminal 2 in the repository, activate the Python environment, and issue the local app token there:</p><pre>. .venv/bin/activate
+  quic https://use1-1.relay.n0.iroh-canary.iroh.link./</pre><p>To restart this existing conductor after it has stopped, return to the repository root in Terminal 1, enter the Holochain shell, and run <code>hc sandbox --force-admin-ports=8888 run --all --ports 8889</code>. This reads the sandbox list in <code>.hc</code> and reuses the saved conductor data and Holochain identity, including the dashboard app interface. Do not run <code>generate</code> to restart it.</p><p>Open Terminal 2 in the repository, activate the Python environment, and issue the local app token there:</p><pre>. .venv/bin/activate
 velveteen peer issue-token \
   --admin-url ws://127.0.0.1:8888 \
   --app-id velveteen_network \

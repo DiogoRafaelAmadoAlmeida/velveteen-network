@@ -97,7 +97,7 @@ This path requires both conductors to use the same hApp/DNA and compatible Holoc
 
 Run the three long-lived processes in separate terminals: Terminal 1 keeps the Holochain conductor running, Terminal 2 runs `velveteen serve` for the dashboard, and Terminal 3 runs `velveteen peer run` for transfers. The full Linux and macOS onboarding pages show the commands and settings for each terminal. To restart an existing conductor without creating a new Holochain identity, run this from the repository root in the Holochain 0.7.2 shell:
 
-    hc sandbox --force-admin-ports=8888 run --all
+    hc sandbox --force-admin-ports=8888 run --all --ports 8889
 
 This command reuses the conductor sandboxes listed in `.hc`; do not rerun `generate` to restart an existing sandbox.
 
