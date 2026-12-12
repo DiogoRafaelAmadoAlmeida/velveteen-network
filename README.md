@@ -101,7 +101,7 @@ Run the three long-lived processes in separate terminals: Terminal 1 keeps the H
 
 This command reuses the conductor sandboxes listed in `.hc`; do not rerun `generate` to restart an existing sandbox.
 
-The `Native platform and peer exchange` workflow performs fresh dependency installs on Linux x86_64 and native macOS Apple Silicon ARM64 runners, including transitive dependency consistency checks and an archived `pip inspect` report for each platform. It loads the shared checkpoint, trains and signs a contribution, registers a Holochain agent, receives and verifies the peer's signed contribution, and confirms the peer acknowledged the local contribution. [Run 9 passed on both platforms](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49038031143). Restarting an existing conductor is documented above but is not part of this exchange test.
+The `Native platform and peer exchange` workflow performs fresh dependency installs on Linux x86_64 and native macOS Apple Silicon ARM64 runners, including transitive dependency consistency checks and an archived `pip inspect` report for each platform. It loads the shared checkpoint, trains and signs a contribution, registers a Holochain agent, receives and verifies the peer's signed contribution, and confirms the peer acknowledged the local contribution. [Run 11 passed on both platforms](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49040659497). Restarting an existing conductor is documented above but is not part of this exchange test.
 
 Build and install the hApp and Node bridge dependencies:
 
