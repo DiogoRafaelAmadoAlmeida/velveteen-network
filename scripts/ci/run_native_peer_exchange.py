@@ -52,31 +52,57 @@ def start_sandbox_process(args: list[str], cwd: Path, log: IO[str]) -> subproces
     return process
 
 
-def stop_process_group(process: subprocess.Popen[bytes] | None) -> None:
+def stop_process(process: subprocess.Popen[bytes] | None) -> None:
     if process is None:
         return
+    if process.poll() is not None:
+        return
+    process.terminate()
     try:
-        os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=15)
-    except (ProcessLookupError, subprocess.TimeoutExpired):
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    except subprocess.TimeoutExpired:
+        process.kill()
         process.wait(timeout=10)
 
-    # hc sandbox may exit before its conductor child has released the Lair store.
+
+def sandbox_conductor_pids(sandbox_home: Path) -> list[int]:
+    result = checked(["ps", "-axww", "-o", "pid=,command="])
+    conductor_root = str((sandbox_home / "conductors").resolve())
+    pids: list[int] = []
+    for line in result.stdout.splitlines():
+        parts = line.strip().split(maxsplit=1)
+        if len(parts) != 2 or conductor_root not in parts[1]:
+            continue
+        executable = Path(parts[1].split(maxsplit=1)[0]).name.lower()
+        if executable == "holochain":
+            pids.append(int(parts[0]))
+    return pids
+
+
+def stop_sandbox_conductor(process: subprocess.Popen[bytes] | None, sandbox_home: Path) -> None:
+    # hc sandbox can return while its Holochain child continues in a separate session.
+    stop_process(process)
+    pids = sandbox_conductor_pids(sandbox_home)
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        try:
-            os.killpg(process.pid, 0)
-        except ProcessLookupError:
+        pids = sandbox_conductor_pids(sandbox_home)
+        if not pids:
             return
         time.sleep(0.25)
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and sandbox_conductor_pids(sandbox_home):
+        time.sleep(0.25)
 
 
 def wait_for_port_closed(port: int, timeout: int = 60) -> None:
@@ -335,7 +361,7 @@ def main() -> int:
         issue_token(first_token)
         before_restart = join_peer(identity_path, first_token)
 
-        stop_process_group(conductor)
+        stop_sandbox_conductor(conductor, sandbox_home)
         wait_for_port_closed(8888)
         wait_for_port_closed(8889)
         conductor = start_sandbox_process(
@@ -432,8 +458,8 @@ def main() -> int:
         succeeded = True
         return 0
     finally:
-        stop_process_group(peer)
-        stop_process_group(conductor)
+        stop_process(peer)
+        stop_sandbox_conductor(conductor, sandbox_home)
         peer_log.close()
         conductor_log.close()
         for path in (peer_log_path, conductor_log_path):
