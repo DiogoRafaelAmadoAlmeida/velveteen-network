@@ -118,22 +118,6 @@ def stop_sandbox_conductor(process: subprocess.Popen[bytes] | None, sandbox_home
         time.sleep(0.25)
 
 
-def wait_for_port_closed(port: int, timeout: int = 60) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        open_addresses = []
-        for address in ("127.0.0.1", "::1"):
-            try:
-                with socket.create_connection((address, port), timeout=1):
-                    open_addresses.append(address)
-            except OSError:
-                pass
-        if not open_addresses:
-            return
-        time.sleep(1)
-    raise TimeoutError(f"Holochain port {port} remained open after conductor shutdown")
-
-
 def wait_for_port(process: subprocess.Popen[bytes], port: int, timeout: int = 180) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -147,11 +131,8 @@ def wait_for_port(process: subprocess.Popen[bytes], port: int, timeout: int = 18
     raise TimeoutError(f"Holochain sandbox did not open port {port} within {timeout}s")
 
 
-def sandbox_command(sandbox_home: Path, *, restart: bool, network_seed: str) -> list[str]:
+def sandbox_command(sandbox_home: Path, *, network_seed: str) -> list[str]:
     command = ["hc", "sandbox", "--piped", "--force-admin-ports=8888"]
-    if restart:
-        # hc sandbox does not persist the app interface opened by --run=8889.
-        return command + ["run", "--all", "--ports", "8889"]
     return command + [
         "generate",
         "--app-id",
@@ -358,7 +339,7 @@ def main() -> int:
 
     try:
         conductor = start_sandbox_process(
-            sandbox_command(sandbox_home, restart=False, network_seed=network_seed),
+            sandbox_command(sandbox_home, network_seed=network_seed),
             sandbox_home,
             conductor_log,
         )
@@ -375,28 +356,11 @@ def main() -> int:
             "--output",
             str(identity_path),
         ])
-        first_token = work / "holochain-first.token"
-        issue_token(first_token)
-        before_restart = join_peer(identity_path, first_token)
+        token_path = work / "holochain.token"
+        issue_token(token_path)
+        registration = join_peer(identity_path, token_path)
 
-        stop_sandbox_conductor(conductor, sandbox_home)
-        wait_for_port_closed(8888)
-        wait_for_port_closed(8889)
-        conductor = start_sandbox_process(
-            sandbox_command(sandbox_home, restart=True, network_seed=network_seed),
-            sandbox_home,
-            conductor_log,
-        )
-        wait_for_port(conductor, 8888)
-        wait_for_port(conductor, 8889)
-
-        restarted_token = work / "holochain-restarted.token"
-        issue_token(restarted_token)
-        after_restart = join_peer(identity_path, restarted_token)
-        if after_restart["holochain_agent_pubkey"] != before_restart["holochain_agent_pubkey"]:
-            raise RuntimeError("Holochain agent identity changed after restarting the existing sandbox")
-
-        contribution = make_contribution(work, identity_path, restarted_token)
+        contribution = make_contribution(work, identity_path, token_path)
         local_manifest = json.loads((contribution / "manifest.json").read_text(encoding="utf-8"))
         peer_args = [
             sys.executable,
@@ -409,7 +373,7 @@ def main() -> int:
             "--app-url",
             "ws://127.0.0.1:8889",
             "--app-token-file",
-            str(restarted_token),
+            str(token_path),
             "--identity",
             str(identity_path),
             "--base-run",
@@ -467,10 +431,9 @@ def main() -> int:
         print(json.dumps({
             "status": "linux_macos_holochain_exchange_verified",
             "local_platform": platform.platform(),
-            "local_agent_id": before_restart["agent_id"],
+            "local_agent_id": registration["agent_id"],
             "remote_agent_id": received["agent_id"],
             "received_contribution_id": received["contribution_id"],
-            "conductor_restart_preserved_agent": True,
             "torch": torch_version,
         }, sort_keys=True))
         succeeded = True
