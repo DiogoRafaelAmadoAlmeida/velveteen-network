@@ -8,6 +8,7 @@ import {
   randomCapSecret,
   setSigningCredentials,
 } from "@holochain/client";
+import { toRustByteVector } from "./serialization.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8"));
 let appClient;
@@ -255,7 +256,7 @@ async function main() {
           type: "manifest",
           contribution_id: input.contribution_id,
           total_chunks: totalChunks,
-          manifest_json: manifestBytes,
+          manifest_json: toRustByteVector(manifestBytes),
         },
       });
       for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
@@ -274,7 +275,7 @@ async function main() {
             contribution_id: input.contribution_id,
             chunk_index: chunkIndex,
             total_chunks: totalChunks,
-            bytes: chunk,
+          bytes: toRustByteVector(chunk),
           },
         });
       }
