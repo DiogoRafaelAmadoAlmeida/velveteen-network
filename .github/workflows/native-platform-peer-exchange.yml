@@ -107,6 +107,7 @@ jobs:
           download_verify "$hc_asset" "$hc_sha256" "$bin_dir/hc"
           download_verify "$holochain_asset" "$holochain_sha256" "$bin_dir/holochain"
           echo "$bin_dir" >> "$GITHUB_PATH"
+          export PATH="$bin_dir:$PATH"
           hc --version
           holochain --version
 

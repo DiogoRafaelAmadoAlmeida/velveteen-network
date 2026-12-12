@@ -10,7 +10,8 @@ Updated: 2026-12-12
 - Clarified the three-terminal setup and safe existing-conductor restart command in both platform guides and README while leaving the Linux installation commands and Holochain sandbox configuration intact.
 - The first GitHub run passed clean dependency installation and unit tests on Linux x86_64 and native macOS ARM64, including the Apple Silicon CPU compatibility test. Its Linux integration step reached conductor restart but failed because `hc sandbox run --all` did not reattach the app interface.
 - The first follow-up attached the app interface but exposed that the `hc sandbox` launcher could exit before its conductor child released the embedded Lair lock. The CI runner now waits for the full process group and both conductor ports to close before restarting.
-- The macOS Nix bootstrap also hit GitHub's unauthenticated API rate limit, so CI now downloads the official Holochain 0.7.2 Linux and Apple Silicon binaries and verifies their release SHA-256 checksums. The next run must still verify identity preservation and complete the signed Linux/macOS exchange; that exchange has not yet passed.
+- The macOS Nix bootstrap also hit GitHub's unauthenticated API rate limit, so CI now downloads the official Holochain 0.7.2 Linux and Apple Silicon binaries and verifies their release SHA-256 checksums. The checksums passed; the first direct-binary attempt then revealed that `$GITHUB_PATH` only affects later steps. The installer now also adds the directory to the current shell's `PATH`.
+- The next run must still verify identity preservation and complete the signed Linux/macOS exchange; that exchange has not yet passed.
 
 ## Latest milestone — Linux Holochain setup parity
 
