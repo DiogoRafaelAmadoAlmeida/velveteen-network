@@ -4,9 +4,9 @@ Updated: 2026-12-12
 
 ## Latest milestone — Interface visual refresh
 
-- Restyled the public onboarding page and local dashboard with a black, phosphor-green visual theme, terminal-inspired headings, subtle scan lines, and neon status treatments.
+- Restyled the public onboarding page and local dashboard with light surfaces, cyan-to-violet accents, soft network motifs, and rounded cards while retaining Velveteen branding.
 - Kept the onboarding instructions, safety notices, dashboard labels, controls, API information, and application behavior unchanged. The update is limited to CSS and browser theme colors.
-- Previewed both pages in the browser: the onboarding layout and local dashboard rendered with the new theme, and the dashboard continued to report the local checkpoint and connected Holochain peer after refresh.
+- Previewed both pages in the browser. The onboarding instructions and dashboard status, connected-node count, consent, and training controls remain visible.
 
 ## Latest milestone — Holochain-only bundle transfer
 
