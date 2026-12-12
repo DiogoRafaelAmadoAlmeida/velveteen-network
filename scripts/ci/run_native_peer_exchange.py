@@ -399,11 +399,22 @@ def main() -> int:
         incoming = work / "incoming-bundles"
         deadline = time.monotonic() + 15 * 60
         received: dict[str, object] | None = None
+        local_acknowledged = False
         while time.monotonic() < deadline:
             if peer.poll() is not None:
                 raise RuntimeError("Velveteen peer service exited before a remote contribution arrived")
             if (work / "peer.log").exists():
                 peer_log.flush()
+                for line in peer_log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if (isinstance(event, dict)
+                            and event.get("status") == "p2p_transfer_acknowledged"
+                            and event.get("contribution_id") == local_manifest.get("contribution_id")):
+                        local_acknowledged = True
+                        break
             if incoming.is_dir():
                 for bundle_dir in incoming.iterdir():
                     if not bundle_dir.is_dir() or bundle_dir.name.startswith("."):
@@ -421,12 +432,14 @@ def main() -> int:
                         "agent_id": verified["agent_id"],
                     }
                     break
-            if received is not None:
+            if received is not None and local_acknowledged:
                 break
             time.sleep(5)
 
         if received is None:
             raise TimeoutError("no signed contribution arrived from the other platform within 15 minutes")
+        if not local_acknowledged:
+            raise TimeoutError("the other platform did not acknowledge the locally published contribution within 15 minutes")
 
         print(json.dumps({
             "status": "linux_macos_holochain_exchange_verified",
@@ -434,6 +447,7 @@ def main() -> int:
             "local_agent_id": registration["agent_id"],
             "remote_agent_id": received["agent_id"],
             "received_contribution_id": received["contribution_id"],
+            "local_contribution_acknowledged": local_acknowledged,
             "torch": torch_version,
         }, sort_keys=True))
         succeeded = True

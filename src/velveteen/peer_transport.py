@@ -701,6 +701,11 @@ class PeerTransferInbox:
             if isinstance(peer_key, str) and _is_sha256_id(contribution_id):
                 with self._lock:
                     self._acknowledged.add((peer_key, contribution_id))
+                print(json.dumps({
+                    "status": "p2p_transfer_acknowledged",
+                    "from_agent": peer_key,
+                    "contribution_id": contribution_id,
+                }), flush=True)
             return
         if event_type == "request":
             self._handle_request(event)
