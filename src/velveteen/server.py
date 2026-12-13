@@ -700,9 +700,14 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"configured": False})
                 return
             state = registry.read()
+            try:
+                worker = json.loads(registry.path.with_suffix(".learning-status.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                worker = None
             self._send_json(200, {
                 "configured": True,
                 "paused": registry.path.with_suffix(".paused").exists(),
+                "worker": worker,
                 "generation": state["active"]["generation"],
                 "parent_model_id": state["active"]["parent_model_id"],
                 "history": [

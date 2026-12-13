@@ -45,6 +45,12 @@ class Learning:
         if load_prepared_dataset(dataset).manifest["dataset_id"] in state["evaluation_dataset_ids"]:
             raise ValueError("training and evaluation datasets must be independent")
 
+    def _status(self, status: str, **fields: Any) -> None:
+        path = self.registry.path.with_suffix(".learning-status.json")
+        temporary = path.with_suffix(".tmp")
+        temporary.write_bytes(canonical_json({"status": status, "at": time.time(), **fields}))
+        temporary.replace(path)
+
     def tick(self, client: Any, shared: Path) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         with self.registry.path.with_suffix(".learner.lock").open("a") as lock:
@@ -52,7 +58,11 @@ class Learning:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return
-            self._tick(client, shared)
+            try:
+                self._tick(client, shared)
+            except Exception as exc:
+                self._status("error", message=str(exc)[:300])
+                raise
 
     def _tick(self, client: Any, shared: Path) -> None:
         state = self.registry.read()
@@ -61,8 +71,10 @@ class Learning:
         # A local rollback intentionally stops automatic progress from the earlier model.
         if (self.registry.path.with_suffix(".paused").exists() or active["generation"] >= self.rounds
                 or state["history"] and state["history"][-1]["action"] == "rollback"):
+            self._status("paused" if self.registry.path.with_suffix(".paused").exists() else "idle")
             return
         if self.registry.path.stat().st_mtime + self.cooldown > time.time() and state["history"]:
+            self._status("cooldown", next_round_at=self.registry.path.stat().st_mtime + self.cooldown)
             return
         if (self.root / parent[7:] / "rejected").exists():
             return
@@ -74,6 +86,7 @@ class Learning:
         root.mkdir(parents=True, exist_ok=True)
         local = root / "local-update"
         if not local.exists():
+            self._status("training")
             create_contribution(
                 base_run=base, dataset_dir=self.dataset, identity_path=self.identity,
                 output_dir=local, network_parent_id=parent, agent_name="Velveteen continuous learning",
@@ -82,6 +95,7 @@ class Learning:
             )
         published = root / "published"
         if not published.exists():
+            self._status("publishing")
             publish_contribution_bundle(
                 bundle_dir=local, base_run=base, identity_path=self.identity, share_dir=shared,
                 holochain=client, network_parent_id=parent,
@@ -113,6 +127,7 @@ class Learning:
         if len(authorized) > 1:
             raise ValueError("trusted peer published conflicting updates for the same parent")
         if not remote:
+            self._status("waiting_for_contribution", contributions=1)
             return
         candidate = root / "candidate"
         rejected = root / "rejected"
@@ -120,6 +135,7 @@ class Learning:
         vote_path = root / "vote.json"
         if not vote_path.exists():
             try:
+                self._status("evaluating", contributions=2)
                 if not candidate.exists():
                     aggregate_contributions(
                         base_run=base, contribution_dirs=bundles, trusted_agent_ids=self.members,
@@ -163,10 +179,12 @@ class Learning:
         if conflict:
             raise ValueError("trusted validator signed a conflicting candidate for the active parent")
         if not votes:
+            self._status("waiting_for_approval", approvals=1, contributions=2)
             return
         if model_identity(candidate, parent)["model_id"] != manifest["model_id"]:
             raise ValueError("candidate no longer matches approved weights")
         selected = self.registry.activate(candidate, manifest, [envelope["approval"], next(iter(votes.values()))])
+        self._status("activated", approvals=2, contributions=2)
         print(json.dumps({"status": "generation_activated", "generation": selected["generation"],
                           "model_id": selected["model_id"], "parent_model_id": parent,
                           "checkpoint_id": selected["checkpoint_id"], "losses": envelope["approval"]["losses"]}),

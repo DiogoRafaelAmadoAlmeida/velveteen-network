@@ -399,7 +399,8 @@ async function refreshLearning() {
   const accepted = data.history.filter(event => event.action === "activate");
   const loss = accepted.at(-1)?.losses?.[0]?.[0]?.candidate_loss;
   const history = loss == null ? "" : ` · latest accepted loss ${loss.toFixed(4)}`;
-  learningStatus.textContent = `Generation ${data.generation} · ${accepted.length} accepted rounds${history}${learningPaused ? " · paused" : ""}`;
+  const worker = data.worker?.status?.replaceAll("_", " ") || "worker not started";
+  learningStatus.textContent = `Generation ${data.generation} · ${accepted.length} accepted rounds${history}${learningPaused ? " · paused" : ` · ${worker}`}`;
 }
 
 learningToggle.addEventListener("click", async () => {
