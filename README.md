@@ -12,7 +12,7 @@ The local Phase 1 proof of concept, browser dashboard/API, signed contributions,
 
 ## Quick start
 
-Requirements: Python 3.12 or newer and a C/C++ runtime supported by PyTorch. Python 3.12 is recommended for the initial macOS Apple Silicon setup. Platform markers select `torch==2.15.0+cpu` on Linux and `torch==2.15.0` on macOS; `requirements.lock` pins the transitive Python dependencies.
+Requirements: Python 3.12 or newer and a C/C++ runtime supported by PyTorch. Python 3.12 is recommended and tested on native macOS Apple Silicon. On macOS, run `python3.12 --version` and confirm it reports 3.12.x, then use `python3.12 -m venv .venv` as the first command below. Platform markers select `torch==2.15.0+cpu` on Linux and `torch==2.15.0` on macOS; `requirements.lock` pins the transitive Python dependencies.
 
     python3 -m venv .venv
     . .venv/bin/activate
@@ -95,13 +95,26 @@ Velveteen transfers signed update bundles using Holochain remote calls between c
 
 This path requires both conductors to use the same hApp/DNA and compatible Holochain bootstrap and relay configuration. The source agent must be online and running `velveteen peer run` when a recipient requests its bundle. The recipient also needs `peer run` active to receive the chunks. Holochain remote calls are synchronous and end-to-end encrypted; if a peer is offline or unreachable, the request is retried in a later polling cycle. Holochain discovery and relay infrastructure still matter for connectivity. A relay may temporarily forward encrypted peer traffic when a direct route is unavailable, but Velveteen does not upload bundles to a shared file-storage service. The automated Linux/macOS exchange passed in CI; relay fallback and participant-owned machines remain to be validated.
 
-Run the three long-lived processes in separate terminals: Terminal 1 keeps the Holochain conductor running, Terminal 2 runs `velveteen serve` for the dashboard, and Terminal 3 runs `velveteen peer run` for transfers. The full Linux and macOS onboarding pages show the commands and settings for each terminal. To restart an existing conductor without creating a new Holochain identity, run this from the repository root in the Holochain 0.7.2 shell:
+### First install and restart
 
-    hc sandbox --force-admin-ports=8888 run --all --ports 8889
+Follow the platform guide for first-time installation, checkpoint download, and the matching pilot hApp. Run the conductor in Terminal 1, authentication, dataset preparation, and the dashboard in Terminal 2, and the peer service in Terminal 3. [Linux installation](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) · [macOS installation](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join)
 
-This command reuses the conductor sandboxes listed in `.hc`; do not rerun `generate` to restart an existing sandbox.
+To shut down, press Ctrl+C in Terminals 3, 2, and 1 in that order. After stopping or rebooting, open Terminal 1 in the existing repository, reenter the Holochain 0.7.2 shell, and run:
 
-The `Native platform and peer exchange` workflow performs fresh dependency installs on Linux x86_64 and native macOS Apple Silicon ARM64 runners, including transitive dependency consistency checks and an archived `pip inspect` report for each platform. It loads the shared checkpoint, trains and signs a contribution, registers a Holochain agent, receives and verifies the peer's signed contribution, and confirms the peer acknowledged the local contribution. [Run 11 passed on both platforms](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49040659497). Restarting an existing conductor is documented above but is not part of this exchange test.
+    hc sandbox --force-admin-ports=8888 run --all
+
+This uses the saved conductor data and Holochain identity from the sandbox recorded in `.hc`. The app interface on 8889 is restored from that data. If a port is occupied, use `lsof -nP -iTCP:8888 -iTCP:8889 -sTCP:LISTEN` to identify its owner and let the existing process shut down before restarting. For multiple saved sandboxes, use `hc sandbox list` and start the Velveteen sandbox by index.
+
+In Terminal 2, activate the existing environment. Reuse an accepted token. If authentication fails after restart, the token expires, or port 8889 was never attached, use the original installed app ID and token path. The tutorial defaults are:
+
+    . .venv/bin/activate
+    velveteen peer issue-token --admin-url ws://127.0.0.1:8888 \
+      --app-id velveteen_network --app-port 8889 \
+      --output artifacts/holochain.token --replace
+
+This renews the token within a private temporary directory and atomically replaces the local file with mode 600 permissions. It reuses any compatible app interface or attaches a missing one. Resume the dashboard and peer service with the same dataset, checkpoint, and Ed25519 key paths using steps 05 and 06 of the platform guide. Restart both services after renewing a token so they reload it.
+
+The `Native platform and peer exchange` workflow performs fresh dependency installs on Linux x86_64 and native macOS Apple Silicon ARM64 runners, including transitive dependency consistency checks and an archived `pip inspect` report for each platform. It loads the shared checkpoint, trains and signs a contribution, registers a Holochain agent, receives and verifies the peer's signed contribution, and confirms the peer acknowledged the local contribution. [Run 11 passed on both platforms](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49040659497). The workflow also restarts the saved sandbox, checks the persisted identity registration and app interface, and renews authentication before exchanging updates.
 
 Build and install the hApp and Node bridge dependencies:
 

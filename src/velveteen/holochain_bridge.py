@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -70,8 +71,8 @@ def call_holochain(payload: dict[str, Any], *, timeout: float = 45.0) -> Any:
     except subprocess.TimeoutExpired as exc:
         raise TimeoutError("Holochain app request timed out") from exc
     if result.returncode != 0:
-        detail = result.stderr.strip().splitlines()[-1:] or ["Holochain request failed"]
-        raise RuntimeError(detail[0])
+        detail = result.stderr.strip().splitlines() or ["Holochain request failed"]
+        raise RuntimeError(detail[0][:400])
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as exc:
@@ -84,7 +85,21 @@ def issue_app_token(
     app_id: str,
     output_path: str | Path,
     expiry_seconds: int = 31_536_000,
+    replace: bool = False,
+    app_port: int | None = None,
 ) -> dict[str, str]:
+    target = Path(output_path).expanduser()
+    try:
+        info = target.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Token path must be a regular file: {target}")
+        if not replace:
+            raise ValueError(f"Token file already exists: {target}. Reuse it or pass --replace to renew it.")
+    if app_port is not None and not 1 <= app_port <= 65535:
+        raise ValueError("App interface port must be between 1 and 65535")
     if not 60 <= expiry_seconds <= 31_536_000:
         raise ValueError("app token expiry must be between 60 seconds and one year")
     result = call_holochain({
@@ -92,11 +107,22 @@ def issue_app_token(
         "admin_url": admin_url,
         "app_id": app_id,
         "expiry_seconds": expiry_seconds,
+        "app_port": app_port,
     })
     token = result.get("token_base64") if isinstance(result, dict) else None
     if not isinstance(token, str):
         raise RuntimeError("Holochain did not return an app authentication token")
-    write_secret_file(output_path, token)
+    if replace:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".velveteen-token-", dir=target.parent) as directory:
+            staged = Path(directory) / "token"
+            write_secret_file(staged, token)
+            os.replace(staged, target)
+    else:
+        try:
+            write_secret_file(target, token)
+        except FileExistsError as exc:
+            raise ValueError(f"Token file already exists: {target}. Reuse it or pass --replace to renew it.") from exc
     return {"token_file": str(Path(output_path).expanduser()), "expires_in_seconds": str(expiry_seconds)}
 
 

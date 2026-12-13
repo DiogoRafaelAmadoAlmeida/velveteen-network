@@ -77,3 +77,21 @@ def test_training_checkpoint_recovery_and_resume(tmp_path):
     model_file.write_bytes(model_file.read_bytes() + b"tamper")
     with pytest.raises(ValueError, match="artifact hash mismatch"):
         load_checkpoint(run_dir, VelveteenLM(model_config), expected_tokenizer_id=tokenizer.tokenizer_id)
+
+
+@pytest.mark.parametrize("short_partition", ["training", "validation"])
+def test_training_rejects_short_partition_before_creating_run(tmp_path, short_partition):
+    from velveteen.dataset import PreparedDataset
+
+    tokenizer = ByteBPETokenizer.train(["Training text"], vocab_size=280)
+    documents = {"training": ["A substantial paragraph " * 20], "validation": ["Other text " * 20]}
+    documents[short_partition] = ["A"]
+    counts = [len(tokenizer.encode_documents(documents[key])) for key in ("training", "validation")]
+    dataset = PreparedDataset(documents["training"], documents["validation"], {})
+    model = VelveteenLM(ModelConfig(
+        vocab_size=tokenizer.vocab_size, context_length=64, d_model=32, n_layers=1, n_heads=4,
+    ))
+    run = tmp_path / "run"
+    with pytest.raises(ValueError, match=f"at least 65 tokens.*training {counts[0]}, validation {counts[1]}"):
+        Trainer(model, dataset, tokenizer, run, TrainingConfig())
+    assert not run.exists()

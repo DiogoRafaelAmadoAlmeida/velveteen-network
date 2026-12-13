@@ -154,7 +154,7 @@ def sandbox_command(sandbox_home: Path, *, network_seed: str) -> list[str]:
     ]
 
 
-def issue_token(output_path: Path) -> None:
+def issue_token(output_path: Path, *, replace: bool = False) -> None:
     checked([
         sys.executable,
         "-m",
@@ -167,6 +167,9 @@ def issue_token(output_path: Path) -> None:
         "velveteen_network",
         "--output",
         str(output_path),
+        "--app-port",
+        "8889",
+        *(["--replace"] if replace else []),
     ])
 
 
@@ -359,6 +362,38 @@ def main() -> int:
         token_path = work / "holochain.token"
         issue_token(token_path)
         registration = join_peer(identity_path, token_path)
+        identity_digest = hashlib.sha256(identity_path.read_bytes()).digest()
+        stop_sandbox_conductor(conductor, sandbox_home)
+        for port in (8888, 8889):
+            with socket.socket() as probe:
+                if probe.connect_ex(("127.0.0.1", port)) == 0:
+                    raise RuntimeError(f"Conductor port {port} is still occupied after shutdown")
+        conductor = start_sandbox_process(
+            ["hc", "sandbox", "--piped", "--force-admin-ports=8888", "run", "--all"],
+            sandbox_home,
+            conductor_log,
+        )
+        wait_for_port(conductor, 8888)
+        wait_for_port(conductor, 8889)
+        issue_token(token_path, replace=True)
+        from velveteen.holochain_bridge import HolochainClient
+        from velveteen.peer_transport import peer_registration_status
+
+        restored = peer_registration_status(
+            identity_path=identity_path,
+            holochain=HolochainClient(
+                admin_url="ws://127.0.0.1:8888",
+                app_url="ws://127.0.0.1:8889",
+                token_file=token_path,
+            ),
+        )
+        if restored != {
+            "status": "connected",
+            "agent_id": registration["agent_id"],
+            "holochain_agent_pubkey": registration["holochain_agent_pubkey"],
+        } or hashlib.sha256(identity_path.read_bytes()).digest() != identity_digest:
+            raise RuntimeError("The saved Holochain registration or signing identity changed after restart")
+        print("Verified restored app interface, saved registration, and renewed authentication", flush=True)
 
         contribution = make_contribution(work, identity_path, token_path)
         local_manifest = json.loads((contribution / "manifest.json").read_text(encoding="utf-8"))

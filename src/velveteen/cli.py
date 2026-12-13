@@ -126,6 +126,8 @@ def _parser() -> argparse.ArgumentParser:
     issue_token.add_argument("--app-id", default="velveteen_network")
     issue_token.add_argument("--output", type=Path, required=True)
     issue_token.add_argument("--expiry-seconds", type=int, default=31_536_000)
+    issue_token.add_argument("--replace", action="store_true", help="atomically renew an existing token file")
+    issue_token.add_argument("--app-port", type=int, help="restore the app interface on this port if missing")
 
     def add_holochain_connection(command: argparse.ArgumentParser) -> None:
         command.add_argument("--admin-url", required=True, help="Holochain admin WebSocket URL")
@@ -276,7 +278,8 @@ def _generate(args: argparse.Namespace) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     if args.command == "prepare-dataset":
         result = prepare_dataset(
             args.input,
@@ -385,12 +388,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .holochain_bridge import HolochainClient, issue_app_token
 
         if args.peer_command == "issue-token":
-            print(json.dumps(issue_app_token(
-                admin_url=args.admin_url,
-                app_id=args.app_id,
-                output_path=args.output,
-                expiry_seconds=args.expiry_seconds,
-            ), indent=2))
+            try:
+                token_info = issue_app_token(
+                    admin_url=args.admin_url,
+                    app_id=args.app_id,
+                    output_path=args.output,
+                    expiry_seconds=args.expiry_seconds,
+                    replace=args.replace,
+                    app_port=args.app_port,
+                )
+            except (OSError, ValueError, RuntimeError) as exc:
+                parser.exit(1, f"Could not issue Holochain app token: {exc}\n")
+            print(json.dumps(token_info, indent=2))
             return 0
         if args.peer_command == "run":
             from .peer_transport import run_peer_node

@@ -160,6 +160,23 @@ async function main() {
       url: new URL(input.admin_url),
       wsClientOptions: { origin: "http://localhost" },
     });
+    if (input.app_port != null) {
+      const apps = await adminClient.listApps({});
+      if (!apps.some((app) => app.installed_app_id === input.app_id && app.status?.type === "enabled")) {
+        throw new Error("The requested Holochain app must be installed and enabled.");
+      }
+      const interfaces = await adminClient.listAppInterfaces();
+      const existing = interfaces.find((entry) => entry.port === input.app_port);
+      if (!existing) {
+        await adminClient.attachAppInterface({
+          port: input.app_port,
+          allowed_origins: "http://localhost",
+          installed_app_id: input.app_id,
+        });
+      } else if (existing.installed_app_id && existing.installed_app_id !== input.app_id) {
+        throw new Error("The requested app port is already attached to another Holochain app.");
+      }
+    }
     const issued = await adminClient.issueAppAuthenticationToken({
       installed_app_id: input.app_id,
       expiry_seconds: input.expiry_seconds ?? 86_400,

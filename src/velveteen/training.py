@@ -60,6 +60,15 @@ class Trainer:
         training_config: TrainingConfig,
         resume: bool = False,
     ) -> None:
+        train_ids = tokenizer.encode_documents(dataset.train_documents)
+        validation_ids = tokenizer.encode_documents(dataset.validation_documents)
+        needed = model.config.context_length + 1
+        if min(len(train_ids), len(validation_ids)) < needed:
+            raise ValueError(
+                f"Training needs at least {needed} tokens in each partition with this checkpoint's tokenizer. "
+                f"Available: training {len(train_ids)}, validation {len(validation_ids)}. "
+                "Add longer, unique paragraphs or use the bundled CC0 dataset, then prepare the dataset again."
+            )
         self.model = model.cpu()
         self.dataset = dataset
         self.tokenizer = tokenizer
@@ -77,11 +86,8 @@ class Trainer:
         torch.manual_seed(training_config.seed)
         torch.use_deterministic_algorithms(True, warn_only=True)
 
-        self.train_ids = torch.tensor(tokenizer.encode_documents(dataset.train_documents), dtype=torch.long)
-        self.validation_ids = torch.tensor(tokenizer.encode_documents(dataset.validation_documents), dtype=torch.long)
-        needed = model.config.context_length + 1
-        if self.train_ids.numel() < needed or self.validation_ids.numel() < needed:
-            raise ValueError("training and validation partitions must each contain context_length + 1 tokens")
+        self.train_ids = torch.tensor(train_ids, dtype=torch.long)
+        self.validation_ids = torch.tensor(validation_ids, dtype=torch.long)
         self.optimizer = torch.optim.AdamW(
             model.parameters(),
             lr=training_config.learning_rate,

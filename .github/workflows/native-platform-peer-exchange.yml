@@ -123,7 +123,7 @@ jobs:
             | tar -xz
           test -f artifacts/seed-run/latest.json
 
-      - name: Register, train, and exchange over Holochain
+      - name: Register, restart, renew, train, and exchange over Holochain
         run: .venv/bin/python scripts/ci/run_native_peer_exchange.py
 
       - name: Save the resolved dependency report

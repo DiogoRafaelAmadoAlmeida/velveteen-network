@@ -274,23 +274,44 @@ hc sandbox --force-admin-ports=8888 generate \
   --in-process-lair \
   holochain/happ/velveteen_network.happ \
   network --bootstrap https://dev-test-bootstrap2.holochain.org/ \
-  quic https://use1-1.relay.n0.iroh-canary.iroh.link./</pre><p>To restart this existing conductor after it has stopped, return to the repository root in Terminal 1, enter the Holochain shell, and run <code>hc sandbox --force-admin-ports=8888 run --all --ports 8889</code>. This reads the sandbox list in <code>.hc</code> and reuses the saved conductor data and Holochain identity, including the dashboard app interface. Do not run <code>generate</code> to restart it.</p><p>Open Terminal 2 in the repository, activate the Python environment, and issue the local app token there:</p><pre>. .venv/bin/activate
+  quic https://use1-1.relay.n0.iroh-canary.iroh.link./</pre><p>First-time setup only. Once the conductor is ready, open Terminal 2 in the repository and issue its app token:</p><pre>. .venv/bin/activate
 velveteen peer issue-token \
   --admin-url ws://127.0.0.1:8888 \
   --app-id velveteen_network \
+  --app-port 8889 \
   --output artifacts/holochain.token</pre></article>
+          <article class="step wide">
+            <h3>Start again after stopping or rebooting</h3>
+            <p>To stop, press Ctrl+C in Terminal 3 (peer service), Terminal 2 (dashboard), then Terminal 1 (conductor). Wait for the conductor to exit. If startup reports an occupied port, check which process owns it with <code>lsof -nP -iTCP:8888 -iTCP:8889 -sTCP:LISTEN</code>. Stop a previous conductor from its original terminal or send TERM to its confirmed PID. If another program owns a port, resolve that conflict before retrying.</p>
+            <p>In Terminal 1, return to your existing repository folder and enter the Holochain 0.7.2 shell from step 01. Run:</p>
+            <pre>hc sandbox --force-admin-ports=8888 run --all</pre>
+            <p>Enter your existing sandbox passphrase if prompted. The <code>.hc</code> file points to the saved conductor, including its Holochain key and source chains. Holochain 0.7.2 restores the persisted app interface on port 8889. If your installation lists more than one sandbox, run <code>hc sandbox list</code> and use <code>run</code> with the saved Velveteen sandbox index in place of <code>run --all</code>.</p>
+            <p>In Terminal 2, reactivate the virtual environment. Reuse the token if it still authenticates. If the conductor rejects it after restart, or if it expired or the app interface is missing, run the command below. Use the same app ID and token path as your original installation. Keep your existing Ed25519 key file and pass it to the dashboard and peer service as before.</p>
+            <pre>. .venv/bin/activate
+velveteen peer issue-token \
+  --admin-url ws://127.0.0.1:8888 \
+  --app-id velveteen_network \
+  --app-port 8889 \
+  --output artifacts/holochain.token \
+  --replace</pre>
+            <p>This atomically replaces the local token file with mode 600 permissions and restores the app interface if needed. If you renewed the token while either service was running, restart both so they reload it. With an existing dataset and checkpoint, resume at step 05 in Terminal 2, then step 06 in Terminal 3.</p>
+          </article>
           <article class="step wide">
             <span class="step-number">04 · PREPARE YOUR DATA</span>
             <h3>Choose a dataset and save it locally</h3>
-            <p>Continue in Terminal 2. Your text can be about any topic. Use material only when you have permission and can state its source and license. The raw dataset stays on your machine. The command below expects a UTF-8 plain-text file named <code>my-data.txt</code> in the repository folder—the same folder as <code>README.md</code>. Create it in a text editor and save it there, or create it from a terminal in the repository with:</p>
-            <pre>cat &gt; my-data.txt &lt;&lt;'EOF'
-Replace this with your first text example.
-
-Replace this with a second, different text example.
-EOF</pre>
-            <p>Replace the sample lines with text you have permission to use. Put each example in its own paragraph, with a blank line between examples; the preparer needs at least two unique, non-empty paragraphs and splits them into training and validation data. <code>./my-data.txt</code> means “my-data.txt in the current folder.” The prepared files go into <code>data/processed/my-data/</code>. Enter the real source and license in the command.</p>
-            <pre>velveteen prepare-dataset ./my-data.txt ./data/processed/my-data \
-  --source "Describe the source" --license "SPDX license identifier"</pre>
+            <p>In Terminal 2, choose one option. Each partition must contain at least the checkpoint context length plus one token after tokenization. For the pilot checkpoint, that means at least 65 training tokens and 65 validation tokens. Short example sentences can pass preparation and still be too short for training.</p>
+            <p><strong>Option A · Try the bundled CC0 dataset</strong></p>
+            <pre>velveteen prepare-dataset \
+  data/examples/seed.txt \
+  data/processed/my-data \
+  --source "Velveteen original seed fixture" \
+  --license "CC0-1.0"</pre>
+            <p><strong>Option B · Use your own text</strong></p>
+            <p>Save a UTF-8 file named <code>my-data.txt</code> beside <code>README.md</code>. Use several substantial, unique paragraphs separated by blank lines so the training and validation splits both have enough text. Your text can cover any topic. Set the actual source and license for material you have permission to use:</p>
+            <pre>velveteen prepare-dataset ./my-data.txt data/processed/my-data \
+  --source "Describe the source" \
+  --license "SPDX license identifier"</pre>
+            <p>If training reports too few tokens, use the displayed counts to expand your dataset and prepare it again. The raw text stays on your machine.</p>
           </article>
           <article class="step"><span class="step-number">05 · OPEN THE LOCAL DASHBOARD</span><h3>Connect your Holochain identity</h3><p>Continue in Terminal 2 after completing the dataset setup. Start the dashboard with the prepared dataset and local conductor settings, and leave the dashboard command running. Open the link shown in the terminal, then click <strong>Create identity &amp; connect</strong>. Velveteen creates a private local signing key if needed and publishes its signed public profile to the Holochain DHT.</p><pre>. .venv/bin/activate</pre><pre>velveteen serve --run artifacts/seed-run \
   --contribute-dataset data/processed/my-data \

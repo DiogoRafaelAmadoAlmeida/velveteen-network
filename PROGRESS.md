@@ -1,6 +1,14 @@
 # Progress
 
-Updated: 2026-12-12
+Updated: 2026-12-13
+
+## Installation, restart, and dataset validation
+
+- Updated both onboarding guides, README, and TRAINING.md with the three terminal setup, reboot procedure, explicit app token renewal, and bundled or custom dataset preparation. The macOS guide selects the tested Python 3.12 interpreter explicitly.
+- Holochain 0.7.2 restores its persisted app interface. The old restart command attempted to attach it again and failed with an address conflict on the existing local sandbox. Restarting without the extra attachment restored both local ports and the dashboard connected to the existing enabled app and saved identity using a fresh token.
+- Added atomic mode-600 token replacement with `peer issue-token --replace`, optional app interface recovery with `--app-port`, and an actionable error for an existing token. CLI renewal preserves the signing credentials and the conductor identity. Dataset validation now reports both token counts before training.
+- Local Linux verification passed 14 Python tests with the Apple Silicon test skipped, and passed the Node serialization test. The bundled CC0 fixture produced 1,140 training tokens and 416 validation tokens with the pilot tokenizer. One training step produced a signed update whose signature and delta hash were verified.
+- Extended the hosted Linux and native macOS exchange test to restart the saved conductor, check identity and registration persistence, renew authentication, and then train and exchange the signed updates. The revised workflow result is tracked in GitHub Actions.
 
 ## Latest milestone — Native macOS and cross-platform verification harness
 
