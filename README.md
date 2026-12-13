@@ -200,4 +200,6 @@ Set `AGENT_A` and `AGENT_B` to the two signing IDs first. Add `--active-registry
     velveteen generation --registry artifacts/active-model.json activate \
       --run "$CANDIDATE_RUN" --approval approval-a.json --approval approval-b.json
 
+Run the controlled three-round check from a checkout containing the pilot seed with `python scripts/ci/run_controlled_generations.py`. It performs real training, aggregation, independent evaluation and inference locally with two signing identities and separate registries. It uses synthetic lesson text and local artifact files.
+
 Use `rollback --model-id "$PREVIOUS_MODEL_ID"` under the same registry to restore a previously verified local checkpoint. Add the same `--active-registry artifacts/active-model.json` option to `velveteen peer run` to follow the local selection on its next poll. Generation manifests and checkpoints are not yet exchanged by Holochain. Keep this prototype separate from live multi-node cumulative training until those paths are integrated.

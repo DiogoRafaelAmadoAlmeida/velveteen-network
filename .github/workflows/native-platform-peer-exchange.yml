@@ -126,6 +126,9 @@ jobs:
       - name: Register, restart, renew, train, and exchange over Holochain
         run: .venv/bin/python scripts/ci/run_native_peer_exchange.py
 
+      - name: Run three controlled local generation rounds
+        run: .venv/bin/python scripts/ci/run_controlled_generations.py
+
       - name: Save the resolved dependency report
         if: always()
         uses: actions/upload-artifact@v4
