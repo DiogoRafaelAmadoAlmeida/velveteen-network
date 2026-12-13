@@ -180,6 +180,7 @@ def _parser() -> argparse.ArgumentParser:
         "--open-network", action="store_true",
         help="download contributions from every valid, discovered Holochain peer",
     )
+    run_peer.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
     run_peer.add_argument("--poll-interval", type=int, default=60)
     run_peer.add_argument("--max-update-norm", type=float, default=10.0)
 
@@ -473,6 +474,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 holochain=client,
                 open_network=args.open_network,
                 poll_interval=args.poll_interval,
+                active_registry=args.active_registry,
                 max_update_norm=args.max_update_norm,
             )
             return 0

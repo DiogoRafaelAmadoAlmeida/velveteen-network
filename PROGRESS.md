@@ -5,7 +5,7 @@ Updated: 2026-12-13
 ## Cumulative learning groundwork
 
 - Added a versioned network model identity, an atomic local active-model registry, unanimous Ed25519 approval verification, independent candidate reconstruction and evaluation, a local vote lock, and verified rollback. Existing checkpoint and contribution formats remain readable.
-- An opt-in dashboard tracks an activated registry checkpoint for inference and selects it for subsequent training jobs. Activation currently uses local approval files. Holochain generation discovery and exact checkpoint exchange, peer-service model switching, and continuous training are outstanding.
+- An opt-in dashboard tracks an activated registry checkpoint for inference and selects it for subsequent training jobs. A peer service can read the same registry and switch its sync base on the next poll. Activation currently uses local approval files. Holochain generation discovery, exact checkpoint exchange, and continuous training are outstanding.
 - The controlled registry test verifies distinct artifact IDs for identical weights, two approvals before activation, live inference checkpoint switching and rollback. It does not represent a cross-machine cumulative learning round.
 
 ## Automatic candidate checkpoints

@@ -1046,7 +1046,18 @@ def run_peer_node(
     open_network: bool = False,
     poll_interval: int = 60,
     max_update_norm: float = 10.0,
+    active_registry: Path | None = None,
 ) -> None:
+    if active_registry is not None:
+        from .generations import ActiveModelRegistry
+
+        registry = ActiveModelRegistry(active_registry)
+        active = registry.read()["active"]
+        base_run = Path(active["run"])
+        if read_checkpoint_metadata(base_run)[1]["checkpoint_id"] != active["checkpoint_id"]:
+            raise ValueError("peer checkpoint does not match the active registry")
+    else:
+        registry = None
     if not 15 <= poll_interval <= 3_600:
         raise ValueError("peer poll interval must be between 15 and 3600 seconds")
     if len(trusted_agent_ids) > MAX_PEER_PROFILES:
@@ -1129,6 +1140,21 @@ def run_peer_node(
     try:
         while True:
             try:
+                if registry is not None:
+                    active = registry.read()["active"]
+                    if active["checkpoint_id"] != base_checkpoint_id:
+                        next_base = Path(active["run"])
+                        if read_checkpoint_metadata(next_base)[1]["checkpoint_id"] != active["checkpoint_id"]:
+                            raise ValueError("peer checkpoint does not match the active registry")
+                        next_inbox = PeerTransferInbox(
+                            base_run=next_base, identity_path=identity_path, output_dir=incoming_dir,
+                            shared_dir=shared_dir, holochain=holochain, trusted_agent_ids=trusted_agent_ids,
+                            open_network=open_network, max_update_norm=max_update_norm,
+                        )
+                        inbox = next_inbox
+                        store = inbox.store
+                        base_run = next_base
+                        base_checkpoint_id = active["checkpoint_id"]
                 if signal_process.poll() is not None:
                     print("Holochain transfer listener exited; reconnecting.", flush=True)
                     signal_process, reader = start_signal_listener()
