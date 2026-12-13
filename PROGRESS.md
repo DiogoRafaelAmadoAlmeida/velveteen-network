@@ -8,6 +8,17 @@ Updated: 2026-12-13
 - An opt-in dashboard tracks an activated registry checkpoint for inference and selects it for subsequent training jobs. A peer service can read the same registry and switch its sync base on the next poll. Activation currently uses local approval files. Holochain generation discovery, exact checkpoint exchange, and continuous training are outstanding.
 - The controlled registry test verifies distinct artifact IDs for identical weights, two approvals before activation, live inference checkpoint switching and rollback. It does not represent a cross-machine cumulative learning round.
 
+Controlled Linux run with two signing identities and separate local registries, synthetic training and held-out examples, five optimizer steps per contributor per round. Each accepted model was used for local inference before the next round.
+
+| Generation | Network model ID | Local checkpoint ID | Held-out loss |
+| --- | --- | --- | ---: |
+| 0 | `cf36dea057d504fea493c99eb3b059342b12cc8b95412c53ee1f99f0615da18a` | `4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1` | 5.080618 |
+| 1 | `c981f9e664c665a6ad3ed8a362fc596e31589e9608c654f50cca2f1683814431` | `4dd32f81ebf204bdf52061afb694fe61170a468a705453a8c9a15d96c4431eb2` | 4.377381 |
+| 2 | `da7dd9b0324de0dc63ade92f07f875654809eb60767cbc10dc942f0efa4aa1b8` | `289685ef68c301f752fdc22a795f15ef2111c650626f9d48e279a912935633ff` | 4.021459 |
+| 3 | `0510e842818e8c63d1e5bc4b23a757c1e6e46a86a943aa9579967380bb962f7a` | `8f0914fbce25f960f8d6733191c8399c1eaaf175359ebfd8ecaf947a6d89cc6c` | 3.651686 |
+
+IDs use the `sha256:` prefix. Each row after generation 0 inherits the preceding row. The three rounds use local artifact files, so they do not establish three generations across independent conductors. Local automated checks passed with 15 Python tests, one Apple Silicon-only skip, and two Node tests.
+
 ## Automatic candidate checkpoints
 
 - The dashboard can aggregate a new local update with a compatible signed update from an explicitly trusted peer. It waits up to two minutes for a peer bundle, uses the existing validation gate, and reports the result separately from publication. Successful candidates are saved as separate runs.
