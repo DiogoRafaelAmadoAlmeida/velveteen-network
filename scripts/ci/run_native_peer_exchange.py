@@ -395,6 +395,14 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                       flush=True)
                 observed += 1
             if observed == 3:
+                report = [
+                    {"model_id": item["model"]["model_id"], "parent_model_id": item["from"],
+                     "weight_hash": item["model"]["weight_hash"]}
+                    for item in state["history"]
+                ]
+                (REPO_ROOT / "artifacts/network-learning-lineage.json").write_text(
+                    json.dumps(report, indent=2), encoding="utf-8"
+                )
                 return
             time.sleep(2)
         raise TimeoutError("three autonomous Holochain generations did not complete")

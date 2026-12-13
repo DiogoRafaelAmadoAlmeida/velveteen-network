@@ -136,3 +136,33 @@ jobs:
           name: dependency-report-${{ matrix.runner }}
           path: artifacts/platform-dependency-report.json
           if-no-files-found: ignore
+
+      - name: Save autonomous generation lineage
+        uses: actions/upload-artifact@v4
+        with:
+          name: learning-lineage-${{ matrix.runner }}
+          path: artifacts/network-learning-lineage.json
+          if-no-files-found: error
+
+  compare-learning-lineage:
+    runs-on: ubuntu-24.04
+    needs: native-peer-exchange
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: learning-lineage-*
+          path: lineage
+      - name: Compare exact model identities and weights
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          reports = sorted(Path("lineage").glob("*/network-learning-lineage.json"))
+          if len(reports) != 2:
+              raise SystemExit("expected both native runner lineage reports")
+          first, second = [json.loads(path.read_text()) for path in reports]
+          if len(first) != 3 or first != second:
+              raise SystemExit("native peers did not activate the same three generations")
+          print(json.dumps(first, indent=2))
+          PY
