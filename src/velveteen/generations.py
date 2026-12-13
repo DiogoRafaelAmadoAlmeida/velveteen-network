@@ -152,7 +152,7 @@ class ActiveModelRegistry:
             self._write(state)
             return state
 
-    def evaluate_and_sign(self, run: Path, identity_path: Path, datasets: list[Path], contributions: list[Path]) -> dict[str, Any]:
+    def evaluate_and_sign(self, run: Path, identity_path: Path, datasets: list[Path], contributions: list[Path], *, network_parent_id: str | None = None) -> dict[str, Any]:
         from .dataset import load_prepared_dataset
         from .federation import _validation_loss, aggregate_contributions
 
@@ -160,6 +160,8 @@ class ActiveModelRegistry:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = self.read()
             active = state["active"]
+            if network_parent_id is not None and network_parent_id != active["model_id"]:
+                raise ValueError("contributions are for a stale network parent")
             signer = agent_id_from_public_key(public_key_bytes(load_identity(identity_path)))
             if signer not in state["members"]:
                 raise ValueError("the local signing identity is not a trusted validator")
@@ -187,7 +189,7 @@ class ActiveModelRegistry:
                 aggregate_contributions(
                     base_run=Path(active["run"]), contribution_dirs=contributions,
                     trusted_agent_ids=set(state["members"]), evaluation_dataset_dir=datasets[0],
-                    output_dir=rebuilt, max_regression=0,
+                    output_dir=rebuilt, max_regression=0, network_parent_id=network_parent_id,
                 )
                 rebuilt_manifest = json.loads((rebuilt / "round_manifest.json").read_text(encoding="utf-8"))
                 if (model_identity(rebuilt, active["model_id"])["model_id"] != candidate["model_id"]

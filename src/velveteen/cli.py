@@ -181,6 +181,13 @@ def _parser() -> argparse.ArgumentParser:
         help="download contributions from every valid, discovered Holochain peer",
     )
     run_peer.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
+    run_peer.add_argument("--learning-dataset", type=Path, help="opt in to training and sharing updates automatically")
+    run_peer.add_argument("--learning-evaluation", type=Path, action="append", default=[])
+    run_peer.add_argument("--learning-root", type=Path, default=Path("artifacts/learning"))
+    run_peer.add_argument("--learning-steps", type=int, default=5)
+    run_peer.add_argument("--learning-threads", type=int, default=2)
+    run_peer.add_argument("--learning-rounds", type=int, default=3)
+    run_peer.add_argument("--learning-cooldown", type=int, default=30)
     run_peer.add_argument("--poll-interval", type=int, default=60)
     run_peer.add_argument("--max-update-norm", type=float, default=10.0)
 
@@ -464,6 +471,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 token_file=args.app_token_file,
                 role_name=args.role,
             )
+            learning = None
+            if args.learning_dataset is not None:
+                from .learning import Learning
+
+                if args.active_registry is None or args.open_network:
+                    parser.error("continuous learning requires --active-registry and closed peer membership")
+                learning = Learning(args.active_registry, args.identity, args.learning_dataset,
+                                    args.learning_evaluation, args.learning_root, args.learning_steps,
+                                    args.learning_threads, args.learning_rounds, args.learning_cooldown)
+                if set(args.trusted_agents) != learning.members - {learning.agent}:
+                    parser.error("peer allowlist must match the learning registry membership")
             run_peer_node(
                 identity_path=args.identity,
                 base_run=args.base_run,
@@ -475,6 +493,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 open_network=args.open_network,
                 poll_interval=args.poll_interval,
                 active_registry=args.active_registry,
+                learning=learning,
                 max_update_norm=args.max_update_norm,
             )
             return 0

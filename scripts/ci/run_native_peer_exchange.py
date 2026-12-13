@@ -18,7 +18,9 @@ from typing import IO
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_URL = "https://dev-test-bootstrap2.holochain.org/"
 RELAY_URL = "https://use1-1.relay.n0.iroh-canary.iroh.link./"
-HAPP_SHA256 = "09d49f70a66ae6ce7bc0845693950b565d099b0398868374b75eb18ee1525d7c"
+LEARNING_HAPP = REPO_ROOT / "holochain/happ/velveteen_learning.happ"
+LEARNING_HAPP_SHA256 = "4c5397bc04e118af83ef83a90764bf48fe6532174e66ee1f6a7b53d5d4934e64"
+
 CONDUCTOR_PASSPHRASE = secrets.token_urlsafe(32)
 
 
@@ -164,7 +166,7 @@ def sandbox_command(sandbox_home: Path, *, network_seed: str) -> list[str]:
         "local",
         "--run=8889",
         "--in-process-lair",
-        str(REPO_ROOT / "holochain/happ/velveteen_network.happ"),
+        str(LEARNING_HAPP),
         "network",
         "--bootstrap",
         BOOTSTRAP_URL,
@@ -240,9 +242,9 @@ def check_runtime() -> str:
         if "0.7.2" not in version:
             raise RuntimeError(f"{binary} 0.7.2 is required; got {version.strip()}")
 
-    happ = REPO_ROOT / "holochain/happ/velveteen_network.happ"
+    happ = LEARNING_HAPP
     digest = hashlib.sha256(happ.read_bytes()).hexdigest()
-    if digest != HAPP_SHA256:
+    if digest != LEARNING_HAPP_SHA256:
         raise RuntimeError(f"unexpected Velveteen hApp SHA-256: {digest}")
     return expected_torch
 
@@ -338,6 +340,66 @@ def make_contribution(work: Path, identity: Path, token: Path) -> Path:
         str(work / "shared-bundles"),
     ])
     return contribution
+
+
+def run_learning(work: Path, identity: Path, token: Path, local: str, remote: str, log: IO[str]) -> None:
+    from velveteen.dataset import load_prepared_dataset, prepare_dataset
+    from velveteen.generations import ActiveModelRegistry, model_identity
+    from velveteen.server import ModelRuntime
+
+    seed = REPO_ROOT / "artifacts/seed-run"
+    datasets = []
+    for label in (platform.system(), "evaluation"):
+        source = work / f"{label}.txt"
+        source.write_text("\n\n".join(
+            f"{label} lesson {index}. A beacon signals a route through the harbour. "
+            f"The keeper lights the beacon when the ships come home. "
+            f"Ships follow the light towards shelter, and the keeper records the arrival in book {index}."
+            for index in range(12)
+        ), encoding="utf-8")
+        target = work / label
+        prepare_dataset(source, target, f"Original harbour lesson fixture: {label}", "CC0-1.0")
+        datasets.append(target)
+
+    registry = ActiveModelRegistry(work / "active-learning.json")
+    registry.initialize(seed, {local, remote}, [load_prepared_dataset(datasets[1]).manifest["dataset_id"]])
+    args = [
+        sys.executable, "-m", "velveteen", "peer", "run",
+        "--admin-url", "ws://127.0.0.1:8888", "--app-url", "ws://127.0.0.1:8889",
+        "--app-token-file", str(token), "--identity", str(identity), "--base-run", str(seed),
+        "--shared-dir", str(work / "learning-shared"), "--incoming-dir", str(work / "learning-incoming"),
+        "--network-status-file", str(work / "learning-status.json"), "--trusted-agent", remote,
+        "--active-registry", str(registry.path), "--learning-dataset", str(datasets[0]),
+        "--learning-evaluation", str(datasets[1]), "--learning-root", str(work / "learning"),
+        "--learning-cooldown", "15", "--poll-interval", "15",
+    ]
+    process = subprocess.Popen(args, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 1500
+        observed = 0
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError("continuous learning peer exited")
+            state = registry.read()
+            for event in state["history"][observed:]:
+                accepted = event["model"]
+                assert accepted["generation"] == observed + 1
+                run = Path(accepted["run"])
+                assert model_identity(run, event["from"])["model_id"] == accepted["model_id"]
+                runtime = ModelRuntime.load(run)
+                assert runtime.metadata["checkpoint_id"] == accepted["checkpoint_id"]
+                runtime.generate("The beacon", max_new_tokens=1, temperature=1.0, top_k=1, top_p=1.0, seed=17)
+                print(json.dumps({"status": "verified_network_generation", "generation": accepted["generation"],
+                                  "model_id": accepted["model_id"], "parent_model_id": event["from"],
+                                  "checkpoint_id": accepted["checkpoint_id"], "approvals": event["approvals"]}),
+                      flush=True)
+                observed += 1
+            if observed == 3:
+                return
+            time.sleep(2)
+        raise TimeoutError("three autonomous Holochain generations did not complete")
+    finally:
+        stop_process(process)
 
 
 def main() -> int:
@@ -509,6 +571,9 @@ def main() -> int:
             "local_contribution_acknowledged": local_acknowledged,
             "torch": torch_version,
         }, sort_keys=True))
+        stop_process(peer)
+        peer = None
+        run_learning(work, identity_path, token_path, registration["agent_id"], str(received["agent_id"]), peer_log)
         succeeded = True
         return 0
     finally:

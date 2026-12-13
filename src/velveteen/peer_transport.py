@@ -413,10 +413,11 @@ def publish_contribution_bundle(
     share_dir: str | Path,
     holochain: HolochainClient,
     max_update_norm: float = 10.0,
+    network_parent_id: str | None = None,
 ) -> dict[str, Any]:
     manifest = _bundle_manifest(Path(bundle_dir), verify_delta=True)
     base_metadata, tokenizer, base_state = _load_base_state(base_run)
-    if manifest["parent_checkpoint_id"] != base_metadata["checkpoint_id"]:
+    if manifest["parent_checkpoint_id"] != (network_parent_id or base_metadata["checkpoint_id"]):
         raise ValueError("contribution bundle was trained from a different base checkpoint")
     own_identity = load_identity(identity_path)
     own_id = agent_id_from_public_key(public_key_bytes(own_identity))
@@ -425,7 +426,7 @@ def publish_contribution_bundle(
     model_config = ModelConfig.from_dict(base_metadata["model_config"])
     load_and_verify_contribution(
         Path(bundle_dir),
-        expected_parent_id=base_metadata["checkpoint_id"],
+        expected_parent_id=(network_parent_id or base_metadata["checkpoint_id"]),
         expected_model_config_hash=sha256_bytes(canonical_json(model_config.to_dict())),
         expected_architecture_version=model_config.architecture_version,
         expected_tokenizer_id=tokenizer.tokenizer_id,
@@ -662,6 +663,7 @@ class PeerTransferInbox:
         trusted_agent_ids: set[str],
         open_network: bool,
         max_update_norm: float,
+        network_parent_id: str | None = None,
     ) -> None:
         self.base_run = Path(base_run).expanduser()
         self.identity_path = Path(identity_path).expanduser()
@@ -675,6 +677,7 @@ class PeerTransferInbox:
         self.max_update_norm = max_update_norm
         self.store = PeerBundleStore(shared_dir)
         self.base_metadata, self.tokenizer, self.base_state = _load_base_state(self.base_run)
+        self.network_parent_id = network_parent_id or self.base_metadata["checkpoint_id"]
         self.model_config = ModelConfig.from_dict(self.base_metadata["model_config"])
         self._lock = threading.RLock()
         self._pending_requests: dict[str, float] = {}
@@ -914,7 +917,7 @@ class PeerTransferInbox:
             manifest = _bundle_manifest(completed, verify_delta=True)
             if manifest["contribution_id"] != contribution_id:
                 raise ValueError("assembled contribution ID does not match its transfer")
-            if manifest["parent_checkpoint_id"] != self.base_metadata["checkpoint_id"]:
+            if manifest["parent_checkpoint_id"] != self.network_parent_id:
                 raise ValueError("contribution was trained from a different base checkpoint")
             records = self.holochain.list_contributions(manifest["parent_checkpoint_id"])
             record = next((item for item in records
@@ -930,7 +933,7 @@ class PeerTransferInbox:
             _check_holochain_contribution(record, manifest, contributor_profile)
             load_and_verify_contribution(
                 completed,
-                expected_parent_id=self.base_metadata["checkpoint_id"],
+                expected_parent_id=self.network_parent_id,
                 expected_model_config_hash=sha256_bytes(canonical_json(self.base_metadata["model_config"])),
                 expected_architecture_version=self.model_config.architecture_version,
                 expected_tokenizer_id=self.tokenizer.tokenizer_id,
@@ -971,7 +974,7 @@ def sync_contributions(
         if not _is_sha256_id(agent_id):
             raise ValueError(f"invalid trusted agent ID: {agent_id}")
     _, base_metadata = read_checkpoint_metadata(base_run)
-    base_id = base_metadata["checkpoint_id"]
+    base_id = inbox.network_parent_id if inbox is not None else base_metadata["checkpoint_id"]
     own_identity = load_identity(identity_path)
     own_agent_id = agent_id_from_public_key(public_key_bytes(own_identity))
     profiles = _profile_map(holochain.list_peer_profiles())
@@ -1047,13 +1050,17 @@ def run_peer_node(
     poll_interval: int = 60,
     max_update_norm: float = 10.0,
     active_registry: Path | None = None,
+    learning: Any = None,
 ) -> None:
+    network_parent_id = None
     if active_registry is not None:
         from .generations import ActiveModelRegistry
 
         registry = ActiveModelRegistry(active_registry)
         active = registry.read()["active"]
         base_run = Path(active["run"])
+        if learning is not None:
+            network_parent_id = active["model_id"]
         if read_checkpoint_metadata(base_run)[1]["checkpoint_id"] != active["checkpoint_id"]:
             raise ValueError("peer checkpoint does not match the active registry")
     else:
@@ -1100,6 +1107,7 @@ def run_peer_node(
         trusted_agent_ids=trusted_agent_ids,
         open_network=open_network,
         max_update_norm=max_update_norm,
+        network_parent_id=network_parent_id,
     )
     stop_reader = threading.Event()
 
@@ -1150,6 +1158,7 @@ def run_peer_node(
                             base_run=next_base, identity_path=identity_path, output_dir=incoming_dir,
                             shared_dir=shared_dir, holochain=holochain, trusted_agent_ids=trusted_agent_ids,
                             open_network=open_network, max_update_norm=max_update_norm,
+                            network_parent_id=active["model_id"] if learning else None,
                         )
                         inbox = next_inbox
                         store = inbox.store
@@ -1186,6 +1195,9 @@ def run_peer_node(
                 )
                 if sync_result["requested"] or sync_result["rejected"] or sync_result["limited"]:
                     print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
+
+                if learning is not None:
+                    learning.tick(holochain, inbox.store.root)
 
                 if own_profile["expires_at_unix_seconds"] <= int(time.time()) + PROFILE_LIFETIME_SECONDS // 2:
                     refreshed = _peer_profile(

@@ -129,6 +129,8 @@ async function ensureSigningCredentials(cellId) {
               ["velveteen_coordinator", "request_contribution_transfer"],
               ["velveteen_coordinator", "send_contribution_transfer_ack"],
               ["velveteen_coordinator", "probe_peer"],
+              ["velveteen_coordinator", "publish_generation_vote"],
+              ["velveteen_coordinator", "get_generation_votes"],
               ["velveteen_coordinator", "get_peer_presence"],
             ],
           },
@@ -192,6 +194,13 @@ async function main() {
     return { agent_pub_key: hashToBase64(appClient.myPubKey) };
   }
   await ensureSigningCredentials(cellId);
+  if (input.operation === "publish-generation-vote") {
+    return await callZome(cellId, "publish_generation_vote", input.vote);
+  }
+  if (input.operation === "list-generation-votes") {
+    const votes = await callZome(cellId, "get_generation_votes", input.parent_model_id);
+    return votes.map(([author, vote]) => ({ author: hashToBase64(author), ...vote }));
+  }
   if (input.operation === "publish-peer-profile") {
     const actionHash = await callZome(cellId, "publish_agent_peer_profile", input.profile);
     return {

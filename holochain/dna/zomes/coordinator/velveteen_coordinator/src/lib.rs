@@ -1,6 +1,6 @@
 use hdk::prelude::*;
 use velveteen_integrity::{
-    AgentPeerProfile, DatasetProvenance, EntryTypes, LinkTypes, ModelContribution,
+    AgentPeerProfile, DatasetProvenance, EntryTypes, GenerationVote, LinkTypes, ModelContribution,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -418,4 +418,46 @@ pub fn get_all_peer_profiles() -> ExternResult<Vec<PeerProfileRecord>> {
         .into_iter()
         .map(peer_profile_record)
         .collect()
+}
+
+#[hdk_extern]
+pub fn get_generation_votes(parent: String) -> ExternResult<Vec<(AgentPubKey, GenerationVote)>> {
+    let path = Path::from(format!("generation-votes:{parent}"));
+    let links = get_links(
+        LinkQuery::try_new(path.path_entry_hash()?, LinkTypes::GenerationVotesByParent)?,
+        GetStrategy::default(),
+    )?;
+    let mut votes = Vec::new();
+    for link in links.into_iter().take(128) {
+        let Ok(hash) = ActionHash::try_from(link.target) else { continue };
+        let Some(record) = get(hash, GetOptions::default())? else { continue };
+        if let Ok(Some(vote)) = record.entry().to_app_option::<GenerationVote>() {
+            votes.push((record.action().author().clone(), vote));
+        }
+    }
+    Ok(votes)
+}
+
+#[hdk_extern]
+pub fn publish_generation_vote(vote: GenerationVote) -> ExternResult<()> {
+    let parent = vote.parent_model_id.clone();
+    let path = Path::from(format!("generation-votes:{parent}"));
+    ensure_index_path(&path)?;
+    let author = agent_info()?.agent_initial_pubkey;
+    let entry_hash = hash_entry(&vote)?;
+    let links = get_links(
+        LinkQuery::try_new(path.path_entry_hash()?, LinkTypes::GenerationVotesByParent)?,
+        GetStrategy::Local,
+    )?;
+    for link in links {
+        let Ok(hash) = ActionHash::try_from(link.target) else { continue };
+        if let Some(record) = get(hash, GetOptions::local())? {
+            if record.action().author() == &author && record.action().entry_hash() == Some(&entry_hash) {
+                return Ok(());
+            }
+        }
+    }
+    let hash = create_entry(EntryTypes::GenerationVote(vote))?;
+    create_link(path.path_entry_hash()?, hash, LinkTypes::GenerationVotesByParent, parent)?;
+    Ok(())
 }

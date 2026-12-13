@@ -61,6 +61,13 @@ pub struct ModelContribution {
     pub validation_loss_micros: u64,
 }
 
+#[hdk_entry_helper]
+#[derive(Clone, PartialEq, Eq)]
+pub struct GenerationVote {
+    pub parent_model_id: String,
+    pub envelope_json: String,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type")]
 #[hdk_entry_types]
@@ -69,6 +76,7 @@ pub enum EntryTypes {
     DatasetProvenance(DatasetProvenance),
     ModelContribution(ModelContribution),
     AgentPeerProfile(AgentPeerProfile),
+    GenerationVote(GenerationVote),
 }
 
 #[hdk_link_types]
@@ -79,6 +87,7 @@ pub enum LinkTypes {
     ContributionsByParentCheckpoint,
     PeerProfilesById,
     AllPeerProfiles,
+    GenerationVotesByParent,
 }
 
 fn is_sha256_id(value: &str) -> bool {
@@ -219,6 +228,13 @@ fn validate_contribution_entry(
 
 fn validate_entry(entry: EntryTypes) -> ExternResult<ValidateCallbackResult> {
     match entry {
+        EntryTypes::GenerationVote(vote) => {
+            if !is_sha256_id(&vote.parent_model_id) || vote.envelope_json.is_empty()
+                || vote.envelope_json.len() > 16384 {
+                return Ok(invalid("invalid generation vote envelope"));
+            }
+            Ok(ValidateCallbackResult::Valid)
+        }
         EntryTypes::DatasetProvenance(dataset) => match dataset_provenance_error(&dataset) {
             Some(message) => Ok(ValidateCallbackResult::Invalid(message.to_string())),
             None => Ok(ValidateCallbackResult::Valid),
@@ -260,6 +276,7 @@ fn validate_index_link(
             Path::from(format!("peer:{tag}")).path_entry_hash()?.into()
         }
         LinkTypes::AllPeerProfiles => Path::from("peer-profiles").path_entry_hash()?.into(),
+        LinkTypes::GenerationVotesByParent => Path::from(format!("generation-votes:{tag}")).path_entry_hash()?.into(),
     };
     if action.data.base_address != expected_base {
         return Ok(invalid("index link base does not match its identifier"));
@@ -271,6 +288,15 @@ fn validate_index_link(
     let target_record = must_get_valid_record(target_hash)?;
     match link_type {
         LinkTypes::Path => return Ok(ValidateCallbackResult::Valid),
+        LinkTypes::GenerationVotesByParent => {
+            let vote = match target_record.entry().to_app_option::<GenerationVote>() {
+                Ok(Some(vote)) => vote,
+                _ => return Ok(invalid("generation index must target a vote")),
+            };
+            if vote.parent_model_id != tag || target_record.action().author() != action.author() {
+                return Ok(invalid("generation vote index must match the parent and author"));
+            }
+        }
         LinkTypes::DatasetProvenanceById => {
             let dataset = match target_record.entry().to_app_option::<DatasetProvenance>() {
                 Ok(Some(dataset)) => dataset,

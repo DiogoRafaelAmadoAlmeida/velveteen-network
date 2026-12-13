@@ -95,6 +95,7 @@ def create_contribution(
     output_dir: Path,
     training_config: TrainingConfig,
     agent_name: str,
+    network_parent_id: str | None = None,
 ) -> dict[str, Any]:
     output = output_dir.expanduser()
     if output.exists() or output.is_symlink():
@@ -219,7 +220,7 @@ def create_contribution(
                 "agent_id": agent_id,
                 "agent_name": agent_name,
                 "public_key": public_key.hex(),
-                "parent_checkpoint_id": str(parent_checkpoint_id),
+                "parent_checkpoint_id": network_parent_id or str(parent_checkpoint_id),
                 "local_checkpoint_id": str(result["checkpoint_id"]),
                 "architecture_version": model_config.architecture_version,
                 "model_config_sha256": sha256_bytes(canonical_json(model_config.to_dict())),
@@ -258,7 +259,7 @@ def create_contribution(
     return {
         "contribution_id": contribution_id,
         "agent_id": agent_id,
-        "parent_checkpoint_id": parent_checkpoint_id,
+        "parent_checkpoint_id": network_parent_id or parent_checkpoint_id,
         "local_steps": local_steps,
         "training_tokens": training_tokens,
         "delta_l2_norm": update_norm,
@@ -505,6 +506,7 @@ def aggregate_contributions(
     max_update_norm: float = 10.0,
     max_regression: float = 0.02,
     seed: int = 17,
+    network_parent_id: str | None = None,
 ) -> dict[str, Any]:
     output = output_dir.expanduser()
     if output.exists() or output.is_symlink():
@@ -548,7 +550,7 @@ def aggregate_contributions(
     verified = [
         load_and_verify_contribution(
             path,
-            expected_parent_id=parent_checkpoint_id,
+            expected_parent_id=network_parent_id or parent_checkpoint_id,
             expected_model_config_hash=model_config_hash,
             expected_architecture_version=model_config.architecture_version,
             expected_tokenizer_id=tokenizer.tokenizer_id,
