@@ -288,7 +288,7 @@ velveteen peer issue-token \
             <p>In Terminal 1, return to your existing repository folder and enter the Holochain 0.7.2 shell from step 01. Run:</p>
             <pre>hc sandbox --force-admin-ports=8888 run --all</pre>
             <p>Enter your existing sandbox passphrase if prompted. The <code>.hc</code> file points to the saved conductor, including its Holochain key and source chains. Holochain 0.7.2 restores the persisted app interface on port 8889. If your installation lists more than one sandbox, run <code>hc sandbox list</code> and use <code>run</code> with the saved Velveteen sandbox index in place of <code>run --all</code>.</p>
-            <p>In Terminal 2, reactivate the virtual environment. Reuse the token if it still authenticates. If the conductor rejects it after restart, or if it expired or the app interface is missing, run the command below. Use the same app ID and token path as your original installation. Keep your existing Ed25519 key file and pass it to the dashboard and peer service as before.</p>
+            <p>In Terminal 2, reactivate the virtual environment. Holochain 0.7.2 keeps app tokens in memory, so issue a new token after the conductor restarts. Use the same command if the token expires while the conductor is running or if the app interface is missing. When restarting only the dashboard or peer service, reuse the existing valid token. Use the same app ID and token path as your original installation. Keep your existing Ed25519 key file and pass it to the dashboard and peer service as before.</p>
             <pre>. .venv/bin/activate
 velveteen peer issue-token \
   --admin-url ws://127.0.0.1:8888 \

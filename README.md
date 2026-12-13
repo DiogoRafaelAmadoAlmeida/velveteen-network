@@ -105,7 +105,7 @@ To shut down, press Ctrl+C in Terminals 3, 2, and 1 in that order. After stoppin
 
 This uses the saved conductor data and Holochain identity from the sandbox recorded in `.hc`. The app interface on 8889 is restored from that data. If a port is occupied, use `lsof -nP -iTCP:8888 -iTCP:8889 -sTCP:LISTEN` to identify its owner and let the existing process shut down before restarting. For multiple saved sandboxes, use `hc sandbox list` and start the Velveteen sandbox by index.
 
-In Terminal 2, activate the existing environment. Reuse an accepted token. If authentication fails after restart, the token expires, or port 8889 was never attached, use the original installed app ID and token path. The tutorial defaults are:
+In Terminal 2, activate the existing environment. Holochain 0.7.2 keeps issued tokens in memory. Renew the token after a conductor restart or reboot, when it expires, or when recovering a missing app interface. If only the dashboard or peer service restarted, reuse the valid token. Use the original installed app ID and token path. The tutorial defaults are:
 
     . .venv/bin/activate
     velveteen peer issue-token --admin-url ws://127.0.0.1:8888 \

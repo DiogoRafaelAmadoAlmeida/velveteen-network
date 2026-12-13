@@ -375,17 +375,25 @@ def main() -> int:
         )
         wait_for_port(conductor, 8888)
         wait_for_port(conductor, 8889)
-        issue_token(token_path, replace=True)
         from velveteen.holochain_bridge import HolochainClient
         from velveteen.peer_transport import peer_registration_status
 
+        client_settings = {
+            "admin_url": "ws://127.0.0.1:8888",
+            "app_url": "ws://127.0.0.1:8889",
+            "token_file": token_path,
+        }
+        try:
+            HolochainClient(**client_settings).local_agent_pubkey()
+        except RuntimeError as error:
+            if "InvalidTokenError" not in str(error):
+                raise
+        else:
+            raise RuntimeError("The token from before restart was unexpectedly accepted")
+        issue_token(token_path, replace=True)
         restored = peer_registration_status(
             identity_path=identity_path,
-            holochain=HolochainClient(
-                admin_url="ws://127.0.0.1:8888",
-                app_url="ws://127.0.0.1:8889",
-                token_file=token_path,
-            ),
+            holochain=HolochainClient(**client_settings),
         )
         if restored != {
             "status": "connected",
