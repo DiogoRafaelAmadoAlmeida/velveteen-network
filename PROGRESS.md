@@ -19,6 +19,8 @@ Controlled Linux run with two signing identities and separate local registries, 
 
 IDs use the `sha256:` prefix. Each row after generation 0 inherits the preceding row. The three rounds use local artifact files, so they do not establish three generations across independent conductors. Local automated checks passed with 15 Python tests, one Apple Silicon-only skip, and two Node tests.
 
+[Native CI run 25](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49127550150) passed on hosted Linux x86_64 and native macOS ARM64. Each runner passed the separate controlled three-round check. The two runners also passed the existing live Holochain signed contribution exchange on the shared seed. Generation approvals and weight sync across conductors remain unverified.
+
 ## Automatic candidate checkpoints
 
 - The dashboard can aggregate a new local update with a compatible signed update from an explicitly trusted peer. It waits up to two minutes for a peer bundle, uses the existing validation gate, and reports the result separately from publication. Successful candidates are saved as separate runs.
