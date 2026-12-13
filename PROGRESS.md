@@ -2,6 +2,11 @@
 
 Updated: 2026-12-13
 
+## Automatic candidate checkpoints
+
+- The dashboard can aggregate a new local update with a compatible signed update from an explicitly trusted peer. It waits up to two minutes for a peer bundle, uses the existing validation gate, and reports the result separately from publication. Successful candidates are saved as separate runs.
+- Exercised the aggregation path against signed updates from the two pilot machines. The bundled fixture validation loss was 5.013420 for the base and 4.794901 for the candidate. This is pilot fixture evidence, not a model quality benchmark.
+
 ## Onboarding command and navigation audit
 
 - Moved the dashboard URL out of the copyable command blocks, documented all three connection button states, and clarified repository folders, terminal order, prerequisites, and reuse of the saved identity and renewed token. Both guides now show the tested Python 3.12 interpreter explicitly. The Linux guide explains when to reopen the terminal and links to Holochain's NixOS instructions.

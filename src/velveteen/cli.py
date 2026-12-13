@@ -77,6 +77,9 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--app-token-file", type=Path, help="mode-600 local Holochain app token file")
     serve.add_argument("--conductor-passphrase-file", type=Path, help="private passphrase file to enable saved conductor startup from the dashboard")
     serve.add_argument("--app-id", default="velveteen_network", help="installed app ID for managed conductor authentication")
+    serve.add_argument("--aggregate-evaluation-dataset", type=Path, help="enable candidate creation using this prepared evaluation dataset")
+    serve.add_argument("--aggregate-trusted-agent", action="append", default=[], help="allow a peer's signed updates in automatic candidate rounds")
+    serve.add_argument("--aggregate-output", type=Path, default=Path("artifacts/rounds"), help="directory for evaluated candidate checkpoints")
     serve.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
     serve.add_argument("--contribution-output", type=Path, default=Path("artifacts/dashboard-contributions"))
     serve.add_argument("--shared-dir", type=Path, default=Path("artifacts/peer-shared"))
@@ -332,6 +335,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             agent_name=args.agent_name,
             training_steps=args.training_steps,
             training_threads=args.training_threads,
+            aggregation_dataset=args.aggregate_evaluation_dataset,
+            aggregation_agents=frozenset(args.aggregate_trusted_agent),
+            aggregation_output=args.aggregate_output,
         )
         return 0
     if args.command == "identity":

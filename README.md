@@ -48,7 +48,7 @@ To connect the dashboard to Holochain, install the matching hApp on the local co
 
 In the dashboard, click **Create identity & connect**. If the configured identity file does not exist, the local server creates a mode-600 Ed25519 key. The button connects to the local Holochain app and publishes the signed profile to the Holochain DHT. No private key or app token is sent to the browser.
 
-The dashboard action trains from the configured prepared dataset and the loaded checkpoint on the local CPU, saves a signed Safetensors delta on disk, and publishes public dataset/training metadata. A running `velveteen peer run` service serves that bundle in response to authenticated Holochain peer requests. The user must check the sharing consent box before starting. Raw dataset text is not uploaded; model updates may still reveal information about training data. Updates remain separate for review and are not automatically aggregated into a global model. This action is available only when the dashboard was started with all contribution settings.
+The dashboard action trains from the configured prepared dataset and the loaded checkpoint on the local CPU, saves a signed Safetensors delta on disk, and publishes public dataset/training metadata. A running `velveteen peer run` service serves that bundle in response to authenticated Holochain peer requests. The user must check the sharing consent box before starting. Raw dataset text is not uploaded; model updates may still reveal information about training data. The dashboard can optionally evaluate and save a candidate from signed updates by trusted agents. Candidate checkpoints require explicit selection as the next base. This action is available only when the dashboard was started with all contribution settings.
 
 The conversation panel shows **Nodes connected**: this peer service plus trusted peers in closed mode, or discovered peers in open mode, that answer a Holochain remote presence call. It does not count every DHT profile or indicate that optimizer steps are running. The peer service writes this status to `artifacts/peer-node/network-status.json`; the dashboard reads that same path by default. If you choose another path, pass it to both `velveteen peer run --network-status-file ...` and `velveteen serve --network-status-file ...`.
 
@@ -87,6 +87,14 @@ The aggregator verifies each signature, requires an explicit `--trusted-agent` a
     velveteen aggregate --base-run artifacts/seed-run --contribution artifacts/contributions/agent-a --contribution artifacts/contributions/agent-b --trusted-agent AGENT_A_FULL_ID --trusted-agent AGENT_B_FULL_ID --evaluation-dataset data/processed/holdout --output artifacts/rounds/round-0001
 
 Replace the two example allowlist values with the full agent IDs printed by `velveteen identity show` for the corresponding keys.
+
+To create candidates automatically after dashboard training, add these options to the normal `velveteen serve` command:
+
+    --aggregate-evaluation-dataset data/processed/holdout
+    --aggregate-trusted-agent AGENT_B_FULL_ID
+    --aggregate-output artifacts/rounds
+
+Pass the full signing ID of a peer whose updates you approve. A round uses the new local update and the latest compatible update from a trusted peer in the shared bundle directory. The dashboard waits up to two minutes for a peer bundle, then reports whether it saved a candidate, is missing a peer update, or rejected the merge. Each accepted round is saved under its local contribution ID. To use it for the next round, review its validation results and explicitly select it as the base on the participating nodes.
 
 By default, aggregation rejects a candidate whose validation loss regresses by more than 2% relative to the parent. Passing the gate is not proof of general improvement, safety, or resistance to poisoning.
 

@@ -173,7 +173,8 @@ function renderContributionStatus(data) {
     elements.contributionStatus.textContent = job.message || "Training is running on this machine.";
   } else if (job.status === "complete") {
     const shortId = job.contribution_id ? ` · ${job.contribution_id.slice(0, 20)}…` : "";
-    elements.contributionStatus.textContent = `${job.message || "Contribution shared."}${shortId}`;
+    const candidateMessage = job.aggregation?.message;
+    elements.contributionStatus.textContent = `${job.message || "Contribution shared."}${shortId}${candidateMessage ? ` ${candidateMessage}` : ""}`;
   } else if (job.status === "failed") {
     elements.contributionStatus.textContent = job.message || "The contribution could not be completed.";
   } else {
@@ -190,7 +191,8 @@ function renderContributionStatus(data) {
   elements.shareConsent.disabled = !state.contributionEnabled;
   const trainLabel = elements.trainingButton.querySelector("span:first-child");
   trainLabel.textContent = active
-    ? (job.phase === "sharing" ? "Sharing update…" : "Training locally…")
+    ? (job.phase === "aggregating" ? "Evaluating candidate…"
+      : job.phase === "sharing" ? "Sharing update…" : "Training locally…")
     : "Train Velveteen now";
   elements.trainingButton.disabled = !state.contributionEnabled || !state.peerConnected
     || !elements.shareConsent.checked || active;

@@ -121,6 +121,9 @@ class ContributionService:
         num_threads: int,
         conductor_passphrase_file: Path | None = None,
         app_id: str = "velveteen_network",
+        aggregation_dataset: Path | None = None,
+        aggregation_agents: frozenset[str] = frozenset(),
+        aggregation_output: Path = Path("artifacts/rounds"),
     ) -> None:
         self.base_run = base_run.expanduser()
         self.dataset_dir = dataset_dir.expanduser() if dataset_dir is not None else None
@@ -136,6 +139,9 @@ class ContributionService:
         self.num_threads = num_threads
         self.conductor_passphrase_file = conductor_passphrase_file
         self.app_id = app_id
+        self.aggregation_dataset = aggregation_dataset
+        self.aggregation_agents = aggregation_agents
+        self.aggregation_output = aggregation_output
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
         self._join_job: dict[str, Any] = {"status": "idle"}
@@ -374,6 +380,53 @@ class ContributionService:
             if self._job.get("id") == job_id:
                 self._job.update(values)
 
+    def _aggregate_after_training(self, bundle_dir: Path, bundle: dict[str, Any]) -> dict[str, Any]:
+        from .federation import aggregate_contributions
+        from .peer_transport import _bundle_manifest
+
+        if self.aggregation_dataset is None:
+            return {}
+        local_agent = bundle["agent_id"]
+        parent_id = bundle["parent_checkpoint_id"]
+        peer_updates: dict[str, tuple[tuple[str, str], Path]] = {}
+        for path in self.shared_dir.iterdir():
+            if len(path.name) != 64 or not path.is_dir() or path.is_symlink():
+                continue
+            try:
+                manifest = _bundle_manifest(path, verify_delta=False)
+            except (OSError, ValueError):
+                continue
+            agent = manifest["agent_id"]
+            if agent == local_agent or agent not in self.aggregation_agents:
+                continue
+            if manifest["parent_checkpoint_id"] != parent_id:
+                continue
+            created_at = manifest.get("created_utc")
+            if not isinstance(created_at, str):
+                continue
+            order = (created_at, manifest["contribution_id"])
+            if agent not in peer_updates or order > peer_updates[agent][0]:
+                peer_updates[agent] = (order, path)
+        if not peer_updates:
+            return {"status": "waiting", "message": "Candidate pending: sync an update from a trusted peer on the same base."}
+
+        # Use the latest compatible contribution from one trusted peer for this two-agent round.
+        _, peer_bundle = max(peer_updates.values())
+        output = self.aggregation_output / bundle["contribution_id"].removeprefix("sha256:")
+        result = aggregate_contributions(
+            base_run=self.base_run,
+            contribution_dirs=[bundle_dir, peer_bundle],
+            trusted_agent_ids=set(self.aggregation_agents) | {local_agent},
+            evaluation_dataset_dir=self.aggregation_dataset,
+            output_dir=output,
+        )
+        return {
+            "status": "saved",
+            "message": "Candidate checkpoint saved for review.",
+            "checkpoint_id": result["checkpoint_id"],
+            "output": str(output),
+        }
+
     def _run(self, job_id: str) -> None:
         try:
             from .federation import create_contribution
@@ -401,6 +454,19 @@ class ContributionService:
                 share_dir=self.shared_dir,
                 holochain=client,
             )
+            aggregation: dict[str, Any] = {}
+            if self.aggregation_dataset is not None:
+                self._set_job(job_id, phase="aggregating", message="Checking signed updates for a candidate checkpoint.")
+                try:
+                    deadline = time.monotonic() + 120
+                    while True:
+                        aggregation = self._aggregate_after_training(bundle_dir, bundle)
+                        if aggregation["status"] != "waiting" or time.monotonic() >= deadline:
+                            break
+                        self._set_job(job_id, message="Waiting for a compatible signed update from a trusted peer.")
+                        time.sleep(5)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    aggregation = {"status": "failed", "message": f"Candidate not saved: {exc}"[:400]}
             self._set_job(
                 job_id,
                 status="complete",
@@ -408,6 +474,7 @@ class ContributionService:
                 message="Contribution published to Holochain. Keep `velveteen peer run` online so peers can request its signed update.",
                 contribution_id=published["contribution_id"],
                 training_metrics=bundle.get("metrics"),
+                aggregation=aggregation,
             )
         except Exception as exc:
             self._set_job(
@@ -798,9 +865,21 @@ def serve(
     training_threads: int = 2,
     conductor_passphrase_file: Path | None = None,
     app_id: str = "velveteen_network",
+    aggregation_dataset: Path | None = None,
+    aggregation_agents: frozenset[str] = frozenset(),
+    aggregation_output: Path = Path("artifacts/rounds"),
 ) -> None:
     if not 1 <= port <= 65_535:
         raise ValueError("port must be between 1 and 65535")
+    if (aggregation_dataset is None) != (not aggregation_agents):
+        raise ValueError("automatic aggregation requires an evaluation dataset and at least one trusted peer")
+    if aggregation_agents:
+        from .peer_transport import _is_sha256_id
+
+        if dataset_dir is None or any(value is None for value in (identity_path, admin_url, app_url, app_token_file)):
+            raise ValueError("automatic aggregation requires a configured dashboard training service")
+        if not all(_is_sha256_id(agent) for agent in aggregation_agents):
+            raise ValueError("automatic aggregation requires full SHA-256 agent IDs")
     runtime = ModelRuntime.load(run_dir)
     connection_values = (identity_path, admin_url, app_url, app_token_file)
     if any(value is not None for value in connection_values) and not all(value is not None for value in connection_values):
@@ -824,6 +903,9 @@ def serve(
             num_threads=training_threads,
             conductor_passphrase_file=conductor_passphrase_file,
             app_id=app_id,
+            aggregation_dataset=aggregation_dataset,
+            aggregation_agents=aggregation_agents,
+            aggregation_output=aggregation_output,
         )
     server = LocalHTTPServer(port, runtime, network_status_file, service)
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
