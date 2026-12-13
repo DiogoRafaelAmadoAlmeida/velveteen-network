@@ -343,9 +343,12 @@ def make_contribution(work: Path, identity: Path, token: Path) -> Path:
 
 
 def run_learning(work: Path, identity: Path, token: Path, local: str, remote: str, log: IO[str]) -> None:
+    from threading import Thread
+    from urllib.request import Request, urlopen
+
     from velveteen.dataset import load_prepared_dataset, prepare_dataset
     from velveteen.generations import ActiveModelRegistry, model_identity
-    from velveteen.server import ModelRuntime
+    from velveteen.server import LocalHTTPServer, ModelRuntime
 
     seed = REPO_ROOT / "artifacts/seed-run"
     datasets = []
@@ -373,6 +376,10 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
         "--learning-evaluation", str(datasets[1]), "--learning-root", str(work / "learning"),
         "--learning-cooldown", "15", "--poll-interval", "15",
     ]
+    dashboard = LocalHTTPServer(0, ModelRuntime.load(seed), work / "learning-status.json",
+                                model_registry=registry)
+    browser_thread = Thread(target=dashboard.serve_forever, daemon=True)
+    browser_thread.start()
     process = subprocess.Popen(args, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         deadline = time.monotonic() + 1500
@@ -386,9 +393,14 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                 assert accepted["generation"] == observed + 1
                 run = Path(accepted["run"])
                 assert model_identity(run, event["from"])["model_id"] == accepted["model_id"]
-                runtime = ModelRuntime.load(run)
-                assert runtime.metadata["checkpoint_id"] == accepted["checkpoint_id"]
-                runtime.generate("The beacon", max_new_tokens=1, temperature=1.0, top_k=1, top_p=1.0, seed=17)
+                request = Request(
+                    f"http://127.0.0.1:{dashboard.server_port}/api/generate",
+                    data=json.dumps({"prompt": "The beacon", "max_new_tokens": 1, "seed": 17}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(request, timeout=30) as response:
+                    answer = json.load(response)
+                assert answer["checkpoint_id"] == accepted["checkpoint_id"]
                 print(json.dumps({"status": "verified_network_generation", "generation": accepted["generation"],
                                   "model_id": accepted["model_id"], "parent_model_id": event["from"],
                                   "checkpoint_id": accepted["checkpoint_id"], "approvals": event["approvals"]}),
@@ -408,6 +420,9 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
         raise TimeoutError("three autonomous Holochain generations did not complete")
     finally:
         stop_process(process)
+        dashboard.shutdown()
+        browser_thread.join()
+        dashboard.server_close()
 
 
 def main() -> int:
