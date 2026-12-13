@@ -43,3 +43,11 @@ The public onboarding page and `velveteen peer join` command provide a documente
 Established: decoder Transformers, rotary embeddings, causal attention, byte-level subword merging, local SGD, federated averaging, decentralized gossip optimization, content-addressed storage, public-key signatures, and branching version history.
 
 Research hypotheses to test: whether small synchronous rounds and explicit branch comparison are a useful way to evolve a randomly initialized LM on heterogeneous volunteer hardware; which validation and retention tests can reject harmful updates at low cost; and whether contribution provenance improves auditability without central ownership. These are hypotheses, not established novel algorithms.
+
+## Model generation registry prototype
+
+The opt-in local registry distinguishes a checkpoint artifact ID from a network model ID. Version 1 hashes sorted tensor names, shapes, dtypes and little-endian bytes, together with the architecture, tokenizer and parent network model. It validates existing Safetensors checkpoints before hashing. Timestamps, optimizer state and random state remain part of local checkpoint integrity.
+
+The two-member policy binds each Ed25519 approval to the same candidate and evaluation policy. Local evaluation rebuilds the candidate from both signed updates and checks the exact network model ID. The primary independent dataset must improve and any configured additional regression dataset must match or improve its parent loss. Local vote records prevent the same registry from signing conflicting children. Split votes or an unavailable validator can block the round. The registry uses a process lock and atomic, durable file replacement. A dashboard started with the registry reloads the selected model for inference and selects that model for new training jobs. Rollback changes the local selection.
+
+The registry requires local files and explicit activation. Generation discovery, checkpoint transport, peer-service generation switching, and continuous rounds still require integration with the network.

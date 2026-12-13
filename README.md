@@ -185,3 +185,19 @@ The default configuration is intentionally small for a CPU-only demonstration. U
 - Neural updates remain local artifacts. The initial Holochain layer carries small authored metadata records and validation/index links, not model tensors or datasets.
 
 Read ARCHITECTURE.md, TRAINING.md, SECURITY.md, RESEARCH.md, and ROADMAP.md before extending the protocol.
+
+## Experimental local generation registry
+
+The registry prototype is opt-in. Configure two trusted full signing IDs and a prepared independent evaluation dataset. Use the same datasets, in the same order, on each validator. Additional `--evaluation-dataset` arguments act as historical regression checks.
+
+    velveteen generation --registry artifacts/active-model.json init \
+      --seed-run artifacts/seed-run --member "$AGENT_A" --member "$AGENT_B" \
+      --evaluation-dataset data/processed/holdout
+    velveteen generation --registry artifacts/active-model.json status
+
+Set `AGENT_A` and `AGENT_B` to the two signing IDs first. Add `--active-registry artifacts/active-model.json` to the dashboard's serve command to follow the selected checkpoint. The experimental `evaluate` command takes `--run`, `--identity`, the configured `--evaluation-dataset` files, and both `--contribution` directories. It independently rebuilds and evaluates the candidate and prints a signed approval as JSON. With two matching approval files and the local candidate, use:
+
+    velveteen generation --registry artifacts/active-model.json activate \
+      --run "$CANDIDATE_RUN" --approval approval-a.json --approval approval-b.json
+
+Use `rollback --model-id "$PREVIOUS_MODEL_ID"` under the same registry to restore a previously verified local checkpoint. The peer service still requires an explicitly configured base, and generation manifests and checkpoints are not yet exchanged by Holochain. Keep this prototype separate from live multi-node cumulative training until those paths are integrated.

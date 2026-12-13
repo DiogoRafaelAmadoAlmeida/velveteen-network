@@ -45,3 +45,7 @@ The current zomes reject updates and deletes to provenance/contribution entries 
 ## Reversibility and deletion
 
 Checkpoint rollback selects a prior artifact. It does not retract copies held by peers and does not guarantee machine unlearning. Future deletion workflows need to name affected datasets and descendant branches, report retained copies, and distinguish retraining from approximate parameter editing.
+
+## Local two-validator generation prototype
+
+Enable the registry only with two explicitly trusted signing IDs. Both signatures must cover the same canonical model and parent, contribution IDs, and evaluation policy. The local evaluator rebuilds the aggregate from signed contributions and checks its weights. Its data-ID check helps catch reuse of the training dataset but cannot prove that two corpora contain no overlapping text. Use independent held-out and historical regression data. The registry trusts the local filesystem and signing keys. Copying a key to another registry can bypass local vote locking, and one unavailable validator blocks acceptance. The prototype provides neither Byzantine fault tolerance nor Sybil resistance. Signed model updates can reveal information about training data.

@@ -1,0 +1,279 @@
+"""Versioned model identities and local activation records for the two-node pilot."""
+from __future__ import annotations
+
+import fcntl
+import json
+import math
+import os
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from .checkpoint import load_checkpoint, read_checkpoint_metadata
+from .config import ModelConfig
+from .dataset import canonical_json, sha256_bytes
+from .identity import agent_id_from_public_key, load_identity, public_key_bytes, verify_signature
+from .model import VelveteenLM
+from .tokenizer import ByteBPETokenizer
+
+MODEL_ID_VERSION = 1
+APPROVAL_DOMAIN = b"velveteen-model-approval-v1\n"
+
+
+def _id(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 71 and value.startswith("sha256:") and all(
+        char in "0123456789abcdef" for char in value[7:]
+    )
+
+
+def model_identity(run: Path, parent: str | None = None) -> dict[str, Any]:
+    """Verify local artifacts and hash canonical weights separately from runtime metadata."""
+    if parent is not None and not _id(parent):
+        raise ValueError("invalid parent network model ID")
+    if sys.byteorder != "little":
+        raise ValueError("network model identity v1 requires a little-endian host")
+    _, metadata = read_checkpoint_metadata(run)
+    config = ModelConfig.from_dict(metadata["model_config"])
+    tokenizer = ByteBPETokenizer.load(run / "tokenizer.json")
+    with torch.random.fork_rng(devices=[]):
+        model = VelveteenLM(config)
+        load_checkpoint(run, model, expected_tokenizer_id=tokenizer.tokenizer_id)
+    tensors = []
+    for name, value in sorted(model.state_dict().items()):
+        raw = bytes(value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy())
+        tensors.append({
+            "name": name, "dtype": str(value.dtype), "shape": list(value.shape), "sha256": sha256_bytes(raw),
+        })
+    content = {
+        "version": MODEL_ID_VERSION,
+        "architecture": config.to_dict(),
+        "tokenizer_id": tokenizer.tokenizer_id,
+        "weight_hash": "sha256:" + sha256_bytes(canonical_json(tensors)),
+        "parent_model_id": parent,
+    }
+    return {
+        **content,
+        "model_id": "sha256:" + sha256_bytes(canonical_json(content)),
+        "checkpoint_id": metadata["checkpoint_id"],
+    }
+
+
+def sign_approval(manifest: dict[str, Any], identity: Path, losses: list[dict[str, Any]]) -> dict[str, Any]:
+    key = load_identity(identity)
+    public = public_key_bytes(key)
+    statement = {"manifest": manifest, "losses": losses}
+    return {
+        "public_key": public.hex(), "losses": losses,
+        "signature": key.sign(APPROVAL_DOMAIN + canonical_json(statement)).hex(),
+    }
+
+
+def verify_approvals(
+    manifest: dict[str, Any], approvals: list[dict[str, Any]], members: set[str],
+) -> None:
+    """Require unanimous pilot signatures over one manifest and each signer's evidence."""
+    if len(members) != 2 or not all(_id(member) for member in members):
+        raise ValueError("pilot policy requires two trusted validator IDs")
+    if len(approvals) != 2:
+        raise ValueError("both trusted validators must approve")
+    approved = set()
+    for approval in approvals:
+        public = bytes.fromhex(approval["public_key"])
+        agent = agent_id_from_public_key(public)
+        if agent not in members or agent in approved:
+            raise ValueError("unknown or duplicate validator")
+        losses = approval["losses"]
+        verify_signature(public, bytes.fromhex(approval["signature"]),
+                         APPROVAL_DOMAIN + canonical_json({"manifest": manifest, "losses": losses}))
+        expected = manifest["evaluation_dataset_ids"]
+        if not expected or len(losses) != len(expected):
+            raise ValueError("missing evaluation results")
+        for index, (loss, dataset) in enumerate(zip(losses, expected, strict=True)):
+            before, after = loss["parent_loss"], loss["candidate_loss"]
+            if loss["dataset_id"] != dataset or not all(
+                type(value) in (float, int) and math.isfinite(value) and value >= 0
+                for value in (before, after)
+            ):
+                raise ValueError("invalid evaluation evidence")
+            if (index == 0 and before - after < 1e-6) or (index > 0 and after > before):
+                raise ValueError("candidate failed the improvement or historical regression gate")
+        approved.add(agent)
+
+
+class ActiveModelRegistry:
+    """Serialize activation and rollback while retaining immutable checkpoint paths."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.lock_path = path.with_suffix(path.suffix + ".lock")
+
+    def read(self) -> dict[str, Any]:
+        state = json.loads(self.path.read_text(encoding="utf-8"))
+        if state.get("version") != 1:
+            raise ValueError("unsupported active model registry version")
+        return state
+
+    def _write(self, state: dict[str, Any]) -> None:
+        fd, name = tempfile.mkstemp(prefix=".active-model-", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(canonical_json(state) + b"\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name, self.path)
+            directory = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            Path(name).unlink(missing_ok=True)
+
+    def initialize(self, seed_run: Path, members: set[str], evaluation_dataset_ids: list[str]) -> dict[str, Any]:
+        if len(members) != 2 or not all(_id(member) for member in members):
+            raise ValueError("pilot policy requires two trusted validator IDs")
+        if not evaluation_dataset_ids or len(set(evaluation_dataset_ids)) != len(evaluation_dataset_ids) or not all(
+            _id(dataset) for dataset in evaluation_dataset_ids
+        ):
+            raise ValueError("configure distinct evaluation dataset IDs")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if self.path.exists():
+                raise FileExistsError("active registry already exists")
+            seed = {**model_identity(seed_run), "run": str(seed_run.resolve()), "generation": 0}
+            state = {
+                "version": 1, "members": sorted(members), "evaluation_dataset_ids": evaluation_dataset_ids,
+                "seed": seed, "active": seed, "previous": None, "history": [],
+            }
+            self._write(state)
+            return state
+
+    def evaluate_and_sign(self, run: Path, identity_path: Path, datasets: list[Path], contributions: list[Path]) -> dict[str, Any]:
+        from .dataset import load_prepared_dataset
+        from .federation import _validation_loss, aggregate_contributions
+
+        with self.lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.read()
+            active = state["active"]
+            signer = agent_id_from_public_key(public_key_bytes(load_identity(identity_path)))
+            if signer not in state["members"]:
+                raise ValueError("the local signing identity is not a trusted validator")
+            candidate = model_identity(run, active["model_id"])
+            _, metadata = read_checkpoint_metadata(run)
+            round_manifest = json.loads((run / "round_manifest.json").read_text(encoding="utf-8"))
+            contributors = round_manifest["contributors"]
+            if len(contributors) != 2 or {row["agent_id"] for row in contributors} != set(state["members"]):
+                raise ValueError("candidate round must contain both trusted contributors")
+            if (
+                metadata["parent_checkpoint_ids"] != [active["checkpoint_id"]]
+                or candidate["architecture"] != active["architecture"]
+                or candidate["tokenizer_id"] != active["tokenizer_id"]
+                or round_manifest["checkpoint_id"] != candidate["checkpoint_id"]
+                or round_manifest["method"] != "uniform-mean-model-delta-v1"
+            ):
+                raise ValueError("candidate checkpoint or round metadata has incompatible lineage")
+            prepared = [load_prepared_dataset(path) for path in datasets]
+            if [item.manifest["dataset_id"] for item in prepared] != state["evaluation_dataset_ids"]:
+                raise ValueError("evaluation dataset IDs differ from the registry policy")
+            if {row["dataset_id"] for row in contributors} & set(state["evaluation_dataset_ids"]):
+                raise ValueError("evaluation must use datasets separate from contribution training")
+            with tempfile.TemporaryDirectory(prefix="velveteen-verify-round-") as directory:
+                rebuilt = Path(directory) / "candidate"
+                aggregate_contributions(
+                    base_run=Path(active["run"]), contribution_dirs=contributions,
+                    trusted_agent_ids=set(state["members"]), evaluation_dataset_dir=datasets[0],
+                    output_dir=rebuilt, max_regression=0,
+                )
+                rebuilt_manifest = json.loads((rebuilt / "round_manifest.json").read_text(encoding="utf-8"))
+                if (model_identity(rebuilt, active["model_id"])["model_id"] != candidate["model_id"]
+                        or rebuilt_manifest["contributors"] != contributors):
+                    raise ValueError("candidate weights or provenance differ from the locally verified aggregation")
+            config = ModelConfig.from_dict(candidate["architecture"])
+            tokenizer = ByteBPETokenizer.load(run / "tokenizer.json")
+            with torch.random.fork_rng(devices=[]):
+                parent_model = VelveteenLM(config)
+                load_checkpoint(active["run"], parent_model, expected_tokenizer_id=tokenizer.tokenizer_id)
+                model = VelveteenLM(config)
+                load_checkpoint(run, model, expected_tokenizer_id=tokenizer.tokenizer_id)
+            losses = []
+            for index, dataset in enumerate(prepared):
+                before = _validation_loss(parent_model, dataset, tokenizer)
+                after = _validation_loss(model, dataset, tokenizer)
+                if (index == 0 and before - after < 1e-6) or (index > 0 and after > before):
+                    raise ValueError(f"evaluation dataset {index + 1} rejected the candidate: {before:.6f} -> {after:.6f}")
+                losses.append({"dataset_id": dataset.manifest["dataset_id"],
+                               "parent_loss": before, "candidate_loss": after})
+            manifest = {
+                **{key: value for key, value in candidate.items() if key != "checkpoint_id"},
+                "policy": "unanimous-pilot-v1", "generation": active["generation"] + 1,
+                "evaluation_dataset_ids": state["evaluation_dataset_ids"],
+                "aggregation": round_manifest["method"],
+                "contributors": sorted(
+                    ({"agent_id": row["agent_id"], "contribution_id": row["contribution_id"]}
+                     for row in contributors), key=lambda row: row["agent_id"],
+                ),
+            }
+            vote_key = active["model_id"] + "/" + signer
+            vote = "sha256:" + sha256_bytes(canonical_json(manifest))
+            votes = state.setdefault("votes", {})
+            if vote_key in votes and votes[vote_key] != vote:
+                raise ValueError("validator already signed a different candidate for this parent")
+            votes[vote_key] = vote
+            self._write(state)
+            return {"manifest": manifest, "approval": sign_approval(manifest, identity_path, losses)}
+
+    def activate(self, run: Path, manifest: dict[str, Any], approvals: list[dict[str, Any]]) -> dict[str, Any]:
+        with self.lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.read()
+            active = state["active"]
+            parent = active["model_id"]
+            if any(event["action"] == "activate" and event["from"] == parent for event in state["history"]):
+                raise ValueError("a child of this generation was already accepted; rollback is local")
+            identity = model_identity(run, parent)
+            _, metadata = read_checkpoint_metadata(run)
+            if (
+                manifest.get("policy") != "unanimous-pilot-v1"
+                or manifest.get("generation") != active["generation"] + 1
+                or manifest.get("evaluation_dataset_ids") != state["evaluation_dataset_ids"]
+                or any(manifest.get(field) != value for field, value in identity.items() if field != "checkpoint_id")
+                or identity["architecture"] != active["architecture"]
+                or identity["tokenizer_id"] != active["tokenizer_id"]
+                or metadata["parent_checkpoint_ids"] != [active["checkpoint_id"]]
+            ):
+                raise ValueError("candidate does not match the active lineage and evaluation policy")
+            contributors = manifest.get("contributors", [])
+            if (manifest.get("aggregation") != "uniform-mean-model-delta-v1"
+                    or len(contributors) != 2
+                    or {row["agent_id"] for row in contributors} != set(state["members"])
+                    or any(not _id(row["contribution_id"]) for row in contributors)
+                    or len({row["contribution_id"] for row in contributors}) != 2):
+                raise ValueError("invalid candidate contribution lineage")
+            verify_approvals(manifest, approvals, set(state["members"]))
+            selected = {**identity, "run": str(run.resolve()), "generation": manifest["generation"]}
+            state["history"].append({"action": "activate", "from": parent, "model": selected,
+                                     "manifest": manifest, "approvals": approvals})
+            state.update(previous=active, active=selected)
+            self._write(state)
+            return selected
+
+    def rollback(self, model_id: str) -> dict[str, Any]:
+        with self.lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.read()
+            models = [state["seed"], *(entry["model"] for entry in state["history"])]
+            selected = next((model for model in models if model["model_id"] == model_id), None)
+            if selected is None or selected["generation"] >= state["active"]["generation"]:
+                raise ValueError("rollback requires an earlier accepted model")
+            verified = model_identity(Path(selected["run"]), selected["parent_model_id"])
+            if any(selected.get(field) != value for field, value in verified.items()):
+                raise ValueError("rollback checkpoint no longer matches the verified model")
+            state["history"].append({"action": "rollback", "from": state["active"]["model_id"], "model": selected})
+            state.update(previous=state["active"], active=selected)
+            self._write(state)
+            return selected

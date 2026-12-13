@@ -20,6 +20,25 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="velveteen", description="Train and inspect the local Velveteen prototype")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    generation = commands.add_parser("generation", help="inspect and manage the local pilot generation registry")
+    generation.add_argument("--registry", type=Path, required=True)
+    actions = generation.add_subparsers(dest="generation_action", required=True)
+    initialize = actions.add_parser("init")
+    initialize.add_argument("--seed-run", type=Path, required=True)
+    initialize.add_argument("--member", action="append", required=True)
+    initialize.add_argument("--evaluation-dataset", type=Path, action="append", required=True)
+    actions.add_parser("status")
+    evaluate = actions.add_parser("evaluate")
+    evaluate.add_argument("--run", type=Path, required=True)
+    evaluate.add_argument("--contribution", type=Path, action="append", required=True)
+    evaluate.add_argument("--identity", type=Path, required=True)
+    evaluate.add_argument("--evaluation-dataset", type=Path, action="append", required=True)
+    activate = actions.add_parser("activate")
+    activate.add_argument("--run", type=Path, required=True)
+    activate.add_argument("--approval", type=Path, action="append", required=True)
+    rollback = actions.add_parser("rollback")
+    rollback.add_argument("--model-id", required=True)
+
     prepare = commands.add_parser("prepare-dataset", help="clean, split, and hash one text file")
     prepare.add_argument("input", type=Path)
     prepare.add_argument("output", type=Path)
@@ -80,6 +99,7 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--aggregate-evaluation-dataset", type=Path, help="enable candidate creation using this prepared evaluation dataset")
     serve.add_argument("--aggregate-trusted-agent", action="append", default=[], help="allow a peer's signed updates in automatic candidate rounds")
     serve.add_argument("--aggregate-output", type=Path, default=Path("artifacts/rounds"), help="directory for evaluated candidate checkpoints")
+    serve.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
     serve.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
     serve.add_argument("--contribution-output", type=Path, default=Path("artifacts/dashboard-contributions"))
     serve.add_argument("--shared-dir", type=Path, default=Path("artifacts/peer-shared"))
@@ -285,6 +305,28 @@ def _generate(args: argparse.Namespace) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "generation":
+        from .generations import ActiveModelRegistry
+
+        registry = ActiveModelRegistry(args.registry)
+        if args.generation_action == "init":
+            result = registry.initialize(args.seed_run, set(args.member), [
+                load_prepared_dataset(path).manifest["dataset_id"] for path in args.evaluation_dataset
+            ])
+        elif args.generation_action == "status":
+            result = registry.read()
+        elif args.generation_action == "evaluate":
+            result = registry.evaluate_and_sign(args.run, args.identity, args.evaluation_dataset, args.contribution)
+        elif args.generation_action == "activate":
+            envelopes = [json.loads(path.read_text(encoding="utf-8")) for path in args.approval]
+            manifest = envelopes[0]["manifest"]
+            if any(envelope["manifest"] != manifest for envelope in envelopes):
+                raise ValueError("validator manifests disagree")
+            result = registry.activate(args.run, manifest, [envelope["approval"] for envelope in envelopes])
+        else:
+            result = registry.rollback(args.model_id)
+        print(json.dumps(result, indent=2))
+        return 0
     if args.command == "prepare-dataset":
         result = prepare_dataset(
             args.input,
@@ -338,6 +380,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             aggregation_dataset=args.aggregate_evaluation_dataset,
             aggregation_agents=frozenset(args.aggregate_trusted_agent),
             aggregation_output=args.aggregate_output,
+            active_registry=args.active_registry,
         )
         return 0
     if args.command == "identity":

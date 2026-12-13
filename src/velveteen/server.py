@@ -23,6 +23,7 @@ import torch
 
 from .checkpoint import load_checkpoint, read_checkpoint_metadata
 from .config import ModelConfig, TrainingConfig
+from .generations import ActiveModelRegistry
 from .model import VelveteenLM
 from .tokenizer import ByteBPETokenizer
 
@@ -50,6 +51,7 @@ class ModelRuntime:
     tokenizer: ByteBPETokenizer
     metadata: dict[str, Any]
     generation_lock: threading.Lock
+    run_dir: Path
 
     @classmethod
     def load(cls, run_dir: Path) -> ModelRuntime:
@@ -71,7 +73,7 @@ class ModelRuntime:
         if isinstance(thread_count, bool) or not isinstance(thread_count, int):
             thread_count = 1
         torch.set_num_threads(max(1, min(thread_count, 8)))
-        return cls(model, tokenizer, metadata, threading.Lock())
+        return cls(model, tokenizer, metadata, threading.Lock(), run_dir)
 
     def generate(
         self,
@@ -124,6 +126,7 @@ class ContributionService:
         aggregation_dataset: Path | None = None,
         aggregation_agents: frozenset[str] = frozenset(),
         aggregation_output: Path = Path("artifacts/rounds"),
+        model_registry: ActiveModelRegistry | None = None,
     ) -> None:
         self.base_run = base_run.expanduser()
         self.dataset_dir = dataset_dir.expanduser() if dataset_dir is not None else None
@@ -142,6 +145,7 @@ class ContributionService:
         self.aggregation_dataset = aggregation_dataset
         self.aggregation_agents = aggregation_agents
         self.aggregation_output = aggregation_output
+        self.model_registry = model_registry
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
         self._join_job: dict[str, Any] = {"status": "idle"}
@@ -380,7 +384,7 @@ class ContributionService:
             if self._job.get("id") == job_id:
                 self._job.update(values)
 
-    def _aggregate_after_training(self, bundle_dir: Path, bundle: dict[str, Any]) -> dict[str, Any]:
+    def _aggregate_after_training(self, bundle_dir: Path, bundle: dict[str, Any], base_run: Path) -> dict[str, Any]:
         from .federation import aggregate_contributions
         from .peer_transport import _bundle_manifest
 
@@ -414,7 +418,7 @@ class ContributionService:
         _, peer_bundle = max(peer_updates.values())
         output = self.aggregation_output / bundle["contribution_id"].removeprefix("sha256:")
         result = aggregate_contributions(
-            base_run=self.base_run,
+            base_run=base_run,
             contribution_dirs=[bundle_dir, peer_bundle],
             trusted_agent_ids=set(self.aggregation_agents) | {local_agent},
             evaluation_dataset_dir=self.aggregation_dataset,
@@ -432,6 +436,12 @@ class ContributionService:
             from .federation import create_contribution
             from .peer_transport import peer_registration_status, publish_contribution_bundle
 
+            base_run = Path(self.model_registry.read()["active"]["run"]) if self.model_registry else self.base_run
+            if self.model_registry:
+                active = self.model_registry.read()["active"]
+                checkpoint_id = read_checkpoint_metadata(base_run)[1]["checkpoint_id"]
+                if active["run"] != str(base_run.resolve()) or active["checkpoint_id"] != checkpoint_id:
+                    raise ValueError("the active model changed before training began; retry the training job")
             client = self._client()
             registration = peer_registration_status(identity_path=self.identity_path, holochain=client)
             if registration.get("status") != "connected":
@@ -439,7 +449,7 @@ class ContributionService:
             self._set_job(job_id, status="running", phase="training", message="Training the signed update on this machine.")
             bundle_dir = self.output_dir / job_id
             bundle = create_contribution(
-                base_run=self.base_run,
+                base_run=base_run,
                 dataset_dir=self.dataset_dir,
                 identity_path=self.identity_path,
                 output_dir=bundle_dir,
@@ -449,7 +459,7 @@ class ContributionService:
             self._set_job(job_id, phase="sharing", message="Sharing the signed update over Holochain and publishing its provenance.")
             published = publish_contribution_bundle(
                 bundle_dir=bundle_dir,
-                base_run=self.base_run,
+                base_run=base_run,
                 identity_path=self.identity_path,
                 share_dir=self.shared_dir,
                 holochain=client,
@@ -460,7 +470,7 @@ class ContributionService:
                 try:
                     deadline = time.monotonic() + 120
                     while True:
-                        aggregation = self._aggregate_after_training(bundle_dir, bundle)
+                        aggregation = self._aggregate_after_training(bundle_dir, bundle, base_run)
                         if aggregation["status"] != "waiting" or time.monotonic() >= deadline:
                             break
                         self._set_job(job_id, message="Waiting for a compatible signed update from a trusted peer.")
@@ -496,11 +506,27 @@ class LocalHTTPServer(ThreadingHTTPServer):
         runtime: ModelRuntime,
         network_status_file: Path,
         contribution_service: ContributionService | None = None,
+        model_registry: ActiveModelRegistry | None = None,
     ) -> None:
-        self.runtime = runtime
+        self._runtime = runtime
+        self._runtime_lock = threading.Lock()
+        self.model_registry = model_registry
         self.network_status_file = network_status_file.expanduser()
         self.contribution_service = contribution_service
         super().__init__(("127.0.0.1", port), LocalRequestHandler)
+
+    @property
+    def runtime(self) -> ModelRuntime:
+        if self.model_registry is None:
+            return self._runtime
+        with self._runtime_lock:
+            active = self.model_registry.read()["active"]
+            if self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
+                runtime = ModelRuntime.load(Path(active["run"]))
+                if runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
+                    raise ValueError("active checkpoint does not match the registry")
+                self._runtime = runtime
+            return self._runtime
 
 
 class LocalRequestHandler(BaseHTTPRequestHandler):
@@ -589,6 +615,9 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     or not isinstance(checkpoint_id, str)
                     or not checkpoint_id.startswith("sha256:") or len(checkpoint_id) != 71):
                 return offline
+            if self.server.model_registry and checkpoint_id != self.server.model_registry.read()["active"]["checkpoint_id"]:
+                return {**offline, "status": "incompatible", "checkpoint_id": checkpoint_id,
+                        "updated_at_unix_seconds": updated}
             if valid_until <= int(time.time()):
                 return {
                     **offline,
@@ -639,21 +668,29 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/health":
+            try:
+                runtime = self.runtime
+            except (OSError, ValueError, RuntimeError) as exc:
+                self._send_error_json(503, "active_model_unavailable", str(exc)[:300])
+                return
+            active = self.server.model_registry.read()["active"] if self.server.model_registry else None
             self._send_json(200, {
                 "status": "ready",
-                "checkpoint_id": self.runtime.metadata.get("checkpoint_id"),
-                "step": self.runtime.metadata.get("step"),
-                "dataset_id": self.runtime.metadata.get("dataset_id"),
+                "checkpoint_id": runtime.metadata.get("checkpoint_id"),
+                "generation": active["generation"] if active and active["checkpoint_id"] == runtime.metadata["checkpoint_id"] else None,
+                "network_model_id": active["model_id"] if active and active["checkpoint_id"] == runtime.metadata["checkpoint_id"] else None,
+                "step": runtime.metadata.get("step"),
+                "dataset_id": runtime.metadata.get("dataset_id"),
                 "network": self._network_status(),
                 "training_available": (
                     self.server.contribution_service is not None
                     and self.server.contribution_service.dataset_dir is not None
                 ),
                 "model": {
-                    "architecture": self.runtime.model.config.architecture_version,
-                    "context_length": self.runtime.model.config.context_length,
-                    "vocab_size": self.runtime.model.config.vocab_size,
-                    "parameters": self.runtime.model.parameter_count(),
+                    "architecture": runtime.model.config.architecture_version,
+                    "context_length": runtime.model.config.context_length,
+                    "vocab_size": runtime.model.config.vocab_size,
+                    "parameters": runtime.model.parameter_count(),
                 },
             })
             return
@@ -734,7 +771,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             raise RequestError(400, "invalid_option", f"{field} must be a number from {minimum} to {maximum}.")
         return number
 
-    def _generation_options(self, body: dict[str, Any]) -> dict[str, Any]:
+    def _generation_options(self, body: dict[str, Any], runtime: ModelRuntime) -> dict[str, Any]:
         top_k_value = body.get("top_k", 40)
         if top_k_value is None:
             top_k = None
@@ -744,7 +781,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "top_k",
                 40,
                 1,
-                self.runtime.model.config.vocab_size,
+                runtime.model.config.vocab_size,
             )
         seed_value = body.get("seed")
         seed = None if seed_value is None else self._integer(seed_value, "seed", 0, 0, 2**32 - 1)
@@ -757,14 +794,15 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         }
 
     def _generate_response(self, prompt: str, body: dict[str, Any]) -> dict[str, Any]:
-        options = self._generation_options(body)
-        text, seed, context_tokens = self.runtime.generate(prompt, **options)
+        runtime = self.runtime
+        options = self._generation_options(body, runtime)
+        text, seed, context_tokens = runtime.generate(prompt, **options)
         return {
             "text": text,
             "seed": seed,
-            "checkpoint_id": self.runtime.metadata.get("checkpoint_id"),
+            "checkpoint_id": runtime.metadata.get("checkpoint_id"),
             "context_tokens": context_tokens,
-            "context_length": self.runtime.model.config.context_length,
+            "context_length": runtime.model.config.context_length,
         }
 
     def do_POST(self) -> None:
@@ -868,6 +906,7 @@ def serve(
     aggregation_dataset: Path | None = None,
     aggregation_agents: frozenset[str] = frozenset(),
     aggregation_output: Path = Path("artifacts/rounds"),
+    active_registry: Path | None = None,
 ) -> None:
     if not 1 <= port <= 65_535:
         raise ValueError("port must be between 1 and 65535")
@@ -880,7 +919,11 @@ def serve(
             raise ValueError("automatic aggregation requires a configured dashboard training service")
         if not all(_is_sha256_id(agent) for agent in aggregation_agents):
             raise ValueError("automatic aggregation requires full SHA-256 agent IDs")
-    runtime = ModelRuntime.load(run_dir)
+    registry = ActiveModelRegistry(active_registry) if active_registry else None
+    active = registry.read()["active"] if registry else None
+    runtime = ModelRuntime.load(Path(active["run"]) if active else run_dir)
+    if active and runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
+        raise ValueError("active checkpoint does not match the registry")
     connection_values = (identity_path, admin_url, app_url, app_token_file)
     if any(value is not None for value in connection_values) and not all(value is not None for value in connection_values):
         raise ValueError("dashboard Holochain mode requires identity path, admin/app URLs, and app token file")
@@ -906,8 +949,9 @@ def serve(
             aggregation_dataset=aggregation_dataset,
             aggregation_agents=aggregation_agents,
             aggregation_output=aggregation_output,
+            model_registry=registry,
         )
-    server = LocalHTTPServer(port, runtime, network_status_file, service)
+    server = LocalHTTPServer(port, runtime, network_status_file, service, registry)
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
     print("Local API: http://127.0.0.1:{}/api".format(port), flush=True)
     print(f"Checkpoint: {runtime.metadata.get('checkpoint_id')} (step {runtime.metadata.get('step')})", flush=True)

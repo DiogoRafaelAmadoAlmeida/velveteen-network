@@ -108,7 +108,10 @@ async function loadHealth() {
     state.contextLength = health.model.context_length;
     elements.modelDot.classList.add("ready");
     elements.modelStatus.textContent = "Ready on this machine";
-    elements.modelStep.textContent = `Checkpoint · step ${health.step}`;
+    elements.modelStep.textContent = health.generation == null
+      ? `Checkpoint · step ${health.step}`
+      : `Generation ${health.generation} · step ${health.step}`;
+    elements.modelStep.title = health.network_model_id || health.checkpoint_id || "";
     elements.modelDetail.textContent = `${health.model.parameters.toLocaleString()} parameters · ${health.model.context_length} token context`;
     elements.footerModel.textContent = `Checkpoint step ${health.step} · context ${health.model.context_length}`;
     const { port } = window.location;
