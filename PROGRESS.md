@@ -2,6 +2,12 @@
 
 Updated: 2026-12-13
 
+## Onboarding command and navigation audit
+
+- Moved the dashboard URL out of the copyable command blocks, documented all three connection button states, and clarified repository folders, terminal order, prerequisites, and reuse of the saved identity and renewed token. Both guides now show the tested Python 3.12 interpreter explicitly. The Linux guide explains when to reopen the terminal and links to Holochain's NixOS instructions.
+- All 15 Linux command blocks passed Bash syntax checks, and all 15 macOS blocks passed Zsh 5.9 syntax checks on the Linux development host. HTML Tidy reported no warnings or errors, and all 11 internal link targets resolved. These are static checks.
+- On the Linux development host, 14 Python tests passed with one Apple Silicon-only skip, and the Node test suite passed. Verified the Linux CPU and macOS PyTorch markers in both requirements files and project metadata. The native integration workflow covers training, conductor restart, renewed authentication, and signed exchange.
+
 ## Installation, restart, and dataset validation
 
 - Updated both onboarding guides, README, and TRAINING.md with the three terminal setup, reboot procedure, explicit app token renewal, and bundled or custom dataset preparation. The macOS guide selects the tested Python 3.12 interpreter explicitly.

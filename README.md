@@ -12,9 +12,10 @@ The local Phase 1 proof of concept, browser dashboard/API, signed contributions,
 
 ## Quick start
 
-Requirements: Python 3.12 or newer and a C/C++ runtime supported by PyTorch. Python 3.12 is recommended and tested on native macOS Apple Silicon. On macOS, run `python3.12 --version` and confirm it reports 3.12.x, then use `python3.12 -m venv .venv` as the first command below. Platform markers select `torch==2.15.0+cpu` on Linux and `torch==2.15.0` on macOS; `requirements.lock` pins the transitive Python dependencies.
+Requirements: Python 3.12 or newer and a C/C++ runtime supported by PyTorch. Python 3.12 is recommended and tested on Linux x86_64 and native macOS Apple Silicon. Confirm the interpreter reports 3.12.x before creating the virtual environment. Platform markers select `torch==2.15.0+cpu` on Linux and `torch==2.15.0` on macOS; `requirements.lock` pins the transitive Python dependencies.
 
-    python3 -m venv .venv
+    python3.12 --version
+    python3.12 -m venv .venv
     . .venv/bin/activate
     python -m pip install --upgrade pip
     python -m pip install -r requirements.lock
