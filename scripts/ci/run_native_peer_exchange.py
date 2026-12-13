@@ -67,7 +67,7 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
 
 def sandbox_conductor_pids(sandbox_home: Path, *, diagnose: bool = False) -> list[int]:
     result = checked(["ps", "-axww", "-o", "pid=,command="])
-    conductor_root = str((sandbox_home / "conductors").resolve())
+    conductor_root = (sandbox_home / "conductors").resolve()
     pids: list[int] = []
     holochain_commands: list[str] = []
     for line in result.stdout.splitlines():
@@ -76,9 +76,10 @@ def sandbox_conductor_pids(sandbox_home: Path, *, diagnose: bool = False) -> lis
             continue
         if "holochain" in parts[1].lower():
             holochain_commands.append(parts[1])
-        if conductor_root not in parts[1]:
+        command, separator, config = parts[1].partition(" --config-path ")
+        if not separator or not Path(config).resolve().is_relative_to(conductor_root):
             continue
-        executable = Path(parts[1].split(maxsplit=1)[0]).name.lower()
+        executable = Path(command.split(maxsplit=1)[0]).name.lower()
         if executable == "holochain":
             pids.append(int(parts[0]))
     if diagnose and not pids:
@@ -129,6 +130,24 @@ def wait_for_port(process: subprocess.Popen[bytes], port: int, timeout: int = 18
         except OSError:
             time.sleep(2)
     raise TimeoutError(f"Holochain sandbox did not open port {port} within {timeout}s")
+
+
+def wait_for_shutdown_ports(timeout: int = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while True:
+        occupied = []
+        for port in (8888, 8889):
+            for host in ("127.0.0.1", "::1"):
+                try:
+                    with socket.create_connection((host, port), timeout=1):
+                        occupied.append(f"{host}:{port}")
+                except OSError:
+                    continue
+        if not occupied:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Conductor listeners still occupied after shutdown: {', '.join(occupied)}")
+        time.sleep(0.25)
 
 
 def sandbox_command(sandbox_home: Path, *, network_seed: str) -> list[str]:
@@ -364,10 +383,7 @@ def main() -> int:
         registration = join_peer(identity_path, token_path)
         identity_digest = hashlib.sha256(identity_path.read_bytes()).digest()
         stop_sandbox_conductor(conductor, sandbox_home)
-        for port in (8888, 8889):
-            with socket.socket() as probe:
-                if probe.connect_ex(("127.0.0.1", port)) == 0:
-                    raise RuntimeError(f"Conductor port {port} is still occupied after shutdown")
+        wait_for_shutdown_ports()
         conductor = start_sandbox_process(
             ["hc", "sandbox", "--piped", "--force-admin-ports=8888", "run", "--all"],
             sandbox_home,
