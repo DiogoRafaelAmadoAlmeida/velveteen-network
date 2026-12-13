@@ -61,6 +61,10 @@
               <button class="training-button" id="training-button" type="button" disabled><span>Train Velveteen now</span><span aria-hidden="true">↗</span></button>
             </div>
             <p class="contribution-status" id="contribution-status" role="status" aria-live="polite">Connect a local Holochain app and configure a prepared dataset to enable training.</p>
+            <div class="join-action-row" id="learning-row" hidden>
+              <p id="learning-status" role="status"></p>
+              <button class="connect-button" id="learning-toggle" type="button">Pause learning</button>
+            </div>
             <details class="join-help">
               <summary>How Holochain sign-in works</summary>
               <p>Holochain credentials stay in the local conductor on this computer. Velveteen never asks you to paste a private key, seed phrase, or app token into a webpage. Create a local signing identity and publish its profile to the shared Holochain DHT.</p>

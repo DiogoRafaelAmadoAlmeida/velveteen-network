@@ -64,3 +64,20 @@ def test_registry_identity_activation_and_live_runtime_rollback(tmp_path):
         assert server.runtime.metadata["checkpoint_id"] == checkpoint
     finally:
         server.server_close()
+
+
+def test_approval_is_bound_to_exact_manifest_and_metrics(tmp_path):
+    from cryptography.exceptions import InvalidSignature
+
+    from velveteen.generations import verify_approval_signature
+
+    key = tmp_path / "validator"
+    member = create_identity(key)["agent_id"]
+    manifest = {"model_id": "sha256:" + "a" * 64}
+    losses = [{"parent_loss": 2.0, "candidate_loss": 1.0}]
+    vote = sign_approval(manifest, key, losses)
+    assert verify_approval_signature(manifest, vote) == member
+    with pytest.raises(InvalidSignature):
+        verify_approval_signature({"model_id": "sha256:" + "b" * 64}, vote)
+    with pytest.raises(InvalidSignature):
+        verify_approval_signature(manifest, {**vote, "losses": [{"candidate_loss": 0.1}]})

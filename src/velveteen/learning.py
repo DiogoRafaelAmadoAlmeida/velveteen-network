@@ -1,6 +1,7 @@
 """Bounded two-member learning driven by the Holochain peer loop."""
 from __future__ import annotations
 
+import fcntl
 import json
 import time
 from pathlib import Path
@@ -11,7 +12,7 @@ from cryptography.exceptions import InvalidSignature
 from .config import TrainingConfig
 from .dataset import canonical_json, load_prepared_dataset
 from .federation import aggregate_contributions, create_contribution
-from .generations import ActiveModelRegistry, model_identity, verify_approvals
+from .generations import ActiveModelRegistry, model_identity, verify_approval_signature, verify_approvals
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .peer_transport import _bundle_manifest, _profile_map, publish_contribution_bundle
 
@@ -45,6 +46,15 @@ class Learning:
             raise ValueError("training and evaluation datasets must be independent")
 
     def tick(self, client: Any, shared: Path) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        with self.registry.path.with_suffix(".learner.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            self._tick(client, shared)
+
+    def _tick(self, client: Any, shared: Path) -> None:
         state = self.registry.read()
         active = state["active"]
         parent = active["model_id"]
@@ -54,6 +64,11 @@ class Learning:
             return
         if self.registry.path.stat().st_mtime + self.cooldown > time.time() and state["history"]:
             return
+        if (self.root / parent[7:] / "rejected").exists():
+            return
+        usage = sum(path.stat().st_size for path in self.root.rglob("*") if path.is_file())
+        if usage >= 512 * 1024 * 1024:
+            raise ValueError("learning storage limit reached; archive old artifacts before resuming")
         base = Path(active["run"])
         root = self.root / parent[7:]
         root.mkdir(parents=True, exist_ok=True)
@@ -72,7 +87,6 @@ class Learning:
                 holochain=client, network_parent_id=parent,
             )
             published.touch()
-        contribution = _bundle_manifest(local, verify_delta=False)
         peer = next(iter(self.members - {self.agent}))
         records = client.list_contributions(parent)
         profiles = _profile_map(client.list_peer_profiles())
@@ -102,8 +116,6 @@ class Learning:
             return
         candidate = root / "candidate"
         rejected = root / "rejected"
-        if rejected.exists():
-            return
         bundles = [local, remote[0]]
         vote_path = root / "vote.json"
         if not vote_path.exists():
@@ -128,21 +140,28 @@ class Learning:
         client.call("publish-generation-vote", vote={
             "parent_model_id": parent, "envelope_json": canonical_json(envelope).decode("utf-8"),
         })
-        if peer not in profiles:
-            return
         votes = {}
+        conflict = False
         for record in client.call("list-generation-votes", parent_model_id=parent):
             if record["author"] != profiles[peer]["holochain_agent_pubkey"]:
                 continue
             try:
                 remote_vote = json.loads(record["envelope_json"])
-                if remote_vote["manifest"] != manifest:
-                    continue
                 approval = remote_vote["approval"]
+                remote_manifest = remote_vote["manifest"]
+                if verify_approval_signature(remote_manifest, approval) != peer:
+                    continue
+                if remote_manifest.get("parent_model_id") != parent:
+                    continue
+                if remote_manifest != manifest:
+                    conflict = True
+                    continue
                 verify_approvals(manifest, [envelope["approval"], approval], self.members)
                 votes[approval["signature"]] = approval
             except (InvalidSignature, KeyError, TypeError, ValueError):
                 continue
+        if conflict:
+            raise ValueError("trusted validator signed a conflicting candidate for the active parent")
         if not votes:
             return
         if model_identity(candidate, parent)["model_id"] != manifest["model_id"]:

@@ -694,6 +694,25 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 },
             })
             return
+        if path == "/api/learning":
+            registry = self.server.model_registry
+            if registry is None:
+                self._send_json(200, {"configured": False})
+                return
+            state = registry.read()
+            self._send_json(200, {
+                "configured": True,
+                "paused": registry.path.with_suffix(".paused").exists(),
+                "generation": state["active"]["generation"],
+                "parent_model_id": state["active"]["parent_model_id"],
+                "history": [
+                    {"action": event["action"], "generation": event["model"]["generation"],
+                     "model_id": event["model"]["model_id"],
+                     "losses": [vote["losses"] for vote in event.get("approvals", [])]}
+                    for event in state["history"]
+                ],
+            })
+            return
         if path == "/api/peer":
             service = self.server.contribution_service
             if service is None:
@@ -810,11 +829,25 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
             return
         path = urlsplit(self.path).path
-        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/peer/join", "/api/peer/disconnect"}:
+        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/peer/join", "/api/peer/disconnect", "/api/learning"}:
             self._send_error_json(404, "not_found", "No local API route matches this path.")
             return
         try:
             body = self._read_json()
+            if path == "/api/learning":
+                registry = self.server.model_registry
+                if registry is None:
+                    raise RequestError(409, "learning_unconfigured", "Configure an active model registry first.")
+                paused = body.get("paused")
+                if not isinstance(paused, bool):
+                    raise RequestError(400, "invalid_setting", "Specify whether to pause learning.")
+                marker = registry.path.with_suffix(".paused")
+                if paused:
+                    marker.touch()
+                else:
+                    marker.unlink(missing_ok=True)
+                self._send_json(200, {"paused": paused})
+                return
             if path == "/api/peer/disconnect":
                 service = self.server.contribution_service
                 if service is None:

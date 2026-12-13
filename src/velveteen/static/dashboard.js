@@ -381,3 +381,42 @@ document.querySelectorAll(".suggestion").forEach((button) => {
 renderHistory();
 loadHealth();
 loadContributionStatus();
+
+const learningRow = document.querySelector("#learning-row");
+const learningStatus = document.querySelector("#learning-status");
+const learningToggle = document.querySelector("#learning-toggle");
+let learningPaused = false;
+
+async function refreshLearning() {
+  const response = await fetch("/api/learning");
+  if (!response.ok) return;
+  const data = await response.json();
+  learningRow.style.display = data.configured ? "flex" : "none";
+  if (!data.configured) return;
+  learningRow.hidden = false;
+  learningPaused = data.paused;
+  learningToggle.textContent = learningPaused ? "Resume learning" : "Pause learning";
+  const accepted = data.history.filter(event => event.action === "activate");
+  const loss = accepted.at(-1)?.losses?.[0]?.[0]?.candidate_loss;
+  const history = loss == null ? "" : ` · latest accepted loss ${loss.toFixed(4)}`;
+  learningStatus.textContent = `Generation ${data.generation} · ${accepted.length} accepted rounds${history}${learningPaused ? " · paused" : ""}`;
+}
+
+learningToggle.addEventListener("click", async () => {
+  learningToggle.disabled = true;
+  try {
+    const response = await fetch("/api/learning", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({paused: !learningPaused}),
+    });
+    if (!response.ok) throw new Error("Could not change the learning state.");
+    await refreshLearning();
+  } catch (error) {
+    learningStatus.textContent = error.message;
+  } finally {
+    learningToggle.disabled = false;
+  }
+});
+refreshLearning().catch(() => {});
+window.setInterval(() => refreshLearning().catch(() => {}), 15000);

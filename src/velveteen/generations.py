@@ -71,6 +71,14 @@ def sign_approval(manifest: dict[str, Any], identity: Path, losses: list[dict[st
     }
 
 
+def verify_approval_signature(manifest: dict[str, Any], approval: dict[str, Any]) -> str:
+    public = bytes.fromhex(approval["public_key"])
+    signer = agent_id_from_public_key(public)
+    verify_signature(public, bytes.fromhex(approval["signature"]),
+                     APPROVAL_DOMAIN + canonical_json({"manifest": manifest, "losses": approval["losses"]}))
+    return signer
+
+
 def verify_approvals(
     manifest: dict[str, Any], approvals: list[dict[str, Any]], members: set[str],
 ) -> None:
@@ -81,13 +89,10 @@ def verify_approvals(
         raise ValueError("both trusted validators must approve")
     approved = set()
     for approval in approvals:
-        public = bytes.fromhex(approval["public_key"])
-        agent = agent_id_from_public_key(public)
+        agent = verify_approval_signature(manifest, approval)
         if agent not in members or agent in approved:
             raise ValueError("unknown or duplicate validator")
         losses = approval["losses"]
-        verify_signature(public, bytes.fromhex(approval["signature"]),
-                         APPROVAL_DOMAIN + canonical_json({"manifest": manifest, "losses": losses}))
         expected = manifest["evaluation_dataset_ids"]
         if not expected or len(losses) != len(expected):
             raise ValueError("missing evaluation results")

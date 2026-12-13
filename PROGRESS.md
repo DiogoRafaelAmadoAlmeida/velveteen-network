@@ -2,6 +2,11 @@
 
 Updated: 2026-12-13
 
+## Autonomous learning pilot
+
+- Added a separate learning hApp and a two-member peer loop that trains from the active model, exchanges signed updates, reconstructs the candidate, evaluates it locally, exchanges signed approvals through Holochain, and activates the matching approved model. The registry persists activation and the dashboard exposes pause and resume controls.
+- The independent-conductor CI check now attempts three autonomous generations after checking the original contribution flow. Exact checkpoint fallback, physical-machine acceptance and comprehensive recovery coverage remain outstanding.
+
 ## Cumulative learning groundwork
 
 - Added a versioned network model identity, an atomic local active-model registry, unanimous Ed25519 approval verification, independent candidate reconstruction and evaluation, a local vote lock, and verified rollback. Existing checkpoint and contribution formats remain readable.

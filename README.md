@@ -203,3 +203,28 @@ Set `AGENT_A` and `AGENT_B` to the two signing IDs first. Add `--active-registry
 Run the controlled three-round check from a checkout containing the pilot seed with `python scripts/ci/run_controlled_generations.py`. It performs real training, aggregation, independent evaluation and inference locally with two signing identities and separate registries. It uses synthetic lesson text and local artifact files.
 
 Use `rollback --model-id "$PREVIOUS_MODEL_ID"` under the same registry to restore a previously verified local checkpoint. Add the same `--active-registry artifacts/active-model.json` option to `velveteen peer run` to follow the local selection on its next poll. Generation manifests and checkpoints are not yet exchanged by Holochain. Keep this prototype separate from live multi-node cumulative training until those paths are integrated.
+
+## Autonomous two-node learning pilot
+
+Use a separate checkout and sandbox on each Linux or macOS machine. Install the same `holochain/happ/velveteen_learning.happ` with the first-run commands in the platform guide, replacing the hApp path in the generate command. Both machines need the same seed checkpoint and the same pilot Holochain network settings. The learning hApp has a new DNA and forms a separate network from the existing transfer-only pilot. Keep the existing sandbox and keys for that network. In the new sandbox, bind the signing key with `velveteen peer join` before starting the closed learning pilot.
+
+Set `LOCAL_AGENT` and `PEER_AGENT` to the two full signing IDs on each node. Prepare your own training data at `data/processed/local-training` and prepare the same independent evaluation data on both nodes at `data/processed/holdout`. Configure each registry once in Terminal 2:
+
+    velveteen generation --registry artifacts/active-learning.json init \
+      --seed-run artifacts/seed-run --member "$LOCAL_AGENT" --member "$PEER_AGENT" \
+      --evaluation-dataset data/processed/holdout
+
+Start the dashboard with the normal Holochain settings and add `--active-registry artifacts/active-learning.json`. Use the same identity and token paths in Terminal 3. Starting the following command opts in to repeated local training and sharing for up to three generations. It reuses the configured training dataset once per approved parent.
+
+    velveteen peer run --admin-url ws://127.0.0.1:8888 \
+      --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token \
+      --identity artifacts/agents/my-agent.ed25519 --trusted-agent "$PEER_AGENT" \
+      --base-run artifacts/seed-run --shared-dir artifacts/learning-shared \
+      --incoming-dir artifacts/learning-incoming --active-registry artifacts/active-learning.json \
+      --learning-dataset data/processed/local-training \
+      --learning-evaluation data/processed/holdout --learning-steps 5 \
+      --learning-threads 2 --learning-rounds 3 --learning-cooldown 30
+
+The pilot stages one contribution per member for the active network model, reconstructs the candidate from both signed updates, and publishes approval metadata to the Holochain DHT. Both validators must sign the exact same weights and lineage before activation. Approval and candidate state survives an application restart. The dashboard can pause or resume future learning ticks. Ctrl+C stops the peer process. Renew authentication after restarting the conductor as described in the platform guide.
+
+Both nodes must retain the signed updates for reconstruction. The current pilot stops on incompatible model hashes or conflicting votes. There is no full-checkpoint retrieval fallback or Byzantine fault tolerance. A candidate rejected locally remains blocked on that parent. Additional evaluation datasets may be configured in matching order when initializing and running the pilot. Signed updates can reveal information about training data.
