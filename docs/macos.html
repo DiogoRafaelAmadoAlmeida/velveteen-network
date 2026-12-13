@@ -301,19 +301,13 @@ velveteen peer issue-token \
           <article class="step wide">
             <span class="step-number">04 · PREPARE YOUR DATA</span>
             <h3>Choose a dataset and save it locally</h3>
-            <p>In Terminal 2, choose one option. Each partition must contain at least the checkpoint context length plus one token after tokenization. For the pilot checkpoint, that means at least 65 training tokens and 65 validation tokens. Short example sentences can pass preparation and still be too short for training.</p>
+            <p>In Terminal 2, prepare the bundled CC0 dataset. Each partition must contain at least the checkpoint context length plus one token after tokenization. For the pilot checkpoint, that means at least 65 training tokens and 65 validation tokens. Short example sentences can pass preparation and still be too short for training.</p>
             <p><strong>Option A · Try the bundled CC0 dataset</strong></p>
             <pre>velveteen prepare-dataset \
   data/examples/seed.txt \
   data/processed/my-data \
   --source "Velveteen original seed fixture" \
   --license "CC0-1.0"</pre>
-            <p><strong>Option B · Use your own text</strong></p>
-            <p>Save a UTF-8 file named <code>my-data.txt</code> beside <code>README.md</code>. Use several substantial, unique paragraphs separated by blank lines so the training and validation splits both have enough text. Your text can cover any topic. Set the actual source and license for material you have permission to use:</p>
-            <pre>velveteen prepare-dataset ./my-data.txt data/processed/my-data \
-  --source "Describe the source" \
-  --license "SPDX license identifier"</pre>
-            <p>If training reports too few tokens, use the displayed counts to expand your dataset and prepare it again. The raw text stays on your machine.</p>
           </article>
           <article class="step"><span class="step-number">05 · OPEN THE LOCAL DASHBOARD</span><h3>Connect your Holochain identity</h3><p>In Terminal 2, start the dashboard from the repository folder after preparing your dataset. Leave the dashboard running. On an existing installation, use your original dataset, identity, and token paths if they differ from the examples.</p><pre>. .venv/bin/activate</pre><pre>velveteen serve --run artifacts/seed-run \
   --contribute-dataset data/processed/my-data \
