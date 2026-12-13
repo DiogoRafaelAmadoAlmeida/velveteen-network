@@ -145,6 +145,8 @@ function renderContributionStatus(data) {
     elements.peerState.textContent = "Holochain identity not joined";
   } else if (peer.status === "identity_missing") {
     elements.peerState.textContent = "Create local identity";
+  } else if (peer.status === "disconnected") {
+    elements.peerState.textContent = "Holochain disconnected";
   } else if (peer.status === "unavailable") {
     elements.peerState.textContent = "Holochain unavailable";
   } else {
@@ -155,6 +157,8 @@ function renderContributionStatus(data) {
     elements.contributionStatus.textContent = "Start the dashboard with your local Holochain app settings to connect this machine.";
   } else if (joining) {
     elements.contributionStatus.textContent = join.message || "Connecting to Holochain…";
+  } else if (peer.status === "disconnected") {
+    elements.contributionStatus.textContent = "Click Connect Holochain to start the conductor again.";
   } else if (join.status === "failed") {
     elements.contributionStatus.textContent = join.message || "Could not connect to Holochain.";
   } else if (peer.status === "identity_missing") {
@@ -177,13 +181,12 @@ function renderContributionStatus(data) {
   }
 
   elements.contributionStatus.classList.toggle("error", job.status === "failed" || peer.status === "unavailable");
-  const joinLabel = elements.joinButton.querySelector("span") || elements.joinButton;
-  if (joinLabel === elements.joinButton) {
-    elements.joinButton.textContent = joining
-      ? "Connecting…"
-      : (peer.status === "identity_missing" ? "Create identity & connect" : "Connect Holochain");
-  }
-  elements.joinButton.disabled = !state.connectionConfigured || state.peerConnected || joining;
+  elements.joinButton.classList.toggle("disconnect-button", state.peerConnected);
+  elements.joinButton.textContent = joining
+    ? (join.action === "disconnect" ? "Disconnecting…" : "Connecting…")
+    : state.peerConnected ? "Disconnect Holochain"
+    : peer.status === "identity_missing" ? "Create identity & connect" : "Connect Holochain";
+  elements.joinButton.disabled = !state.connectionConfigured || joining || (state.peerConnected && active);
   elements.shareConsent.disabled = !state.contributionEnabled;
   const trainLabel = elements.trainingButton.querySelector("span:first-child");
   trainLabel.textContent = active
@@ -242,15 +245,20 @@ async function connectHolochain() {
   if (elements.joinButton.disabled) return;
   elements.joinButton.disabled = true;
   elements.contributionStatus.classList.remove("error");
-  elements.contributionStatus.textContent = "Connecting to your local Holochain app…";
+  const disconnecting = state.peerConnected;
+  elements.contributionStatus.textContent = disconnecting ? "Disconnecting from Holochain…" : "Connecting to your local Holochain app…";
   try {
-    const response = await fetch("/api/peer/join", {
+    const response = await fetch(disconnecting ? "/api/peer/disconnect" : "/api/peer/join", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ confirm_join: true }),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error?.message || "Could not connect to Holochain.");
+    if (!response.ok) throw new Error(result.error?.message || "Could not change the Holochain connection.");
+    if (disconnecting) {
+      renderContributionStatus(result);
+      return;
+    }
     renderContributionStatus({
       configured: true,
       enabled: state.contributionEnabled,
@@ -262,7 +270,7 @@ async function connectHolochain() {
   } catch (error) {
     elements.contributionStatus.textContent = error.message || "Could not connect to Holochain.";
     elements.contributionStatus.classList.add("error");
-    elements.joinButton.disabled = !state.connectionConfigured || state.peerConnected;
+    elements.joinButton.disabled = !state.connectionConfigured || (state.peerConnected && state.trainingBusy);
   }
 }
 

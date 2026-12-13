@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import secrets
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -260,6 +262,57 @@ class ContributionService:
         with self._lock:
             return dict(self._join_job)
 
+    def disconnect(self) -> dict[str, Any]:
+        with self._lock:
+            if self._join_job.get("status") in {"queued", "running"} or self._job.get("status") in {"queued", "running"}:
+                raise RequestError(409, "holochain_busy", "Wait for the current connection or training job to finish.")
+            self._join_job = {"status": "running", "action": "disconnect", "message": "Disconnecting from Holochain."}
+        try:
+            if self.conductor_passphrase_file is None:
+                raise RequestError(409, "external_conductor", "Stop Holochain from the terminal where you started it.")
+            admin = urlsplit(self.admin_url)
+            if admin.hostname not in ALLOWED_HOSTS or admin.port is None:
+                raise ValueError("Disconnect requires a local Holochain admin URL.")
+            sandbox = Path(".hc")
+            entries = sandbox.read_text(encoding="utf-8").splitlines() if sandbox.is_file() else []
+            if len(entries) != 1:
+                raise RequestError(409, "sandbox_unavailable", "Disconnect requires one saved sandbox in .hc.")
+            config = (Path(entries[0]) / "conductor-config.yaml").resolve()
+            processes = subprocess.check_output(["ps", "-axww", "-o", "pid=,uid=,command="], text=True)
+            for line in processes.splitlines():
+                fields = line.split(maxsplit=2)
+                if len(fields) != 3 or fields[1] != str(os.getuid()):
+                    continue
+                pid, _, cmd = fields
+                executable, separator, path = cmd.partition(" --config-path ")
+                if not separator or Path(executable.split()[0]).name != "holochain":
+                    continue
+                if Path(path).resolve() != config:
+                    continue
+                try:
+                    os.kill(int(pid), signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    with socket.create_connection((admin.hostname, admin.port), timeout=0.5):
+                        pass
+                except OSError:
+                    break
+                if time.monotonic() >= deadline:
+                    raise RequestError(409, "conductor_still_running", "The conductor is still running. Check its terminal and try again.")
+                time.sleep(0.25)
+            with self._lock:
+                self._peer_status = {"status": "disconnected"}
+                self._peer_status_at = time.monotonic()
+                self._join_job = {"status": "idle"}
+            return self.status()
+        except Exception:
+            self._join_job_update(status="idle")
+            raise
+
     def _run_join(self) -> None:
         try:
             from .identity import create_identity
@@ -299,6 +352,8 @@ class ContributionService:
         if self.dataset_dir is None:
             raise RequestError(503, "training_not_configured", "Start the dashboard with a prepared local dataset to enable training.")
         with self._lock:
+            if self._join_job.get("action") == "disconnect" and self._join_job.get("status") == "running":
+                raise RequestError(409, "holochain_busy", "Wait for Holochain to disconnect.")
             if self._job.get("status") in {"queued", "running"}:
                 raise RequestError(409, "training_in_progress", "A local training contribution is already running.")
             job_id = str(time.time_ns())
@@ -650,11 +705,17 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
             return
         path = urlsplit(self.path).path
-        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/peer/join"}:
+        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/peer/join", "/api/peer/disconnect"}:
             self._send_error_json(404, "not_found", "No local API route matches this path.")
             return
         try:
             body = self._read_json()
+            if path == "/api/peer/disconnect":
+                service = self.server.contribution_service
+                if service is None:
+                    raise RequestError(503, "holochain_not_configured", "Start the dashboard with local Holochain settings first.")
+                self._send_json(200, service.disconnect())
+                return
             if path == "/api/peer/join":
                 service = self.server.contribution_service
                 if service is None:

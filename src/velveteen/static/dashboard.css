@@ -426,3 +426,6 @@ kbd { border-color: rgba(70,80,130,.16); border-radius: 4px; background: #f8f9fd
   .sidebar { background: rgba(255,255,255,.96); border-bottom-color: rgba(31,38,72,.1); }
   .content-wrap { width: min(100% - 28px, 940px); }
 }
+
+.connect-button.disconnect-button { border-radius: 999px; border-color: #b86f7b; color: #8d3345; background: #fff3f5; }
+.connect-button.disconnect-button:hover:not(:disabled) { background: #ffe4e9; }
