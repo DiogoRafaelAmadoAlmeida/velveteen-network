@@ -75,6 +75,8 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--admin-url", help="local Holochain admin WebSocket URL")
     serve.add_argument("--app-url", help="local Holochain app WebSocket URL")
     serve.add_argument("--app-token-file", type=Path, help="mode-600 local Holochain app token file")
+    serve.add_argument("--conductor-passphrase-file", type=Path, help="private passphrase file to enable saved conductor startup from the dashboard")
+    serve.add_argument("--app-id", default="velveteen_network", help="installed app ID for managed conductor authentication")
     serve.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
     serve.add_argument("--contribution-output", type=Path, default=Path("artifacts/dashboard-contributions"))
     serve.add_argument("--shared-dir", type=Path, default=Path("artifacts/peer-shared"))
@@ -322,6 +324,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             admin_url=args.admin_url,
             app_url=args.app_url,
             app_token_file=args.app_token_file,
+            conductor_passphrase_file=args.conductor_passphrase_file,
+            app_id=args.app_id,
             role_name=args.role,
             contribution_output_dir=args.contribution_output,
             shared_dir=args.shared_dir,

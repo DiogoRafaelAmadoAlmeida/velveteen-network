@@ -3,6 +3,10 @@ from __future__ import annotations
 import json
 import math
 import secrets
+import shutil
+import socket
+import stat
+import subprocess
 import threading
 import time
 import unicodedata
@@ -113,6 +117,8 @@ class ContributionService:
         agent_name: str,
         steps: int,
         num_threads: int,
+        conductor_passphrase_file: Path | None = None,
+        app_id: str = "velveteen_network",
     ) -> None:
         self.base_run = base_run.expanduser()
         self.dataset_dir = dataset_dir.expanduser() if dataset_dir is not None else None
@@ -126,6 +132,8 @@ class ContributionService:
         self.agent_name = agent_name
         self.steps = steps
         self.num_threads = num_threads
+        self.conductor_passphrase_file = conductor_passphrase_file
+        self.app_id = app_id
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
         self._join_job: dict[str, Any] = {"status": "idle"}
@@ -141,6 +149,71 @@ class ContributionService:
             token_file=self.token_file,
             role_name=self.role_name,
         )
+
+    def _connect_client(self) -> Any:
+        from .holochain_bridge import issue_app_token
+
+        if self.conductor_passphrase_file is None:
+            return self._client()
+
+        admin = urlsplit(self.admin_url)
+        app = urlsplit(self.app_url)
+        if any(url.scheme != "ws" or url.hostname not in ALLOWED_HOSTS or url.port is None
+               for url in (admin, app)):
+            raise ValueError("Managed Holochain requires local ws:// admin and app URLs with explicit ports.")
+
+        def listening(url: Any) -> bool:
+            try:
+                with socket.create_connection((url.hostname, url.port), timeout=0.5):
+                    return True
+            except OSError:
+                return False
+
+        if not listening(admin):
+            if listening(app):
+                raise RuntimeError(f"App port {app.port} is occupied. Stop the previous conductor or resolve the port conflict.")
+            sandbox = Path(".hc")
+            if not sandbox.is_file():
+                raise RuntimeError("Start the dashboard from the checkout containing your saved .hc sandbox.")
+            entries = sandbox.read_text(encoding="utf-8").splitlines()
+            if len(entries) != 1 or not Path(entries[0]).is_dir():
+                raise RuntimeError("Automatic startup requires one existing sandbox in .hc. Start your chosen sandbox manually.")
+            hc = shutil.which("hc")
+            if not hc or not shutil.which("holochain"):
+                raise RuntimeError("Start the dashboard from a shell with Holochain 0.7.2 on PATH.")
+            passphrase = self.conductor_passphrase_file
+            info = passphrase.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+                raise ValueError("The conductor passphrase must be in a private regular file (mode 600).")
+            self._join_job_update(message="Starting the saved Holochain conductor.")
+            with passphrase.open("rb") as secret:
+                process = subprocess.Popen(
+                    [hc, "sandbox", "--piped", f"--force-admin-ports={admin.port}", "run", "--all"],
+                    stdin=secret,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            deadline = time.monotonic() + 30
+            while not listening(admin):
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("The saved conductor did not start. Check its passphrase and ports, then try again.")
+                time.sleep(0.25)
+
+        try:
+            client = self._client()
+            client.local_agent_pubkey()
+            return client
+        except (FileNotFoundError, RuntimeError) as error:
+            if listening(app) and "InvalidTokenError" not in str(error) and not isinstance(error, FileNotFoundError):
+                raise
+
+        self._join_job_update(message="Renewing the local Holochain app token.")
+        issue_app_token(
+            admin_url=self.admin_url, app_id=self.app_id, output_path=self.token_file,
+            app_port=app.port, replace=True,
+        )
+        return self._client()
 
     def peer_status(self, *, refresh: bool = False) -> dict[str, Any]:
         if not self.identity_path.exists():
@@ -193,12 +266,13 @@ class ContributionService:
             from .peer_transport import register_peer_identity
 
             self._join_job_update(status="running", message="Creating or loading the local signing identity.")
+            client = self._connect_client()
             created = not self.identity_path.exists()
             if created:
                 create_identity(self.identity_path)
             result = register_peer_identity(
                 identity_path=self.identity_path,
-                holochain=self._client(),
+                holochain=client,
             )
             connected = {
                 "status": "connected",
@@ -661,6 +735,8 @@ def serve(
     agent_name: str = "Velveteen participant",
     training_steps: int = 10,
     training_threads: int = 2,
+    conductor_passphrase_file: Path | None = None,
+    app_id: str = "velveteen_network",
 ) -> None:
     if not 1 <= port <= 65_535:
         raise ValueError("port must be between 1 and 65535")
@@ -685,6 +761,8 @@ def serve(
             agent_name=agent_name,
             steps=training_steps,
             num_threads=training_threads,
+            conductor_passphrase_file=conductor_passphrase_file,
+            app_id=app_id,
         )
     server = LocalHTTPServer(port, runtime, network_status_file, service)
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
