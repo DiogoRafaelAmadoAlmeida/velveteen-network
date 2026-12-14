@@ -67,3 +67,9 @@
 - No claim that rollback is machine unlearning.
 - No claim that Holochain gives global consensus.
 - No external model, dataset, or checkpoint is published without licensing and authorization review.
+
+## Resilient checkpoint synchronization
+
+- Verify lineage and synchronize complete checkpoints through the opt-in Holochain hApp.
+- Validate independent Linux and macOS recovery with a non-voting observer. Preserve the existing pilot during physical rollout.
+- Follow up with signed policy rotation, broader provider discovery, recovery drills and measurements under sustained peer churn.

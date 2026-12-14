@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from safetensors import SafetensorError
+
 from .checkpoint import file_sha256, read_checkpoint_metadata
 from .dataset import canonical_json, sha256_bytes
 from .generations import ActiveModelRegistry, _id, model_identity
@@ -50,25 +52,30 @@ def _verified_run(run: Path, manifest: dict[str, Any]) -> dict[str, Any]:
     _, metadata = read_checkpoint_metadata(run)
     if metadata["model_config"] != manifest["architecture"] or metadata["tokenizer_id"] != manifest["tokenizer_id"]:
         raise ValueError("checkpoint architecture or tokenizer differs from the signed generation")
-    identity = model_identity(run, manifest["parent_model_id"])
+    try:
+        identity = model_identity(run, manifest["parent_model_id"])
+    except SafetensorError as exc:
+        raise ValueError("invalid checkpoint Safetensors data") from exc
     if any(identity[key] != manifest[key] for key in (*IDENTITY_FIELDS, "model_id")):
         raise ValueError("checkpoint weights do not match the approved generation")
     return {**identity, "run": str(run.resolve()), "generation": manifest["generation"]}
 
 
 def _inventory(files: dict[str, Any], limit: int) -> int:
-    if set(files) != set(FILES):
+    if not isinstance(files, dict) or set(files) != set(FILES):
         raise ValueError("invalid checkpoint inventory file list")
     total = 0
     for name in FILES:
         descriptor = files[name]
+        if not isinstance(descriptor, dict) or set(descriptor) != {"size", "chunks", "sha256"}:
+            raise ValueError("invalid checkpoint file descriptor")
         size = descriptor["size"]
         if type(size) is not int or not 1 <= size <= limit:
             raise ValueError("invalid checkpoint file size")
         if name.endswith(".json") and size > 1024 * 1024:
             raise ValueError("checkpoint JSON exceeds 1 MiB")
         chunks = descriptor["chunks"]
-        if (len(chunks) != (size + CHUNK_BYTES - 1) // CHUNK_BYTES
+        if (not isinstance(chunks, list) or len(chunks) != (size + CHUNK_BYTES - 1) // CHUNK_BYTES
                 or not all(HEX.fullmatch(digest) for digest in chunks)
                 or not HEX.fullmatch(descriptor["sha256"])):
             raise ValueError("invalid checkpoint inventory hashes")
@@ -252,6 +259,12 @@ class CheckpointSync:
             else:
                 return final, 0
         existing = sum(path.stat().st_size for path in staging.iterdir()) if staging.is_dir() else 0
+        for alternate in sorted(self.directory.glob(f".partial-{target[7:]}-*"), key=lambda path: path.stat().st_mtime):
+            if self._usage() + total - existing <= self.storage:
+                break
+            if (alternate != staging and not alternate.is_symlink() and alternate.is_dir()
+                    and HEX.fullmatch(alternate.name.rsplit("-", 1)[-1])):
+                shutil.rmtree(alternate)
         if self._usage() + total - existing > self.storage:
             raise ValueError("checkpoint cache is at its storage limit")
         staging.mkdir(mode=0o700, exist_ok=True)
@@ -322,14 +335,23 @@ class CheckpointSync:
             if len(history) > len(known):
                 known = history
             if state["history"] and state["history"][-1].get("reason") == "user_requested":
+                active = state["active"]
+                anchor = self.policy.verify_chain(history[:active["generation"]])
+                if _verified_run(Path(active["run"]), anchor) != active:
+                    raise ValueError("the selected rollback checkpoint failed verification")
                 self._status("paused", message="Local rollback is selected.")
-                return None
+                return active
         chain = self.policy.discover(client, known)
         if chain != known or not cache.exists():
             _durable_json(cache, chain)
         if not chain:
             self._status("waiting", latest_generation=0)
-            return state["active"] if state else None
+            if state is None:
+                return None
+            active = state["active"]
+            if _verified_run(Path(active["run"]), self.policy.seed) != active:
+                raise ValueError("the local seed checkpoint differs from the pinned policy")
+            return active
 
         latest = chain[-1]["manifest"]
         target = latest["model_id"]

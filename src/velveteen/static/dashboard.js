@@ -409,6 +409,7 @@ loadContributionStatus();
 const learningRow = document.querySelector("#learning-row");
 const learningStatus = document.querySelector("#learning-status");
 const learningToggle = document.querySelector("#learning-toggle");
+const syncNow = document.querySelector("#sync-now");
 let learningPaused = false;
 
 async function refreshLearning() {
@@ -432,7 +433,10 @@ async function refreshLearning() {
   const parts = [data.generation == null ? "Awaiting a checkpoint" : `Generation ${data.generation}`,
     `${accepted.length} accepted rounds`];
   const sync = data.synchronization;
+  syncNow.hidden = !sync;
   if (sync) {
+    syncNow.textContent = ["error", "provider_unavailable"].includes(sync.status) ? "Retry synchronization"
+      : data.generation == null ? "Recover model state" : "Synchronize now";
     parts.push(sync.participant_role, sync.status.replaceAll("_", " "));
     if (sync.latest_generation != null) parts.push(`verified network generation ${sync.latest_generation}`);
     if (sync.total_bytes > 0) parts.push(`download ${Math.floor(100 * sync.received_bytes / sync.total_bytes)}%`);
@@ -460,8 +464,8 @@ async function refreshLearning() {
     `Local checkpoint ${data.checkpoint_id || "pending"}`,
     `Verified network model ${sync?.model_id || "pending"}`,
     ...accepted.map(event => {
-    const value = event.losses?.[0]?.[0]?.candidate_loss;
-    return `Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`;
+      const value = event.losses?.[0]?.[0]?.candidate_loss;
+      return `Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`;
     }),
   ].join("\n");
 }
@@ -483,6 +487,22 @@ learningToggle.addEventListener("click", async () => {
     learningStatus.textContent = error.message;
   } finally {
     learningToggle.disabled = false;
+  }
+});
+syncNow.addEventListener("click", async () => {
+  syncNow.disabled = true;
+  try {
+    const response = await fetch("/api/synchronization", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: "{}",
+    });
+    if (!response.ok) throw new Error("Could not request synchronization.");
+    learningStatus.textContent = "Synchronization requested.";
+  } catch (error) {
+    learningStatus.textContent = error.message;
+  } finally {
+    syncNow.disabled = false;
   }
 });
 refreshLearning().catch(() => {});

@@ -546,7 +546,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
     def __init__(
         self,
         port: int,
-        runtime: ModelRuntime,
+        runtime: ModelRuntime | None,
         network_status_file: Path,
         contribution_service: ContributionService | None = None,
         model_registry: ActiveModelRegistry | None = None,
@@ -561,10 +561,12 @@ class LocalHTTPServer(ThreadingHTTPServer):
     @property
     def runtime(self) -> ModelRuntime:
         if self.model_registry is None:
+            if self._runtime is None:
+                raise ValueError("No verified model is installed.")
             return self._runtime
         with self._runtime_lock:
             active = self.model_registry.read()["active"]
-            if self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
+            if self._runtime is None or self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
                 self._runtime = ModelRuntime.load_active(self.model_registry, active)
             return self._runtime
 
@@ -887,11 +889,18 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
             return
         path = urlsplit(self.path).path
-        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/training/stop", "/api/peer/join", "/api/peer/disconnect", "/api/learning"}:
+        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/training/stop", "/api/peer/join", "/api/peer/disconnect", "/api/learning", "/api/synchronization"}:
             self._send_error_json(404, "not_found", "No local API route matches this path.")
             return
         try:
             body = self._read_json()
+            if path == "/api/synchronization":
+                registry = self.server.model_registry
+                if registry is None or not registry.path.with_suffix(".sync-status.json").is_file():
+                    raise RequestError(409, "sync_unconfigured", "Start the peer service with a pinned synchronization policy.")
+                registry.path.with_suffix(".sync-request").touch()
+                self._send_json(202, {"status": "synchronization_requested"})
+                return
             if path == "/api/learning":
                 registry = self.server.model_registry
                 if registry is None:
@@ -1017,8 +1026,13 @@ def serve(
         if not all(_is_sha256_id(agent) for agent in aggregation_agents):
             raise ValueError("automatic aggregation requires full SHA-256 agent IDs")
     registry = ActiveModelRegistry(active_registry) if active_registry else None
-    active = registry.read()["active"] if registry else None
-    runtime = ModelRuntime.load_active(registry, active) if registry and active else ModelRuntime.load(run_dir)
+    if registry is None:
+        runtime = ModelRuntime.load(run_dir)
+    else:
+        try:
+            runtime = ModelRuntime.load_active(registry, registry.read()["active"])
+        except (OSError, ValueError, RuntimeError, KeyError):
+            runtime = None
     connection_values = (identity_path, admin_url, app_url, app_token_file)
     if any(value is not None for value in connection_values) and not all(value is not None for value in connection_values):
         raise ValueError("dashboard Holochain mode requires identity path, admin/app URLs, and app token file")
@@ -1049,7 +1063,10 @@ def serve(
     server = LocalHTTPServer(port, runtime, network_status_file, service, registry)
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
     print("Local API: http://127.0.0.1:{}/api".format(port), flush=True)
-    print(f"Checkpoint: {runtime.metadata.get('checkpoint_id')} (step {runtime.metadata.get('step')})", flush=True)
+    if runtime:
+        print(f"Checkpoint: {runtime.metadata.get('checkpoint_id')} (step {runtime.metadata.get('step')})", flush=True)
+    else:
+        print("Awaiting a verified model checkpoint.", flush=True)
     print("Listening on loopback only. Press Ctrl-C to stop.", flush=True)
     try:
         server.serve_forever()

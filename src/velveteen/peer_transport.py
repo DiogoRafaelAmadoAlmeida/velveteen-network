@@ -1157,6 +1157,18 @@ def run_peer_node(
         "shared_dir": str(Path(shared_dir).resolve()),
     }), flush=True)
 
+    def wait_for_poll() -> None:
+        if synchronization is None:
+            time.sleep(poll_interval)
+            return
+        marker = synchronization.registry.path.with_suffix(".sync-request")
+        deadline = time.monotonic() + poll_interval
+        while time.monotonic() < deadline:
+            if marker.exists():
+                marker.unlink(missing_ok=True)
+                return
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
+
     try:
         while True:
             try:
@@ -1173,8 +1185,10 @@ def run_peer_node(
                     synchronization.update_peers(discovered, own_holochain_agent)
                     active = synchronization.tick(holochain)
                     if active is None:
-                        if stop_reader.wait(poll_interval):
-                            break
+                        if base_checkpoint_id:
+                            _write_network_status(network_status_file, checkpoint_id=base_checkpoint_id,
+                                                  connected_nodes=0, poll_interval=poll_interval, online=False)
+                        wait_for_poll()
                         continue
                 else:
                     active = registry.read()["active"] if registry is not None else None
@@ -1226,7 +1240,7 @@ def run_peer_node(
                 if synchronization is not None:
                     synchronization.status_error(exc)
                 print(f"Holochain peer cycle failed: {exc}", flush=True)
-            time.sleep(poll_interval)
+            wait_for_poll()
     except KeyboardInterrupt:
         print("Stopping Velveteen Holochain peer service", flush=True)
     finally:

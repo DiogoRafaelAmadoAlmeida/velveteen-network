@@ -255,3 +255,65 @@ On both machines, start with a fresh learning registry and the same verified see
 Compare the network model ID, parent ID, and weight hash for every accepted generation across both registries. The inference response's checkpoint ID must match that machine's own active checkpoint ID. Local checkpoint IDs can differ because their artifact metadata differs. Keep the two learning directories and original signing keys so either node can resume a round after a restart.
 
 The hosted workflow has demonstrated three consecutive autonomous rounds and live inference reload. Physical verification on the participant machines is pending. See [the verified lineage and evaluation losses](PROGRESS.md#autonomous-learning-pilot).
+
+## Resilient checkpoint synchronization preview
+
+Use the synchronization hApp to run a consumer or checkpoint provider without replaying historical training. Approval stays with the two validator identities pinned in the network policy. A registered peer may serve or download approved checkpoints. Participation alone confers no vote or eligibility for inclusion in an autonomous training round.
+
+### Prepare a parallel pilot
+
+On Linux x86_64 use the [Linux installation guide](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join). On Apple Silicon use the [macOS installation guide](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join). Use each guide's Python 3.12 environment, dependency and Holochain 0.7.2 setup in a separate checkout named `velveteen-sync`. Keep your working pilot checkout, sandbox and private keys in place. The commands below use ports 8896, 8897 and 8010 so the original pilot can remain on 8888, 8889 and 8000.
+
+A validator exports the public trust configuration from its existing learning registry. Confirm the full SHA-256 file digest and network seed with both validators over a trusted channel. Keep a backup of this policy separate from the model cache.
+
+    cd /path/to/existing/velveteen-network
+    . .venv/bin/activate
+    velveteen generation --registry artifacts/active-learning.json export-sync-policy > sync-policy.json
+    python -c "from hashlib import sha256; from pathlib import Path; print(sha256(Path('sync-policy.json').read_bytes()).hexdigest())"
+
+Each participant saves that exact file as `sync-policy.json` in the new checkout. In Terminal 1, set `NETWORK_SEED` to the pilot's existing learning network seed if continuing its lineage after a coordinated upgrade, or to a new shared value for a fresh test network. Use a fresh sandbox only for the fresh test network below. A fresh sandbox creates a new Holochain identity. Continuing a network with the original identity requires a verified coordinator update of the existing cell and a backup of its state. The fresh setup does not migrate that cell.
+
+    cd ~/velveteen-sync
+    NETWORK_SEED='replace-with-your-coordinated-test-network-seed'
+    mkdir -p conductors
+    hc sandbox --force-admin-ports=8896 generate \
+      --app-id velveteen_sync --network-seed "$NETWORK_SEED" --root conductors \
+      --directories sync-pilot --run=8897 --in-process-lair \
+      holochain/happ/velveteen_sync.happ network \
+      --bootstrap https://dev-test-bootstrap2.holochain.org/ \
+      quic https://use1-1.relay.n0.iroh-canary.iroh.link./
+
+In Terminal 2, register a fresh participant only if it has no existing enrolled identity. Keep the token and key files private.
+
+    cd ~/velveteen-sync
+    . .venv/bin/activate
+    velveteen peer issue-token --admin-url ws://127.0.0.1:8896 \
+      --app-id velveteen_sync --app-port 8897 --output artifacts/sync.token
+    mkdir -p artifacts/agents
+    test -f artifacts/agents/sync.ed25519 || velveteen identity create --output artifacts/agents/sync.ed25519
+    velveteen peer join --admin-url ws://127.0.0.1:8896 --app-url ws://127.0.0.1:8897 \
+      --app-token-file artifacts/sync.token --identity artifacts/agents/sync.ed25519
+    velveteen serve --port 8010 --active-registry artifacts/sync-active.json \
+      --network-status-file artifacts/sync-network.json
+
+Open [the local synchronization dashboard](http://127.0.0.1:8010). It can wait for an approved model with an empty registry. In Terminal 3, start the synchronizer. Omit `--consume-only` if you want to serve verified replicas. Consumers do not need a local seed checkpoint.
+
+    cd ~/velveteen-sync
+    . .venv/bin/activate
+    velveteen peer run --admin-url ws://127.0.0.1:8896 --app-url ws://127.0.0.1:8897 \
+      --app-token-file artifacts/sync.token --identity artifacts/agents/sync.ed25519 \
+      --active-registry artifacts/sync-active.json --sync-policy sync-policy.json \
+      --sync-dir artifacts/sync-cache --consume-only \
+      --shared-dir artifacts/sync-shared --incoming-dir artifacts/sync-incoming \
+      --network-status-file artifacts/sync-network.json
+
+For a fresh validator pilot, initialize both registries from the same seed and held-out dataset as in the two-node instructions above. Choose the policy for the two actual signers in that new enrollment. Use the same synchronization flags and remove `--consume-only`. Add the validator's existing `--learning-*` options and set `--trusted-agent` to the other validator. Pause or resume training through the dashboard. Use an independent signing identity for a non-voting observer. A validator whose enrolled identity is lost requires explicit coordination and a new pinned policy.
+
+To stop, press Ctrl+C in Terminal 3 and then Terminal 2. Stop Terminal 1 last. To resume, run the existing sandbox from the same checkout and renew the token with the previous token command plus `--replace`. Then repeat the dashboard and peer commands.
+
+    cd ~/velveteen-sync
+    hc sandbox --force-admin-ports=8896 run --all
+
+After model files are lost or corrupted, rerun the same peer command with the original trust policy and both enrolled identities intact. Use **Recover model state** or **Retry synchronization** to request an immediate poll. The synchronizer uses available verified local files and resumes partial downloads. If no provider can serve the latest verified model, it retries on later polls. Keep a private backup of the signing key and conductor state and a public backup of the pinned policy. For an update, stop services first, preserve the old checkout and verify the replacement hApp and policy before restarting. In-place upgrades of the working physical pilot have yet to be verified.
+
+The defaults are 128 MiB per checkpoint, 512 MiB of download cache, three advertised generations, and 2 MiB/s per sender or receiver. Tune these with `--sync-max-mib`, `--sync-storage-mib`, `--sync-retain` and `--sync-rate-kib`. The current preview checks up to 256 generations. Replica availability depends on reachable peers. Test infrastructure, policy rotation and scale-out validation remain research work.
