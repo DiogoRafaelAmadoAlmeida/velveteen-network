@@ -383,6 +383,14 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
     def start_learner() -> subprocess.Popen[bytes]:
         return subprocess.Popen(args, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
+    def stop_learner(process: subprocess.Popen[bytes]) -> None:
+        if process.poll() is None:
+            process.send_signal(signal.SIGINT)
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                stop_process(process)
+
     process = start_learner()
     restarted = False
     try:
@@ -411,7 +419,7 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                       flush=True)
                 observed += 1
             if observed == 1 and not restarted and platform.system() == "Linux":
-                stop_process(process)
+                stop_learner(process)
                 time.sleep(35)
                 if registry.read()["active"]["model_id"] != state["active"]["model_id"]:
                     raise RuntimeError("active registry changed while the learner was stopped")
@@ -431,7 +439,7 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
             time.sleep(2)
         raise TimeoutError("three autonomous Holochain generations did not complete")
     finally:
-        stop_process(process)
+        stop_learner(process)
         dashboard.shutdown()
         browser_thread.join()
         dashboard.server_close()
