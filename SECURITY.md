@@ -49,3 +49,9 @@ Checkpoint rollback selects a prior artifact. It does not retract copies held by
 ## Local two-validator generation prototype
 
 Enable the registry only with two explicitly trusted signing IDs. Both signatures must cover the same canonical model and parent, contribution IDs, and evaluation policy. The local evaluator rebuilds the aggregate from signed contributions and checks its weights. Its data-ID check helps catch reuse of the training dataset but cannot prove that two corpora contain no overlapping text. Use independent held-out and historical regression data. The registry trusts the local filesystem and signing keys. Copying a key to another registry can bypass local vote locking, and one unavailable validator blocks acceptance. The prototype provides neither Byzantine fault tolerance nor Sybil resistance. Signed model updates can reveal information about training data.
+
+## Autonomous learning pilot
+
+Run the learning hApp in its own sandbox and configure the same two trusted Ed25519 signing IDs and evaluation policy on each machine. Holochain transports signed updates and indexes approval envelopes by parent model. Each learner verifies the Holochain author binding and the Ed25519 signature, independently rebuilds the candidate, and requires both members to approve the same canonical weights and lineage. One unavailable validator can block a round. A signed conflicting candidate blocks local activation when observed. This policy does not provide Byzantine fault tolerance or Sybil resistance.
+
+Keep independent evaluation and historical regression data on each validator. Signed model updates can reveal information about their training data. The learning mode publishes signed deltas and public provenance, so only opt in with data you are authorized to train on and share updates from. Preserve the signed deltas and the registry if you need to reconstruct generations. Corrupt or mismatched artifacts require operator review.

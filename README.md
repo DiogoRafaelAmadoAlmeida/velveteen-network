@@ -208,6 +208,17 @@ Use `rollback --model-id "$PREVIOUS_MODEL_ID"` under the same registry to restor
 
 Use a separate checkout and sandbox on each Linux or macOS machine. Install the same `holochain/happ/velveteen_learning.happ` with the first-run commands in the platform guide, replacing the hApp path in the generate command. Both machines need the same seed checkpoint and the same pilot Holochain network settings. The learning hApp has a new DNA and forms a separate network from the existing transfer-only pilot. Keep the existing sandbox and keys for that network. In the new sandbox, bind the signing key with `velveteen peer join` before starting the closed learning pilot.
 
+With the conductor running, issue the token and register the signing identity from the project directory:
+
+    . .venv/bin/activate
+    velveteen peer issue-token --admin-url ws://127.0.0.1:8888 \
+      --app-id velveteen_network --app-port 8889 --output artifacts/holochain.token
+    velveteen identity create --output artifacts/agents/my-agent.ed25519
+    velveteen peer join --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 \
+      --app-token-file artifacts/holochain.token --identity artifacts/agents/my-agent.ed25519
+
+Run the identity creation command only if the key file does not exist. Exchange only the public signing agent IDs. To use the dashboard with a learner, use the same registry, token, identity and network status file. Add `--network-status-file artifacts/learning-network-status.json` to both service commands if they run alongside a separate pilot.
+
 Set `LOCAL_AGENT` and `PEER_AGENT` to the two full signing IDs on each node. Prepare your own training data at `data/processed/local-training` and prepare the same independent evaluation data on both nodes at `data/processed/holdout`. Configure each registry once in Terminal 2:
 
     velveteen generation --registry artifacts/active-learning.json init \
