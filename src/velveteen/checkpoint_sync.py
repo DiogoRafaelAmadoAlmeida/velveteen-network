@@ -117,17 +117,21 @@ class CheckpointSync:
         self.available_providers: list[str] = []
         self.last_sync: float | None = None
         self.sync_seconds: float | None = None
+        self.transferred_bytes: int | None = None
         try:
-            self.last_sync = json.loads(self.registry.path.with_suffix(".sync-status.json").read_text()).get(
-                "last_successful_sync"
-            )
+            last = json.loads(self.registry.path.with_suffix(".sync-status.json").read_text())
+            self.last_sync = last.get("last_successful_sync")
+            self.sync_seconds = last.get("duration_seconds")
+            self.transferred_bytes = last.get("transferred_bytes")
         except (OSError, ValueError):
             pass
 
     def _status(self, status: str, **fields: Any) -> None:
         _durable_json(self.registry.path.with_suffix(".sync-status.json"), {
             "status": status, "participant_role": "checkpoint provider" if self.provide else "model consumer",
-            "last_successful_sync": self.last_sync, "duration_seconds": self.sync_seconds, "available_providers": self.available_providers, "storage_bytes": self._usage(), **fields,
+            "last_successful_sync": self.last_sync, "duration_seconds": self.sync_seconds,
+            "transferred_bytes": self.transferred_bytes, "available_providers": self.available_providers,
+            "storage_bytes": self._usage(), **fields,
         })
 
     def status_error(self, exc: Exception) -> None:
@@ -399,6 +403,8 @@ class CheckpointSync:
             return self._install(directory, chain, active, 0)
         providers: list[str] = []
         self.available_providers = providers
+        inventories = []
+        failure = None
         for agent, row in self.providers.items():
             peer = row["holochain_agent_pubkey"]
             try:
@@ -407,13 +413,34 @@ class CheckpointSync:
                     continue
                 files = json.loads(payload)
                 _inventory(files, self.limit)
-                providers.append(agent)
+            except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+                failure = exc
+                continue
+            providers.append(agent)
+            digest = sha256_bytes(canonical_json(files))
+            partial = self.directory / f".partial-{target[7:]}-{digest}"
+            saved = sum(path.stat().st_size for path in partial.iterdir()) if partial.is_dir() else 0
+            inventories.append((saved, peer, files))
+            # Prefer a checkpoint that can resume without changing its artifact
+            # identity. Keep other inventories for fallback if the download fails.
+            if saved or not any(self.directory.glob(f".partial-{target[7:]}-*")):
+                try:
+                    directory, received = self._receive(client, peer, latest, files)
+                except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+                    failure = exc
+                    inventories.pop()
+                    continue
+                return self._install(directory, chain, active, received, providers)
+        for _, peer, files in sorted(inventories, key=lambda item: -item[0]):
+            try:
                 directory, received = self._receive(client, peer, latest, files)
-            except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+            except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+                failure = exc
                 continue
             return self._install(directory, chain, active, received, providers)
         self._status("provider_unavailable", latest_generation=latest["generation"], model_id=target,
-                     available_providers=providers, message="No reachable provider supplied a verified checkpoint.")
+                     available_providers=providers, message=("No reachable provider supplied a verified checkpoint."
+                     + (f" Last error: {str(failure)[:180]}" if failure else "")))
         return None
 
     def _install(self, directory: Path, chain: list[dict[str, Any]], active: dict[str, Any] | None,
@@ -421,6 +448,7 @@ class CheckpointSync:
         installed = self.registry.install_verified(directory, self.policy, chain, active)
         self._advertise(directory, chain[-1]["manifest"])
         self.last_sync = time.time()
+        self.transferred_bytes = received
         self._status("synchronized", latest_generation=installed["generation"], model_id=installed["model_id"],
                      transferred_bytes=received, available_providers=providers or [])
         return installed

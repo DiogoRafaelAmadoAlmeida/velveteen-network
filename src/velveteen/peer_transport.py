@@ -1220,18 +1220,19 @@ def run_peer_node(
                 if inbox is None:
                     raise RuntimeError("no verified checkpoint is available")
                 inbox.store.refresh()
-                sync_result = sync_contributions(
-                    base_run=base_run,
-                    identity_path=identity_path,
-                    output_dir=incoming_dir,
-                    trusted_agent_ids=trusted_agent_ids,
-                    holochain=holochain,
-                    max_update_norm=max_update_norm,
-                    open_network=open_network,
-                    inbox=inbox,
-                )
-                if sync_result["requested"] or sync_result["rejected"] or sync_result["limited"]:
-                    print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
+                if trusted_agent_ids or open_network:
+                    sync_result = sync_contributions(
+                        base_run=base_run,
+                        identity_path=identity_path,
+                        output_dir=incoming_dir,
+                        trusted_agent_ids=trusted_agent_ids,
+                        holochain=holochain,
+                        max_update_norm=max_update_norm,
+                        open_network=open_network,
+                        inbox=inbox,
+                    )
+                    if sync_result["requested"] or sync_result["rejected"] or sync_result["limited"]:
+                        print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
 
                 if learning is not None:
                     learning.tick(holochain, inbox.store.root)

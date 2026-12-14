@@ -376,6 +376,8 @@ class ContributionService:
     def start(self) -> dict[str, Any]:
         if self.dataset_dir is None:
             raise RequestError(503, "training_not_configured", "Start the dashboard with a prepared local dataset to enable training.")
+        if self.model_registry and self.model_registry.path.with_suffix(".sync-status.json").exists():
+            raise RequestError(409, "use_learner", "Use the configured autonomous learner for this registry.")
         with self._lock:
             if self._join_job.get("action") == "disconnect" and self._join_job.get("status") == "running":
                 raise RequestError(409, "holochain_busy", "Wait for Holochain to disconnect.")
@@ -873,7 +875,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         }
 
     def _generate_response(self, prompt: str, body: dict[str, Any]) -> dict[str, Any]:
-        runtime = self.runtime
+        try:
+            runtime = self.runtime
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            raise RequestError(503, "active_model_unavailable", "No verified model checkpoint is ready.") from exc
         options = self._generation_options(body, runtime)
         text, seed, context_tokens = runtime.generate(prompt, **options)
         return {

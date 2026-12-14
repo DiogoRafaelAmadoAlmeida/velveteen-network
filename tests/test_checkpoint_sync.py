@@ -1,4 +1,5 @@
 import json
+from base64 import b64encode
 from pathlib import Path
 from unittest.mock import patch
 
@@ -6,7 +7,7 @@ import pytest
 import torch
 
 from velveteen.checkpoint import save_checkpoint
-from velveteen.checkpoint_sync import CheckpointSync
+from velveteen.checkpoint_sync import CHUNK_BYTES, CheckpointSync
 from velveteen.config import ModelConfig
 from velveteen.generations import ActiveModelRegistry, model_identity, sign_approval
 from velveteen.identity import create_identity
@@ -69,7 +70,11 @@ def test_checkpoint_sync_authenticates_lineage_and_resumes(tmp_path):
         return directory, manifest, [sign_approval(manifest, key, losses) for key in keys]
 
     one, first, signatures = candidate("first", parent)
-    votes.add(first, [signatures[0], signatures[2]])
+    damaged = {**signatures[1], "signature": "00" * 64}
+    votes.add(first, [signatures[0], signatures[2], damaged])
+    wrong_tokenizer = {**first, "tokenizer_id": "sha256:" + "0" * 64}
+    with pytest.raises(ValueError, match="pinned lineage"):
+        policy.check_manifest(wrong_tokenizer, policy.seed)
     assert policy.discover(votes, []) == []
     votes.add(first, signatures[1:2])
     parent = validator.activate(one, first, signatures[:2])
@@ -79,9 +84,6 @@ def test_checkpoint_sync_authenticates_lineage_and_resumes(tmp_path):
     assert [row["manifest"]["model_id"] for row in verified] == [first["model_id"], latest["model_id"]]
     validator.activate(two, latest, signatures[:2])
     assert provider.tick(votes)["generation"] == 2
-
-    from base64 import b64encode
-    from velveteen.checkpoint_sync import CHUNK_BYTES
 
     publication = provider.served[latest["model_id"]]
     inventory = publication["inventory"]
@@ -105,7 +107,24 @@ def test_checkpoint_sync_authenticates_lineage_and_resumes(tmp_path):
     assert not receiver_registry.path.exists()
     partial, = consumer.directory.glob(".partial-*")
     assert (partial / "metadata.json").read_bytes() == publication["paths"]["metadata.json"].read_bytes()
+    with patch.object(consumer, "_pull", return_value=""):
+        assert consumer.tick(votes) is None
+        status = json.loads(receiver_registry.path.with_suffix(".sync-status.json").read_text())
+        assert status["status"] == "provider_unavailable"
+
+    oversize = {**inventory, "model.safetensors": {"size": consumer.limit + 1}}
+    with pytest.raises(ValueError, match="transfer size|file size|descriptor"):
+        consumer._receive(votes, "provider", latest, oversize)
+
     consumer.providers = {"provider": {"holochain_agent_pubkey": "provider"}}
+    with patch.object(consumer, "_pull", return_value=b64encode(b"corrupt").decode()):
+        with pytest.raises(ValueError, match="chunk integrity"):
+            consumer._receive(votes, "provider", latest, inventory)
+    assert not receiver_registry.path.exists()
+    consumer.authorized = {"provider"}
+    consumer.handle({"from_agent": "provider", "message": {"kind": "chunk_request", "payload": "[]",
+                     "model_id": "../checkpoint", "request_id": "a" * 32}})
+    assert consumer.requests.empty()
     with patch.object(consumer, "_pull", side_effect=pull):
         active = consumer.tick(votes)
         assert active["model_id"] == latest["model_id"]
