@@ -1,11 +1,23 @@
 # Progress
 
-Updated: 2026-12-13
+Updated: 2026-12-14
 
 ## Autonomous learning pilot
 
 - Added a separate learning hApp and a two-member peer loop that trains from the active model, exchanges signed updates, reconstructs the candidate, evaluates it locally, exchanges signed approvals through Holochain, and activates the matching approved model. The registry persists activation and the dashboard exposes pause and resume controls.
 - The independent-conductor CI check now attempts three autonomous generations after checking the original contribution flow. Exact checkpoint fallback, physical-machine acceptance and comprehensive recovery coverage remain outstanding.
+
+[Native run 30](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49155227634) completed three autonomous rounds between independent hosted Linux x86_64 and macOS ARM64 conductors. Both runners activated identical canonical weights and served a generation request from each newly activated checkpoint. Two isolated Linux conductors on one host also completed three rounds with matching lineage. Losses below are from synthetic held-out text. IDs carry a `sha256:` prefix.
+
+| Model | Network model ID | Parent network model ID | Linux loss | macOS loss |
+| --- | --- | --- | ---: | ---: |
+| V1 | `cf36dea057d504fea493c99eb3b059342b12cc8b95412c53ee1f99f0615da18a` | Seed | 5.068963 | 5.068963 |
+| 2 | `252a8889da386f5fa47f151ca0058043994d8f55998af3850a46868abd83046e` | `cf36dea057d504fea493c99eb3b059342b12cc8b95412c53ee1f99f0615da18a` | 4.420115 | 4.420115 |
+| 3 | `d2cde4e6c66e7763ee6ce453c9a29e1d8353c9db7ea9c8fe081c438b86f5511e` | `252a8889da386f5fa47f151ca0058043994d8f55998af3850a46868abd83046e` | 4.094055 | 4.094055 |
+| 4 | `5d90ff64e9aafe50000026935a73e38e1fa3bb2ebc6bfdc4b983dab644f4a7da` | `d2cde4e6c66e7763ee6ce453c9a29e1d8353c9db7ea9c8fe081c438b86f5511e` | 3.797006 | 3.797006 |
+
+Physical-machine verification, full checkpoint retrieval when signed updates are missing, automatic rollback of corrupt data, and recovery after an offline node misses an accepted generation remain outstanding. The pilot retries against the current verified parent and pauses on conflicting votes or rejected candidates.
+
 
 ## Cumulative learning groundwork
 
