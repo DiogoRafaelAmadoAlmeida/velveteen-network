@@ -207,6 +207,16 @@ def _parser() -> argparse.ArgumentParser:
     add_holochain_connection(join_peer)
     join_peer.add_argument("--identity", type=Path, required=True)
 
+    current = peer_commands.add_parser("contribute-current", help="train and publish from a synchronized generation")
+    add_holochain_connection(current)
+    current.add_argument("--registry", type=Path, required=True)
+    current.add_argument("--sync-policy", type=Path, required=True)
+    current.add_argument("--identity", type=Path, required=True)
+    current.add_argument("--dataset", type=Path, required=True)
+    current.add_argument("--output", type=Path, required=True)
+    current.add_argument("--shared-dir", type=Path, required=True)
+    current.add_argument("--steps", type=int, default=5, choices=range(1, 101), metavar="1..100")
+
     publish_peer = peer_commands.add_parser("publish", help="share a contribution bundle and publish its Holochain metadata")
     add_holochain_connection(publish_peer)
     publish_peer.add_argument("--bundle", type=Path, required=True)
@@ -544,6 +554,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ),
             )
             print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        if args.peer_command == "contribute-current":
+            from .checkpoint_sync import contribute_current
+            from .generations import ActiveModelRegistry
+            from .synchronization import SyncPolicy
+
+            client = HolochainClient(admin_url=args.admin_url, app_url=args.app_url,
+                                     token_file=args.app_token_file, role_name=args.role)
+            result = contribute_current(client, ActiveModelRegistry(args.registry), SyncPolicy.read(args.sync_policy),
+                                        args.identity, args.dataset, args.output, args.shared_dir, args.steps)
+            print(json.dumps(result, indent=2))
             return 0
         if args.peer_command == "publish":
             from .peer_transport import publish_contribution_bundle

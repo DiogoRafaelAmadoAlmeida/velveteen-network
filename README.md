@@ -317,3 +317,15 @@ To stop, press Ctrl+C in Terminal 3 and then Terminal 2. Stop Terminal 1 last. T
 After model files are lost or corrupted, rerun the same peer command with the original trust policy and both enrolled identities intact. Use **Recover model state** or **Retry synchronization** to request an immediate poll. The synchronizer uses available verified local files and resumes partial downloads. If no provider can serve the latest verified model, it retries on later polls. Keep a private backup of the signing key and conductor state and a public backup of the pinned policy. For an update, stop services first, preserve the old checkout and verify the replacement hApp and policy before restarting. In-place upgrades of the working physical pilot have yet to be verified.
 
 The defaults are 128 MiB per checkpoint, 512 MiB of download cache, three advertised generations, and 2 MiB/s per sender or receiver. Tune these with `--sync-max-mib`, `--sync-storage-mib`, `--sync-retain` and `--sync-rate-kib`. The current preview checks up to 256 generations. Replica availability depends on reachable peers. Test infrastructure, policy rotation and scale-out validation remain research work.
+
+### Publish a contribution after synchronization
+
+A registered non-voting participant can opt in to one bounded training round from its synchronized model. This command checks the approval chain before training and again before publication. It publishes the signed contribution under the approved network model ID. The current two-validator aggregation policy only includes its two configured members' updates. Keep the peer service running with the same shared directory to serve the new bundle.
+
+    cd ~/velveteen-sync
+    . .venv/bin/activate
+    velveteen peer contribute-current --admin-url ws://127.0.0.1:8896 --app-url ws://127.0.0.1:8897 \
+      --app-token-file artifacts/sync.token --identity artifacts/agents/sync.ed25519 \
+      --registry artifacts/sync-active.json --sync-policy sync-policy.json \
+      --dataset data/processed/my-data --steps 5 \
+      --output "artifacts/contributions/$(date +%Y%m%d-%H%M%S)" --shared-dir artifacts/sync-shared

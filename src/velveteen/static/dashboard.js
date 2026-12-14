@@ -432,6 +432,7 @@ async function refreshLearning() {
   const phase = worker?.status?.replaceAll("_", " ") || "worker not started";
   const parts = [data.generation == null ? "Awaiting a checkpoint" : `Generation ${data.generation}`,
     `${accepted.length} accepted rounds`];
+  if (data.network && data.generation == null) updateNetworkStatus(data.network);
   const sync = data.synchronization;
   syncNow.hidden = !sync;
   if (sync) {

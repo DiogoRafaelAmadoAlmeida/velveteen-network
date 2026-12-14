@@ -114,13 +114,16 @@ class CheckpointSync:
         self.providers: dict[str, dict[str, Any]] = {}
         self.authorized: set[str] = set()
         self.served: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
+        self.participant_role = "model consumer"
         self.available_providers: list[str] = []
         self.last_sync: float | None = None
+        self.last_sync_model: str | None = None
         self.sync_seconds: float | None = None
         self.transferred_bytes: int | None = None
         try:
             last = json.loads(self.registry.path.with_suffix(".sync-status.json").read_text())
             self.last_sync = last.get("last_successful_sync")
+            self.last_sync_model = last.get("last_sync_model_id")
             self.sync_seconds = last.get("duration_seconds")
             self.transferred_bytes = last.get("transferred_bytes")
         except (OSError, ValueError):
@@ -128,8 +131,9 @@ class CheckpointSync:
 
     def _status(self, status: str, **fields: Any) -> None:
         _durable_json(self.registry.path.with_suffix(".sync-status.json"), {
-            "status": status, "participant_role": "checkpoint provider" if self.provide else "model consumer",
-            "last_successful_sync": self.last_sync, "duration_seconds": self.sync_seconds,
+            "status": status, "participant_role": self.participant_role, "serves_checkpoints": self.provide,
+            "last_successful_sync": self.last_sync, "last_sync_model_id": self.last_sync_model,
+            "duration_seconds": self.sync_seconds,
             "transferred_bytes": self.transferred_bytes, "available_providers": self.available_providers,
             "storage_bytes": self._usage(), **fields,
         })
@@ -217,7 +221,11 @@ class CheckpointSync:
             with self.guard:
                 self.pending.pop(request)
 
-    def update_peers(self, profiles: dict[str, dict[str, Any]], own_agent: str) -> None:
+    def update_peers(self, profiles: dict[str, dict[str, Any]], own_agent: str, signing_id: str | None = None) -> None:
+        if signing_id in self.policy.members:
+            self.participant_role = "authorized validator and training contributor" if self.learner_root else "authorized validator"
+        elif self.provide:
+            self.participant_role = "checkpoint provider"
         self.authorized = {row["holochain_agent_pubkey"] for row in profiles.values()} - {own_agent}
         others = ((agent, row) for agent, row in profiles.items() if row["holochain_agent_pubkey"] != own_agent)
         # Validators are likely to have independently built copies. Replicas may also serve.
@@ -313,7 +321,7 @@ class CheckpointSync:
         return final, received
 
     def tick(self, client: Any) -> dict[str, Any] | None:
-        with (self.directory / ".sync.lock").open("a") as lock:
+        with self.registry.path.with_suffix(".sync.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return self._tick(client)
 
@@ -448,6 +456,7 @@ class CheckpointSync:
         installed = self.registry.install_verified(directory, self.policy, chain, active)
         self._advertise(directory, chain[-1]["manifest"])
         self.last_sync = time.time()
+        self.last_sync_model = installed["model_id"]
         self.transferred_bytes = received
         self._status("synchronized", latest_generation=installed["generation"], model_id=installed["model_id"],
                      transferred_bytes=received, available_providers=providers or [])
@@ -469,3 +478,49 @@ class CheckpointSync:
             if match and "sha256:" + match[1] not in protected and not path.is_symlink() and path.is_dir():
                 self.served.pop("sha256:" + match[1], None)
                 shutil.rmtree(path)
+
+
+def contribute_current(client: Any, registry: ActiveModelRegistry, policy: SyncPolicy, identity: Path,
+                       dataset: Path, output: Path, shared: Path, steps: int) -> dict[str, Any]:
+    """Publish one registered non-voting participant's update against its approved base."""
+    from .config import TrainingConfig
+    from .dataset import load_prepared_dataset
+    from .federation import create_contribution
+    from .peer_transport import peer_registration_status, publish_contribution_bundle
+
+    profile = peer_registration_status(identity_path=identity, holochain=client)
+    if profile["status"] != "connected":
+        raise ValueError("register this signing identity with the conductor first")
+    if profile["agent_id"] in policy.members:
+        raise ValueError("validators must publish through the autonomous learner")
+    if load_prepared_dataset(dataset).manifest["dataset_id"] in policy.evaluation_datasets:
+        raise ValueError("use training data separate from the held-out evaluation datasets")
+
+    def current() -> dict[str, Any]:
+        state = registry.read()
+        if SyncPolicy.from_registry(state) != policy:
+            raise ValueError("registry differs from the pinned trust policy")
+        known = [{"manifest": item["manifest"], "approvals": item["approvals"]}
+                 for item in state["history"] if item["action"] in {"activate", "synchronize"}]
+        chain = policy.discover(client, known)
+        if not chain or chain[-1]["manifest"]["model_id"] != state["active"]["model_id"]:
+            raise ValueError("synchronize the latest approved generation before publishing")
+        active = state["active"]
+        if _verified_run(Path(active["run"]), chain[-1]["manifest"]) != active:
+            raise ValueError("local checkpoint differs from the authorized model")
+        return active
+
+    active = current()
+    run = Path(active["run"])
+    parent = active["model_id"]
+    create_contribution(base_run=run, dataset_dir=dataset, identity_path=identity, output_dir=output,
+                        network_parent_id=parent, agent_name="Velveteen contributor",
+                        training_config=TrainingConfig(steps=steps, num_threads=1, batch_size=2, eval_batches=1),
+                        training_deadline=time.monotonic() + 300)
+    # Serialize local activation with this last parent check and publication.
+    with registry.lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        if current() != active:
+            raise ValueError("the approved model changed while the contribution trained")
+        return publish_contribution_bundle(bundle_dir=output, base_run=run, identity_path=identity,
+                                           share_dir=shared, holochain=client, network_parent_id=parent)

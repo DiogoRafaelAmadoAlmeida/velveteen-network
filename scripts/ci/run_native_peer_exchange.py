@@ -445,7 +445,8 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                     if interrupt:
                         raise AssertionError("checkpoint completed before the test could interrupt it")
                     status = json.loads(observer_status.read_text()) if observer_status.exists() else {}
-                    if status.get("last_successful_sync") and status.get("model_id") == active["model_id"]:
+                    if (status.get("status") in {"synchronized", "current"} and
+                            status.get("last_sync_model_id") == active["model_id"]):
                         return active
             time.sleep(0.1 if interrupt else 1)
         raise TimeoutError(f"observer did not synchronize generation {generation}")
@@ -541,6 +542,7 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                 stop_learner(observer_process)
                 observer_process = None
                 observer_registry.unlink()
+                observer_status.unlink(missing_ok=True)
                 shutil.rmtree(observer_cache)
                 observer_process = start_observer()
                 selected = await_observer(3)
@@ -550,6 +552,29 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                           "weight_hash": selected["weight_hash"], "bytes": recovery["transferred_bytes"],
                           "duration_seconds": recovery["duration_seconds"]}
                 print(json.dumps(result), flush=True)
+                update = checked([
+                    sys.executable, "-m", "velveteen", "peer", "contribute-current",
+                    "--admin-url", "ws://127.0.0.1:8896", "--app-url", "ws://127.0.0.1:8897",
+                    "--app-token-file", str(observer_token), "--identity", str(observer_key),
+                    "--registry", str(observer_registry), "--sync-policy", str(policy),
+                    "--dataset", str(datasets[0]), "--output", str(observer_root / "first-update"),
+                    "--shared-dir", str(observer_root / "shared"), "--steps", "2",
+                ])
+                manifest = json.loads((observer_root / "first-update" / "manifest.json").read_text())
+                assert manifest["parent_checkpoint_id"] == selected["model_id"]
+                assert manifest["contribution_id"] in update.stdout
+                from velveteen.holochain_bridge import HolochainClient
+                validator = HolochainClient(admin_url="ws://127.0.0.1:8888", app_url="ws://127.0.0.1:8889",
+                                            token_file=token)
+                deadline = time.monotonic() + 120
+                while time.monotonic() < deadline:
+                    if any(row["contribution"]["contribution_id"] == manifest["contribution_id"]
+                           for row in validator.list_contributions(selected["model_id"])):
+                        break
+                    time.sleep(2)
+                else:
+                    raise TimeoutError("validator did not discover the observer's signed contribution")
+                result["observer_contribution"] = manifest["contribution_id"]
                 (REPO_ROOT / "artifacts/network-sync-recovery.json").write_text(json.dumps(result, indent=2))
                 report = [
                     {"model_id": item["model"]["model_id"], "parent_model_id": item["from"],

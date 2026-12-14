@@ -656,12 +656,17 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     or not 1 <= count <= MAX_CONNECTED_NODES
                     or isinstance(updated, bool) or not isinstance(updated, int)
                     or isinstance(valid_until, bool) or not isinstance(valid_until, int)
-                    or not isinstance(checkpoint_id, str)
-                    or not checkpoint_id.startswith("sha256:") or len(checkpoint_id) != 71):
+                    or checkpoint_id is not None and (not isinstance(checkpoint_id, str)
+                        or not checkpoint_id.startswith("sha256:") or len(checkpoint_id) != 71)):
                 return offline
-            if self.server.model_registry and checkpoint_id != self.server.model_registry.read()["active"]["checkpoint_id"]:
-                return {**offline, "status": "incompatible", "checkpoint_id": checkpoint_id,
-                        "updated_at_unix_seconds": updated}
+            if self.server.model_registry and checkpoint_id is not None:
+                try:
+                    active = self.server.model_registry.read()["active"]
+                except (OSError, ValueError, KeyError):
+                    active = None
+                if active and checkpoint_id != active["checkpoint_id"]:
+                    return {**offline, "status": "incompatible", "checkpoint_id": checkpoint_id,
+                            "updated_at_unix_seconds": updated}
             if valid_until <= int(time.time()):
                 return {
                     **offline,
@@ -763,6 +768,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "paused": registry.path.with_suffix(".paused").exists(),
                 "worker": worker,
                 "synchronization": synchronization,
+                "network": self._network_status(),
                 "generation": state["active"].get("generation"),
                 "model_id": state["active"].get("model_id"),
                 "checkpoint_id": state["active"].get("checkpoint_id"),

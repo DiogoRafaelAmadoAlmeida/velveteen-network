@@ -547,7 +547,7 @@ def _connected_agents(
 def _write_network_status(
     status_file: str | Path,
     *,
-    checkpoint_id: str,
+    checkpoint_id: str | None,
     connected_nodes: int,
     poll_interval: int,
     online: bool = True,
@@ -1099,7 +1099,13 @@ def run_peer_node(
         if not _is_sha256_id(base_checkpoint_id):
             raise ValueError("base checkpoint metadata contains an invalid checkpoint ID")
 
-    profiles = _profile_map(holochain.list_peer_profiles())
+    records = holochain.list_peer_profiles()
+    if synchronization is not None:
+        bindings = {binding["holochain_agent_pubkey"] for record in records if isinstance(record, dict)
+                    and (binding := _verified_profile_record(record)) and binding["agent_id"] == own_agent_id}
+        if bindings != {own_holochain_agent}:
+            raise ValueError("synchronization requires an explicitly enrolled identity bound to this conductor")
+    profiles = _profile_map(records)
     existing = profiles.get(own_agent_id)
     if existing is not None and existing["holochain_agent_pubkey"] != own_holochain_agent:
         raise ValueError("this Ed25519 identity is already bound to another Holochain agent")
@@ -1186,12 +1192,19 @@ def run_peer_node(
                     published = holochain.publish_peer_profile(refreshed)
                     own_profile = {**refreshed, "action_hash": published["action_hash"]}
                 if synchronization is not None:
-                    synchronization.update_peers(discovered, own_holochain_agent)
+                    synchronization.update_peers(discovered, own_holochain_agent, own_agent_id)
+                connected = _connected_agents(
+                    profiles=discovered,
+                    trusted_agent_ids=trusted_agent_ids,
+                    own_agent_id=own_agent_id,
+                    open_network=open_network or synchronization is not None,
+                    holochain=holochain,
+                )
+                if synchronization is not None:
                     active = synchronization.tick(holochain)
                     if active is None:
-                        if base_checkpoint_id:
-                            _write_network_status(network_status_file, checkpoint_id=base_checkpoint_id,
-                                                  connected_nodes=0, poll_interval=poll_interval, online=False)
+                        _write_network_status(network_status_file, checkpoint_id=base_checkpoint_id,
+                                              connected_nodes=1 + len(connected), poll_interval=poll_interval)
                         wait_for_poll()
                         continue
                 else:
@@ -1208,13 +1221,6 @@ def run_peer_node(
                     )
                     base_run = next_base
                     base_checkpoint_id = active["checkpoint_id"]
-                connected = _connected_agents(
-                    profiles=discovered,
-                    trusted_agent_ids=trusted_agent_ids,
-                    own_agent_id=own_agent_id,
-                    open_network=open_network,
-                    holochain=holochain,
-                )
                 _write_network_status(
                     network_status_file,
                     checkpoint_id=base_checkpoint_id,

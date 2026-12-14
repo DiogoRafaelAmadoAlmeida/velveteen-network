@@ -96,6 +96,8 @@ class SyncPolicy:
         for depth in range(MAX_GENERATIONS + 1):
             votes: dict[bytes, tuple[dict[str, Any], dict[str, Any]]] = {}
             rows = client.call("list-generation-votes", parent_model_id=parent["model_id"])
+            if not isinstance(rows, list) or len(rows) >= 128:
+                raise ValueError("generation vote index is saturated or malformed; complete conflict checks are unavailable")
             for row in rows:
                 try:
                     vote = json.loads(row["envelope_json"])

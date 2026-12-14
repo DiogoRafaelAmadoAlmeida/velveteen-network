@@ -212,3 +212,14 @@ Seed smoke run: 20 steps, batch size 4, context length 64, 5,120 input tokens by
 6. Run larger signed multi-agent rounds and compare them against the local-only baseline on a fixed licensed holdout.
 7. Stand up production Holochain bootstrap/relay infrastructure, package the local conductor/hApp setup, review open-network protections, then demonstrate an unaffiliated participant joining and transferring from a clean machine.
 8. Retrieve a compatible signed update from a second distinct agent, aggregate it with one local contribution into a new candidate branch, and evaluate it before considering any base-checkpoint promotion.
+
+### Independent checkpoint recovery evidence
+
+[Native synchronization run](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49345377111) passed on hosted Linux x86_64 and Apple Silicon ARM64. Each validator activated three generations, served inference after each activation and agreed on the canonical weights. A separate observer on each platform joined at generation 1 without a seed checkpoint, went offline for two generations, resumed an interrupted transfer, and recovered generation 3 again after deletion of its disposable registry and checkpoint cache. Final network model ID was `sha256:e119e83a42c03388213e007388d3307f198ea89720fd81fb6f5f632899328401` and canonical weights were `sha256:a49e0857efd63ad43c3f47f3e11ce9050b5956c826ceaa19797856acaaa838e0`. Linux passed 18 Python tests with one platform skip. Apple Silicon passed 19 tests.
+
+| Observer | Full recovery bytes | Transfer seconds | Previously saved bytes | Bytes fetched on resume |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86_64 | 5,174,144 | 62.789 | 263,898 | 4,910,246 |
+| macOS ARM64 | 5,174,142 | 21.804 | 263,898 | 4,910,246 |
+
+[GitHub Pages](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49344229835) deployed both platform guides. A separate same-host Linux run exposed a measurement race between registry installation and the subsequent status write. The completion check now waits for the successful sync record for the exact active model. The acceptance workflow also exercises a recovered observer publishing a signed contribution for that model. A full two-machine physical rollout requires the intended pilot trust policy and access to both enrolled hosts.
