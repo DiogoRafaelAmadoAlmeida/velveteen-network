@@ -188,6 +188,7 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--learning-threads", type=int, default=2)
     run_peer.add_argument("--learning-rounds", type=int, default=3)
     run_peer.add_argument("--learning-cooldown", type=int, default=30)
+    run_peer.add_argument("--learning-training-timeout", type=int, default=300)
     run_peer.add_argument("--poll-interval", type=int, default=60)
     run_peer.add_argument("--max-update-norm", type=float, default=10.0)
 
@@ -479,7 +480,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     parser.error("continuous learning requires --active-registry and closed peer membership")
                 learning = Learning(args.active_registry, args.identity, args.learning_dataset,
                                     args.learning_evaluation, args.learning_root, args.learning_steps,
-                                    args.learning_threads, args.learning_rounds, args.learning_cooldown)
+                                    args.learning_threads, args.learning_rounds, args.learning_cooldown,
+                                    args.learning_training_timeout)
                 if set(args.trusted_agents) != learning.members - {learning.agent}:
                     parser.error("peer allowlist must match the learning registry membership")
             run_peer_node(

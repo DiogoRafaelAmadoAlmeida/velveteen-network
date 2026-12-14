@@ -225,6 +225,8 @@ Start the dashboard with the normal Holochain settings and add `--active-registr
       --learning-evaluation data/processed/holdout --learning-steps 5 \
       --learning-threads 2 --learning-rounds 3 --learning-cooldown 30
 
+The default local training budget is 300 seconds per attempt. Set `--learning-training-timeout` to change it. The learner checks the budget between optimizer steps and backs off after errors.
+
 The pilot stages one contribution per member for the active network model, reconstructs the candidate from both signed updates, and publishes approval metadata to the Holochain DHT. Both validators must sign the exact same weights and lineage before activation. Approval and candidate state survives an application restart. The dashboard can pause or resume future learning ticks. Ctrl+C stops the peer process. Renew authentication after restarting the conductor as described in the platform guide.
 
 Both nodes must retain the signed updates for reconstruction. The current pilot stops on incompatible model hashes or conflicting votes. There is no full-checkpoint retrieval fallback or Byzantine fault tolerance. A candidate rejected locally remains blocked on that parent. Additional evaluation datasets may be configured in matching order when initializing and running the pilot. Signed updates can reveal information about training data.

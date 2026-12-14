@@ -96,6 +96,7 @@ def create_contribution(
     training_config: TrainingConfig,
     agent_name: str,
     network_parent_id: str | None = None,
+    training_deadline: float | None = None,
 ) -> dict[str, Any]:
     output = output_dir.expanduser()
     if output.exists() or output.is_symlink():
@@ -188,7 +189,7 @@ def create_contribution(
             resume=False,
         )
         trainer.parent_checkpoint_ids = [str(parent_checkpoint_id)]
-        result = trainer.run()
+        result = trainer.run(deadline=training_deadline)
         if int(result["step"]) != training_config.steps:
             raise ValueError("contribution training ended before the configured step count")
         trained_state = trainer.model.state_dict()

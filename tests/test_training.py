@@ -42,6 +42,9 @@ def test_training_checkpoint_recovery_and_resume(tmp_path):
         num_threads=1,
     )
     first = Trainer(VelveteenLM(model_config), dataset, tokenizer, run_dir, first_config)
+    with pytest.raises(TimeoutError, match="time budget"):
+        first.run(deadline=0)
+    assert first.global_step == 0
     result = first.run()
     assert result["step"] == 1
     assert (run_dir / "dataset_manifest.json").is_file()

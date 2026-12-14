@@ -186,7 +186,7 @@ class Trainer:
         self.parent_checkpoint_ids = [checkpoint_id]
         return checkpoint_id
 
-    def run(self) -> dict[str, Any]:
+    def run(self, *, deadline: float | None = None) -> dict[str, Any]:
         if self.global_step > self.config.steps:
             raise ValueError("checkpoint step is ahead of requested training steps")
         self.model.train()
@@ -194,6 +194,8 @@ class Trainer:
         last_report_tokens = 0
         report_start = time.perf_counter()
         for step in range(self.global_step, self.config.steps):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("local training exceeded its time budget")
             learning_rate = self._learning_rate(step)
             for group in self.optimizer.param_groups:
                 group["lr"] = learning_rate
@@ -217,6 +219,8 @@ class Trainer:
                 last_report_tokens = total_tokens
             if self.global_step % self.config.checkpoint_interval == 0:
                 self._save()
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("local training exceeded its time budget")
         if self.last_saved_step != self.global_step:
             self._save()
         return {

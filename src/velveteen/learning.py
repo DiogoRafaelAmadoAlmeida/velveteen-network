@@ -21,9 +21,15 @@ class Learning:
     def __init__(
         self, registry: Path, identity: Path, dataset: Path, evaluation: list[Path],
         root: Path, steps: int, threads: int, rounds: int, cooldown: int,
+        training_timeout: int = 300,
     ) -> None:
         if not (1 <= steps <= 100 and 1 <= threads <= 4 and 1 <= rounds <= 10 and cooldown >= 15):
             raise ValueError("learning requires 1–100 steps, 1–4 threads, 1–10 rounds, and at least 15 seconds cooldown")
+        if not 10 <= training_timeout <= 3600:
+            raise ValueError("training timeout must be 10–3600 seconds")
+        self.training_timeout = training_timeout
+        self.retry_after = 0.0
+        self.failures = 0
         if not evaluation:
             raise ValueError("learning requires an independent evaluation dataset")
         self.registry = ActiveModelRegistry(registry)
@@ -52,6 +58,8 @@ class Learning:
         temporary.replace(path)
 
     def tick(self, client: Any, shared: Path) -> None:
+        if time.monotonic() < self.retry_after:
+            return
         self.root.mkdir(parents=True, exist_ok=True)
         with self.registry.path.with_suffix(".learner.lock").open("a") as lock:
             try:
@@ -60,7 +68,10 @@ class Learning:
                 return
             try:
                 self._tick(client, shared)
+                self.failures = 0
             except Exception as exc:
+                self.failures += 1
+                self.retry_after = time.monotonic() + min(300, 15 * 2 ** min(self.failures - 1, 5))
                 self._status("error", message=str(exc)[:300])
                 raise
 
@@ -89,7 +100,8 @@ class Learning:
             self._status("training")
             create_contribution(
                 base_run=base, dataset_dir=self.dataset, identity_path=self.identity,
-                output_dir=local, network_parent_id=parent, agent_name="Velveteen continuous learning",
+                output_dir=local, network_parent_id=parent,
+                training_deadline=time.monotonic() + self.training_timeout, agent_name="Velveteen continuous learning",
                 training_config=TrainingConfig(steps=self.steps, num_threads=self.threads, batch_size=2,
                                                eval_interval=self.steps, eval_batches=1),
             )
