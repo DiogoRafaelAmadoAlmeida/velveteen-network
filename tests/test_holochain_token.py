@@ -50,3 +50,16 @@ def test_token_renewal_rejects_symlink_before_issuing(tmp_path, monkeypatch):
             admin_url="ws://127.0.0.1:8888", app_id="pilot", output_path=token, replace=True,
         )
     assert destination.read_text() == "untouched"
+
+
+def test_running_client_uses_atomically_renewed_token(tmp_path, monkeypatch):
+    token = tmp_path / "app.token"
+    holochain_bridge.write_secret_file(token, "b2xk")
+    client = holochain_bridge.HolochainClient(
+        admin_url="ws://127.0.0.1:8888", app_url="ws://127.0.0.1:8889", token_file=token,
+    )
+    newer = tmp_path / "new.token"
+    holochain_bridge.write_secret_file(newer, "bmV3")
+    os.replace(newer, token)
+    monkeypatch.setattr(holochain_bridge, "call_holochain", lambda payload: payload["app_token"])
+    assert client.call("local-agent") == "bmV3"

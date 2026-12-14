@@ -138,9 +138,14 @@ class HolochainClient:
         self.admin_url = admin_url
         self.app_url = app_url
         self.token_path = Path(token_file).expanduser()
-        self.app_token = read_secret_file(self.token_path)
+        read_secret_file(self.token_path)
         self.signing_credentials_path = self.token_path.resolve().with_suffix(".signing.token")
         self.role_name = role_name
+
+    @property
+    def app_token(self) -> str:
+        # Tokens are replaced atomically by the dashboard after a conductor restart.
+        return read_secret_file(self.token_path)
 
     def call(self, operation: str, **payload: Any) -> Any:
         return call_holochain({
