@@ -2,6 +2,11 @@
 
 Updated: 2026-12-14
 
+## Dashboard training sessions
+
+- **Train Velveteen now** starts repeatable local rounds and becomes **Stop training now**. Each round publishes its signed update as soon as it finishes, with a minimum 60-second gap after publication before the next round starts. Existing peer polling handles transfer. A stop cancels unfinished training, allows any publication already underway to finish, and prevents further rounds.
+- A local check with mocked publication confirmed that round one was published while the session remained active and stopping round two produced no further publication. Python and JavaScript syntax checks passed. Live peer exchange was outside this check.
+
 ## Autonomous learning pilot
 
 [Run 37](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49261808342) repeated all three autonomous rounds with the Linux learner intentionally stopped for 35 seconds after V2. It resumed from its saved registry and both conductors reached V4 with identical canonical weights. Both running inference APIs returned their new local checkpoint ID after every activation. Linux passed 17 Python tests with one Apple Silicon-only skip, and macOS passed all 18. The restart test keeps the conductor online during the learner outage. Earlier in the run each conductor separately restarted and renewed its authentication.

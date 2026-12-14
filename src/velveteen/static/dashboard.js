@@ -6,6 +6,8 @@ const state = {
   contributionEnabled: false,
   peerConnected: false,
   trainingBusy: false,
+  trainingRequest: false,
+  contribution: null,
 };
 
 const elements = {
@@ -129,7 +131,31 @@ async function loadHealth() {
   }
 }
 
+let contributionTimer;
+let contributionPoll = 0;
+
+function canStopTraining(job) {
+  return (job?.status === "queued" || job?.status === "running") && job.phase !== "stopping";
+}
+
+function updateTrainingButton() {
+  const job = state.contribution?.job;
+  const canStop = canStopTraining(job);
+  elements.trainingButton.querySelector("span:first-child").textContent = state.trainingBusy
+    ? (canStop ? "Stop training now" : "Stopping training…")
+    : "Train Velveteen now";
+  elements.trainingButton.disabled = state.trainingRequest || (!canStop && (
+    state.trainingBusy || !state.contributionEnabled || !state.peerConnected || !elements.shareConsent.checked
+  ));
+}
+
+function scheduleContributionStatus(delay) {
+  window.clearTimeout(contributionTimer);
+  contributionTimer = window.setTimeout(loadContributionStatus, delay);
+}
+
 function renderContributionStatus(data) {
+  state.contribution = data;
   const peer = data.peer || { status: "not_configured" };
   const join = data.join || { status: "idle" };
   const job = data.job || { status: "idle" };
@@ -172,14 +198,11 @@ function renderContributionStatus(data) {
     elements.contributionStatus.textContent = peer.message || "Could not reach the local Holochain conductor. Check that the hApp and conductor are running.";
   } else if (!state.contributionEnabled) {
     elements.contributionStatus.textContent = "Holochain is connected. Start the dashboard with --contribute-dataset to enable training.";
-  } else if (active) {
-    elements.contributionStatus.textContent = job.message || "Training is running on this machine.";
-  } else if (job.status === "complete") {
-    const shortId = job.contribution_id ? ` · ${job.contribution_id.slice(0, 20)}…` : "";
-    const candidateMessage = job.aggregation?.message;
-    elements.contributionStatus.textContent = `${job.message || "Contribution shared."}${shortId}${candidateMessage ? ` ${candidateMessage}` : ""}`;
-  } else if (job.status === "failed") {
-    elements.contributionStatus.textContent = job.message || "The contribution could not be completed.";
+  } else if (active || job.status === "cancelled" || job.status === "failed") {
+    const shared = job.rounds_shared === 1 ? "1 signed update published."
+      : `${job.rounds_shared || 0} signed updates published.`;
+    const candidate = job.aggregation?.message;
+    elements.contributionStatus.textContent = `${job.message} ${shared}${candidate ? ` ${candidate}` : ""}`;
   } else {
     elements.contributionStatus.textContent = "Connected. Select the consent box to enable local training and sharing.";
   }
@@ -191,23 +214,19 @@ function renderContributionStatus(data) {
     : state.peerConnected ? "Disconnect Holochain"
     : peer.status === "identity_missing" ? "Create identity & connect" : "Connect Holochain";
   elements.joinButton.disabled = !state.connectionConfigured || joining || (state.peerConnected && active);
-  elements.shareConsent.disabled = !state.contributionEnabled;
-  const trainLabel = elements.trainingButton.querySelector("span:first-child");
-  trainLabel.textContent = active
-    ? (job.phase === "aggregating" ? "Evaluating candidate…"
-      : job.phase === "sharing" ? "Sharing update…" : "Training locally…")
-    : "Train Velveteen now";
-  elements.trainingButton.disabled = !state.contributionEnabled || !state.peerConnected
-    || !elements.shareConsent.checked || active;
+  elements.shareConsent.disabled = !state.contributionEnabled || active;
+  updateTrainingButton();
 }
 
 async function loadContributionStatus() {
+  const poll = ++contributionPoll;
   try {
     const response = await fetch("/api/training", { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("Could not load local training status.");
     const data = await response.json();
-    renderContributionStatus(data);
+    if (poll === contributionPoll && !state.trainingRequest) renderContributionStatus(data);
   } catch (error) {
+    if (poll !== contributionPoll || state.trainingRequest) return;
     state.connectionConfigured = false;
     state.contributionEnabled = false;
     state.peerConnected = false;
@@ -217,32 +236,40 @@ async function loadContributionStatus() {
     elements.contributionStatus.textContent = error.message || "Could not reach the local API.";
     elements.contributionStatus.classList.add("error");
     elements.joinButton.disabled = true;
-    elements.trainingButton.disabled = true;
+    updateTrainingButton();
   } finally {
-    window.setTimeout(loadContributionStatus, state.trainingBusy ? 1500 : 15_000);
+    if (poll === contributionPoll && !state.trainingRequest) {
+      scheduleContributionStatus(state.trainingBusy ? 500 : 15_000);
+    }
   }
 }
 
-async function startTraining() {
-  if (elements.trainingButton.disabled || !elements.shareConsent.checked) return;
-  elements.trainingButton.disabled = true;
+async function changeTraining() {
+  if (elements.trainingButton.disabled) return;
+  const job = state.contribution?.job;
+  const stopping = canStopTraining(job);
+  state.trainingRequest = true;
+  ++contributionPoll;
+  window.clearTimeout(contributionTimer);
+  updateTrainingButton();
   elements.contributionStatus.classList.remove("error");
-  elements.contributionStatus.textContent = "Starting local training…";
+  elements.contributionStatus.textContent = stopping ? "Stopping local training…" : "Starting local training…";
   try {
-    const response = await fetch("/api/training", {
+    const response = await fetch(stopping ? "/api/training/stop" : "/api/training", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ confirm_share: true }),
+      body: JSON.stringify(stopping ? { job_id: job.id } : { confirm_share: true }),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error?.message || "Could not start training.");
-    renderContributionStatus({ enabled: true, peer: { status: "connected", agent_id: "local participant" }, job: result });
-    window.setTimeout(loadContributionStatus, 800);
+    if (!response.ok) throw new Error(result.error?.message || "Could not change local training.");
+    renderContributionStatus({ ...state.contribution, job: result });
   } catch (error) {
-    elements.contributionStatus.textContent = error.message || "Could not start local training.";
+    elements.contributionStatus.textContent = error.message || "Could not change local training.";
     elements.contributionStatus.classList.add("error");
-    elements.trainingButton.disabled = !state.contributionEnabled || !state.peerConnected
-      || !elements.shareConsent.checked || state.trainingBusy;
+  } finally {
+    state.trainingRequest = false;
+    updateTrainingButton();
+    scheduleContributionStatus(500);
   }
 }
 
@@ -271,7 +298,7 @@ async function connectHolochain() {
       join: result,
       job: { status: "idle" },
     });
-    window.setTimeout(loadContributionStatus, 800);
+    scheduleContributionStatus(800);
   } catch (error) {
     elements.contributionStatus.textContent = error.message || "Could not connect to Holochain.";
     elements.contributionStatus.classList.add("error");
@@ -362,13 +389,10 @@ elements.newChat.addEventListener("click", () => {
   elements.input.focus();
 });
 
-elements.shareConsent.addEventListener("change", () => {
-  elements.trainingButton.disabled = !state.contributionEnabled || !state.peerConnected
-    || !elements.shareConsent.checked || state.trainingBusy;
-});
+elements.shareConsent.addEventListener("change", updateTrainingButton);
 
 elements.joinButton.addEventListener("click", connectHolochain);
-elements.trainingButton.addEventListener("click", startTraining);
+elements.trainingButton.addEventListener("click", changeTraining);
 
 document.querySelectorAll(".suggestion").forEach((button) => {
   button.addEventListener("click", () => {

@@ -57,7 +57,7 @@
             </div>
             <div class="join-action-row"><p>Connect this dashboard to the Holochain app running on your machine. If needed, Velveteen creates a private signing key locally and publishes only its public profile.</p><button class="connect-button" id="join-button" type="button" disabled>Create identity &amp; connect</button></div>
             <div class="contribution-action-row">
-              <label class="share-consent"><input id="share-consent" type="checkbox"><span>I understand that a signed model update and public training metadata will be shared. Updates may reveal information about their training data.</span></label>
+              <label class="share-consent"><input id="share-consent" type="checkbox"><span>I agree to share signed model updates and public training metadata after each completed round. Updates may reveal information about the local training data.</span></label>
               <button class="training-button" id="training-button" type="button" disabled><span>Train Velveteen now</span><span aria-hidden="true">↗</span></button>
             </div>
             <p class="contribution-status" id="contribution-status" role="status" aria-live="polite">Connect a local Holochain app and configure a prepared dataset to enable training.</p>
@@ -119,7 +119,8 @@
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/generate</code><span>Raw text prompt generation</span></div>
               <div class="endpoint-row"><span class="method get">GET</span><code>/api/peer</code><span>Local Holochain profile status</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/peer/join</code><span>Create or connect a local identity</span></div>
-              <div class="endpoint-row"><span class="method post">POST</span><code>/api/training</code><span>Train and share after explicit consent</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/training</code><span>Start training and sharing after explicit consent</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/training/stop</code><span>Stop the active training session</span></div>
               <p class="api-footnote">The API binds to <code>127.0.0.1</code> and accepts local browser origins. Holochain tokens and signing keys remain in local files and the conductor.</p>
             </div>
           </details>

@@ -5,6 +5,7 @@ import math
 import os
 import time
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import torch
@@ -186,7 +187,7 @@ class Trainer:
         self.parent_checkpoint_ids = [checkpoint_id]
         return checkpoint_id
 
-    def run(self, *, deadline: float | None = None) -> dict[str, Any]:
+    def run(self, *, deadline: float | None = None, cancel: Event | None = None) -> dict[str, Any]:
         if self.global_step > self.config.steps:
             raise ValueError("checkpoint step is ahead of requested training steps")
         self.model.train()
@@ -194,6 +195,8 @@ class Trainer:
         last_report_tokens = 0
         report_start = time.perf_counter()
         for step in range(self.global_step, self.config.steps):
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("local training stopped")
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError("local training exceeded its time budget")
             learning_rate = self._learning_rate(step)
@@ -219,6 +222,8 @@ class Trainer:
                 last_report_tokens = total_tokens
             if self.global_step % self.config.checkpoint_interval == 0:
                 self._save()
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("local training stopped")
         if deadline is not None and time.monotonic() >= deadline:
             raise TimeoutError("local training exceeded its time budget")
         if self.last_saved_step != self.global_step:

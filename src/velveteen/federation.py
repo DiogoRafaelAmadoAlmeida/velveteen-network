@@ -10,6 +10,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import torch
@@ -97,6 +98,7 @@ def create_contribution(
     agent_name: str,
     network_parent_id: str | None = None,
     training_deadline: float | None = None,
+    cancel: Event | None = None,
 ) -> dict[str, Any]:
     output = output_dir.expanduser()
     if output.exists() or output.is_symlink():
@@ -189,7 +191,7 @@ def create_contribution(
             resume=False,
         )
         trainer.parent_checkpoint_ids = [str(parent_checkpoint_id)]
-        result = trainer.run(deadline=training_deadline)
+        result = trainer.run(deadline=training_deadline, cancel=cancel)
         if int(result["step"]) != training_config.steps:
             raise ValueError("contribution training ended before the configured step count")
         trained_state = trainer.model.state_dict()
@@ -252,6 +254,8 @@ def create_contribution(
                 "contribution_id": contribution_id,
             }
             (staging / "manifest.json").write_bytes(canonical_json(signed_manifest) + b"\n")
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("local training stopped")
             os.rename(staging, output)
         except Exception:
             shutil.rmtree(staging, ignore_errors=True)

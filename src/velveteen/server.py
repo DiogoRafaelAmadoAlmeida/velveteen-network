@@ -35,6 +35,7 @@ MAX_GENERATED_TOKENS = 128
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 DEFAULT_NETWORK_STATUS_FILE = Path("artifacts/peer-node/network-status.json")
 MAX_CONNECTED_NODES = 10_001
+TRAINING_ROUND_INTERVAL = 60
 
 
 class RequestError(Exception):
@@ -161,6 +162,7 @@ class ContributionService:
         self.model_registry = model_registry
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
+        self._cancel_training = threading.Event()
         self._join_job: dict[str, Any] = {"status": "idle"}
         self._peer_status: dict[str, Any] | None = None
         self._peer_status_at = 0.0
@@ -380,16 +382,26 @@ class ContributionService:
             if self._job.get("status") in {"queued", "running"}:
                 raise RequestError(409, "training_in_progress", "A local training contribution is already running.")
             job_id = str(time.time_ns())
+            cancel = self._cancel_training = threading.Event()
             self._job = {
                 "id": job_id,
                 "status": "queued",
                 "phase": "waiting",
                 "message": "Waiting for the local Holochain connection.",
                 "contribution_id": None,
+                "rounds_shared": 0,
             }
-        worker = threading.Thread(target=self._run, args=(job_id,), name="velveteen-contribution", daemon=True)
+            queued = dict(self._job)
+        worker = threading.Thread(target=self._run, args=(job_id, cancel), name="velveteen-contribution", daemon=True)
         worker.start()
+        return queued
+
+    def stop(self, job_id: str) -> dict[str, Any]:
         with self._lock:
+            if self._job.get("id") != job_id or self._job.get("status") not in {"queued", "running"}:
+                raise RequestError(409, "training_not_stoppable", "This training session is no longer active.")
+            self._cancel_training.set()
+            self._job.update(phase="stopping", message="Stopping local training…")
             return dict(self._job)
 
     def _set_job(self, job_id: str, **values: Any) -> None:
@@ -444,68 +456,86 @@ class ContributionService:
             "output": str(output),
         }
 
-    def _run(self, job_id: str) -> None:
+    def _run(self, job_id: str, cancel: threading.Event) -> None:
         try:
             from .federation import create_contribution
             from .peer_transport import peer_registration_status, publish_contribution_bundle
 
-            base_run = Path(self.model_registry.read()["active"]["run"]) if self.model_registry else self.base_run
-            if self.model_registry:
-                active = self.model_registry.read()["active"]
-                checkpoint_id = read_checkpoint_metadata(base_run)[1]["checkpoint_id"]
-                if active["run"] != str(base_run.resolve()) or active["checkpoint_id"] != checkpoint_id:
-                    raise ValueError("the active model changed before training began; retry the training job")
             client = self._client()
             registration = peer_registration_status(identity_path=self.identity_path, holochain=client)
             if registration.get("status") != "connected":
                 raise RuntimeError("Connect this local Holochain identity before training a shared contribution.")
-            self._set_job(job_id, status="running", phase="training", message="Training the signed update on this machine.")
-            bundle_dir = self.output_dir / job_id
-            bundle = create_contribution(
-                base_run=base_run,
-                dataset_dir=self.dataset_dir,
-                identity_path=self.identity_path,
-                output_dir=bundle_dir,
-                training_config=TrainingConfig(steps=self.steps, num_threads=self.num_threads),
-                agent_name=self.agent_name,
-            )
-            self._set_job(job_id, phase="sharing", message="Sharing the signed update over Holochain and publishing its provenance.")
-            published = publish_contribution_bundle(
-                bundle_dir=bundle_dir,
-                base_run=base_run,
-                identity_path=self.identity_path,
-                share_dir=self.shared_dir,
-                holochain=client,
-            )
-            aggregation: dict[str, Any] = {}
-            if self.aggregation_dataset is not None:
-                self._set_job(job_id, phase="aggregating", message="Checking signed updates for a candidate checkpoint.")
-                try:
-                    deadline = time.monotonic() + 120
-                    while True:
-                        aggregation = self._aggregate_after_training(bundle_dir, bundle, base_run)
-                        if aggregation["status"] != "waiting" or time.monotonic() >= deadline:
-                            break
-                        self._set_job(job_id, message="Waiting for a compatible signed update from a trusted peer.")
-                        time.sleep(5)
-                except (OSError, ValueError, RuntimeError) as exc:
-                    aggregation = {"status": "failed", "message": f"Candidate not saved: {exc}"[:400]}
-            self._set_job(
-                job_id,
-                status="complete",
-                phase="complete",
-                message="Contribution published to Holochain. Keep `velveteen peer run` online so peers can request its signed update.",
-                contribution_id=published["contribution_id"],
-                training_metrics=bundle.get("metrics"),
-                aggregation=aggregation,
-            )
+
+            round_number = 0
+            while not cancel.is_set():
+                round_number += 1
+                base_run = self.base_run
+                if self.model_registry:
+                    active = self.model_registry.read()["active"]
+                    base_run = Path(active["run"])
+                    checkpoint_id = read_checkpoint_metadata(base_run)[1]["checkpoint_id"]
+                    if active["run"] != str(base_run.resolve()) or active["checkpoint_id"] != checkpoint_id:
+                        raise ValueError("the active model changed before training began; retry the training session")
+                if not self._advance_round(cancel, "training", f"Training round {round_number} on this machine."):
+                    break
+                bundle_dir = self.output_dir / f"{job_id}-{round_number}"
+                bundle = create_contribution(
+                    base_run=base_run,
+                    dataset_dir=self.dataset_dir,
+                    identity_path=self.identity_path,
+                    output_dir=bundle_dir,
+                    training_config=TrainingConfig(
+                        steps=self.steps, num_threads=self.num_threads, seed=secrets.randbits(32),
+                    ),
+                    agent_name=self.agent_name,
+                    cancel=cancel,
+                )
+                if not self._advance_round(cancel, "sharing", f"Publishing the signed update from round {round_number}."):
+                    break
+                published = publish_contribution_bundle(
+                    bundle_dir=bundle_dir,
+                    base_run=base_run,
+                    identity_path=self.identity_path,
+                    share_dir=self.shared_dir,
+                    holochain=client,
+                )
+                next_round = time.monotonic() + TRAINING_ROUND_INTERVAL
+                self._set_job(
+                    job_id,
+                    rounds_shared=round_number,
+                    contribution_id=published["contribution_id"],
+                    training_metrics=bundle.get("metrics"),
+                )
+                if self.aggregation_dataset is not None and self._advance_round(
+                    cancel, "aggregating", "Checking signed updates for a candidate checkpoint.",
+                ):
+                    try:
+                        deadline = time.monotonic() + 120
+                        while not cancel.is_set():
+                            aggregation = self._aggregate_after_training(bundle_dir, bundle, base_run)
+                            self._set_job(job_id, aggregation=aggregation)
+                            if aggregation["status"] != "waiting" or time.monotonic() >= deadline:
+                                break
+                            cancel.wait(5)
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        self._set_job(job_id, aggregation={"status": "failed", "message": f"Candidate not saved: {exc}"[:400]})
+                if self._advance_round(cancel, "between_rounds", "Waiting to start the next training round."):
+                    cancel.wait(max(0, next_round - time.monotonic()))
+        except InterruptedError as exc:
+            if not cancel.is_set():
+                self._set_job(job_id, status="failed", phase="failed", message=str(exc)[:400])
+                return
         except Exception as exc:
-            self._set_job(
-                job_id,
-                status="failed",
-                phase="failed",
-                message=str(exc)[:400],
-            )
+            self._set_job(job_id, status="failed", phase="failed", message=str(exc)[:400])
+            return
+        self._set_job(job_id, status="cancelled", phase="cancelled", message="Training stopped.")
+
+    def _advance_round(self, cancel: threading.Event, phase: str, message: str) -> bool:
+        with self._lock:
+            if cancel.is_set():
+                return False
+            self._job.update(status="running", phase=phase, message=message)
+            return True
 
 
 class LocalHTTPServer(ThreadingHTTPServer):
@@ -663,7 +693,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     {"method": "GET", "path": "/api/peer", "description": "Local Holochain peer-profile status"},
                     {"method": "POST", "path": "/api/peer/join", "description": "Create or connect a local identity to Holochain"},
                     {"method": "GET", "path": "/api/training", "description": "Local contribution training status"},
-                    {"method": "POST", "path": "/api/training", "description": "Train locally and share a signed model update after explicit consent"},
+                    {"method": "POST", "path": "/api/training", "description": "Start a local training session and share signed updates after explicit consent"},
+                    {"method": "POST", "path": "/api/training/stop", "description": "Stop the specified local training session"},
                 ],
                 "limits": {
                     "request_bytes": MAX_BODY_BYTES,
@@ -844,7 +875,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
             return
         path = urlsplit(self.path).path
-        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/peer/join", "/api/peer/disconnect", "/api/learning"}:
+        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/training/stop", "/api/peer/join", "/api/peer/disconnect", "/api/learning"}:
             self._send_error_json(404, "not_found", "No local API route matches this path.")
             return
         try:
@@ -877,10 +908,16 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     raise RequestError(400, "join_not_confirmed", "Confirm that Velveteen may create or use a local signing key and publish its public Holochain profile.")
                 self._send_json(202, service.join())
                 return
-            if path == "/api/training":
+            if path in {"/api/training", "/api/training/stop"}:
                 service = self.server.contribution_service
                 if service is None:
                     raise RequestError(503, "training_not_configured", "Start the local dashboard with contribution and Holochain settings first.")
+                if path == "/api/training/stop":
+                    job_id = body.get("job_id")
+                    if not isinstance(job_id, str) or not job_id:
+                        raise RequestError(400, "invalid_job_id", "Specify the training job to stop.")
+                    self._send_json(202, service.stop(job_id))
+                    return
                 if body.get("confirm_share") is not True:
                     raise RequestError(400, "sharing_not_confirmed", "Confirm that you want to share a signed model update and its public training metadata.")
                 self._send_json(202, service.start())
