@@ -1,0 +1,421 @@
+"""Bounded checkpoint pulls over the authenticated Holochain signal channel."""
+from __future__ import annotations
+
+import base64
+import collections
+import fcntl
+from hashlib import sha256
+import json
+import os
+import queue
+import re
+import secrets
+import shutil
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from .checkpoint import file_sha256, read_checkpoint_metadata
+from .dataset import canonical_json, sha256_bytes
+from .generations import ActiveModelRegistry, _id, model_identity
+from .synchronization import IDENTITY_FIELDS, SyncPolicy
+
+CHUNK_BYTES = 256 * 1024
+MAX_BYTES = 128 * 1024 * 1024
+FILES = ("metadata.json", "model.safetensors", "optimizer.safetensors", "runtime.safetensors", "tokenizer.json")
+HEX = re.compile(r"[0-9a-f]{64}")
+REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _durable_json(path: Path, data: Any) -> None:
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("wb") as stream:
+        stream.write(canonical_json(data) + b"\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(path)
+    _sync_directory(path.parent)
+
+
+def _sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _verified_run(run: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    _, metadata = read_checkpoint_metadata(run)
+    if metadata["model_config"] != manifest["architecture"] or metadata["tokenizer_id"] != manifest["tokenizer_id"]:
+        raise ValueError("checkpoint architecture or tokenizer differs from the signed generation")
+    identity = model_identity(run, manifest["parent_model_id"])
+    if any(identity[key] != manifest[key] for key in (*IDENTITY_FIELDS, "model_id")):
+        raise ValueError("checkpoint weights do not match the approved generation")
+    return {**identity, "run": str(run.resolve()), "generation": manifest["generation"]}
+
+
+def _inventory(files: dict[str, Any], limit: int) -> int:
+    if set(files) != set(FILES):
+        raise ValueError("invalid checkpoint inventory file list")
+    total = 0
+    for name in FILES:
+        descriptor = files[name]
+        size = descriptor["size"]
+        if type(size) is not int or not 1 <= size <= limit:
+            raise ValueError("invalid checkpoint file size")
+        if name.endswith(".json") and size > 1024 * 1024:
+            raise ValueError("checkpoint JSON exceeds 1 MiB")
+        chunks = descriptor["chunks"]
+        if (len(chunks) != (size + CHUNK_BYTES - 1) // CHUNK_BYTES
+                or not all(HEX.fullmatch(digest) for digest in chunks)
+                or not HEX.fullmatch(descriptor["sha256"])):
+            raise ValueError("invalid checkpoint inventory hashes")
+        total += size
+    if total > limit:
+        raise ValueError("checkpoint exceeds the configured transfer size limit")
+    return total
+
+
+class CheckpointSync:
+    def __init__(
+        self, registry: ActiveModelRegistry, policy: SyncPolicy, directory: Path, *,
+        provide: bool = True, max_bytes: int = MAX_BYTES, storage_bytes: int = 512 * 1024 * 1024,
+        retention: int = 3, bytes_per_second: int = 2 * 1024 * 1024,
+        timeout: float = 10,
+        learner_root: Path | None = None,
+    ) -> None:
+        if not (CHUNK_BYTES <= max_bytes <= MAX_BYTES and max_bytes <= storage_bytes <= 8 * MAX_BYTES
+                and 2 <= retention <= 16 and CHUNK_BYTES <= bytes_per_second <= 64 * CHUNK_BYTES):
+            raise ValueError("invalid checkpoint synchronization limits")
+        self.registry = registry
+        self.policy = policy
+        self.directory = directory.resolve()
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.registry.path.parent.mkdir(parents=True, exist_ok=True)
+        self.provide = provide
+        self.limit = max_bytes
+        self.storage = storage_bytes
+        self.retention = retention
+        self.rate = bytes_per_second
+        self.timeout = timeout
+        self.learner_root = learner_root
+        self.pending: dict[str, tuple[str, str, str, queue.Queue[str]]] = {}
+        self.guard = threading.Lock()
+        self.requests: queue.Queue[tuple[str, dict[str, str]]] = queue.Queue(8)
+        self.providers: dict[str, dict[str, Any]] = {}
+        self.authorized: set[str] = set()
+        self.served: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
+        self.available_providers: list[str] = []
+        self.last_sync: float | None = None
+        self.sync_seconds: float | None = None
+        try:
+            self.last_sync = json.loads(self.registry.path.with_suffix(".sync-status.json").read_text()).get(
+                "last_successful_sync"
+            )
+        except (OSError, ValueError):
+            pass
+
+    def _status(self, status: str, **fields: Any) -> None:
+        _durable_json(self.registry.path.with_suffix(".sync-status.json"), {
+            "status": status, "participant_role": "checkpoint provider" if self.provide else "model consumer",
+            "last_successful_sync": self.last_sync, "duration_seconds": self.sync_seconds, "available_providers": self.available_providers, "storage_bytes": self._usage(), **fields,
+        })
+
+    def status_error(self, exc: Exception) -> None:
+        self._status("error", message=str(exc)[:300])
+
+    def _usage(self) -> int:
+        return sum(path.stat().st_size for path in self.directory.rglob("*") if path.is_file())
+
+    def handle(self, event: dict[str, Any]) -> None:
+        try:
+            sender, message = event["from_agent"], event["message"]
+            request, target, kind, payload = (message[key] for key in ("request_id", "model_id", "kind", "payload"))
+            if not REQUEST_ID.fullmatch(request) or not _id(target) or not isinstance(payload, str):
+                return
+            if kind in {"inventory_response", "chunk_response"}:
+                with self.guard:
+                    pending = self.pending.get(request)
+                    if pending and pending[:3] == (sender, target, kind) and len(payload) <= (
+                        128 * 1024 if kind == "inventory_response" else 350 * 1024
+                    ):
+                        pending[3].put_nowait(payload)
+            elif (self.provide and sender in self.authorized and kind in {"inventory", "chunk_request"}
+                  and len(payload) <= 256):
+                self.requests.put_nowait((sender, message))
+        except (KeyError, TypeError, queue.Full):
+            return
+
+    def start_provider(self, client: Any, stop: threading.Event) -> threading.Thread:
+        def serve() -> None:
+            while not stop.is_set():
+                try:
+                    sender, message = self.requests.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                try:
+                    target = message["model_id"]
+                    available = self.served.get(target)
+                    payload = ""
+                    if available is not None:
+                        if message["kind"] == "inventory":
+                            payload = canonical_json(available["inventory"]).decode()
+                        else:
+                            name, index = json.loads(message["payload"])
+                            if name not in FILES or type(index) is not int:
+                                raise ValueError("invalid checkpoint chunk request")
+                            entry = available["inventory"][name]
+                            if not 0 <= index < len(entry["chunks"]):
+                                raise ValueError("checkpoint chunk index out of bounds")
+                            with available["paths"][name].open("rb") as stream:
+                                stream.seek(index * CHUNK_BYTES)
+                                data = stream.read(CHUNK_BYTES)
+                            if sha256_bytes(data) == entry["chunks"][index]:
+                                payload = base64.b64encode(data).decode()
+                            if stop.wait(len(data) / self.rate):
+                                return
+                    self._send(client, sender, target, message["request_id"], message["kind"].replace(
+                        "chunk_request", "chunk"
+                    ) + "_response", payload)
+                except (KeyError, ValueError, TypeError, OSError, RuntimeError):
+                    continue
+
+        worker = threading.Thread(target=serve, name="velveteen-checkpoint-provider", daemon=True)
+        worker.start()
+        return worker
+
+    @staticmethod
+    def _send(client: Any, peer: str, target: str, request: str, kind: str, payload: str) -> None:
+        client.call("checkpoint-message", remote_agent_pubkey=peer,
+                    message={"request_id": request, "model_id": target, "kind": kind, "payload": payload})
+
+    def _pull(self, client: Any, peer: str, target: str, kind: str, payload: str = "") -> str:
+        request = secrets.token_hex(16)
+        response: queue.Queue[str] = queue.Queue(1)
+        with self.guard:
+            self.pending[request] = (peer, target, ("chunk" if kind == "chunk_request" else kind) + "_response", response)
+        try:
+            self._send(client, peer, target, request, kind, payload)
+            try:
+                return response.get(timeout=self.timeout)
+            except queue.Empty as exc:
+                raise TimeoutError("checkpoint provider response timed out") from exc
+        finally:
+            with self.guard:
+                self.pending.pop(request)
+
+    def update_peers(self, profiles: dict[str, dict[str, Any]], own_agent: str) -> None:
+        self.authorized = {row["holochain_agent_pubkey"] for row in profiles.values()} - {own_agent}
+        others = ((agent, row) for agent, row in profiles.items() if row["holochain_agent_pubkey"] != own_agent)
+        # Validators are likely to have independently built copies. Replicas may also serve.
+        self.providers = dict(sorted(others, key=lambda row: (row[0] not in self.policy.members, row[0]))[:16])
+
+    def _advertise(self, run: Path, manifest: dict[str, Any]) -> None:
+        if not self.provide or manifest["model_id"] in self.served:
+            return
+        _verified_run(run, manifest)
+        checkpoint, _ = read_checkpoint_metadata(run)
+        paths = {name: (run if name == "tokenizer.json" else checkpoint) / name for name in FILES}
+        if sum(path.stat().st_size for path in paths.values()) > self.limit:
+            return
+        files = {}
+        for name, path in paths.items():
+            chunks = []
+            whole = sha256()
+            with path.open("rb") as stream:
+                for data in iter(lambda: stream.read(CHUNK_BYTES), b""):
+                    chunks.append(sha256_bytes(data))
+                    whole.update(data)
+            files[name] = {"size": path.stat().st_size, "sha256": whole.hexdigest(), "chunks": chunks}
+        _inventory(files, self.limit)
+        self.served[manifest["model_id"]] = {"inventory": files, "paths": paths}
+        while len(self.served) > self.retention:
+            self.served.popitem(last=False)
+
+    def _receive(self, client: Any, peer: str, manifest: dict[str, Any], files: dict[str, Any]) -> tuple[Path, int]:
+        target = manifest["model_id"]
+        total = _inventory(files, self.limit)
+        start = time.monotonic()
+        received = 0
+        # Identical artifact manifests share progress even across providers. Different
+        # providers can legitimately serialize the same weights into different checkpoints.
+        digest = sha256_bytes(canonical_json(files))
+        staging = self.directory / f".partial-{target[7:]}-{digest}"
+        final = self.directory / (target[7:] + "-" + digest)
+        if final.exists():
+            try:
+                _verified_run(final, manifest)
+            except (OSError, ValueError, RuntimeError, KeyError):
+                final.rename(self.directory / ("corrupt-" + secrets.token_hex(8)))
+            else:
+                return final, 0
+        existing = sum(path.stat().st_size for path in staging.iterdir()) if staging.is_dir() else 0
+        if self._usage() + total - existing > self.storage:
+            raise ValueError("checkpoint cache is at its storage limit")
+        staging.mkdir(mode=0o700, exist_ok=True)
+        complete = 0
+        for name in FILES:
+            entry = files[name]
+            path = staging / name
+            with path.open("r+b" if path.exists() else "w+b") as stream:
+                for index, digest_hex in enumerate(entry["chunks"]):
+                    offset = index * CHUNK_BYTES
+                    length = min(CHUNK_BYTES, entry["size"] - offset)
+                    stream.seek(offset)
+                    data = stream.read(length)
+                    if len(data) != length or sha256_bytes(data) != digest_hex:
+                        encoded = self._pull(client, peer, target, "chunk_request", json.dumps([name, index]))
+                        data = base64.b64decode(encoded, validate=True)
+                        if len(data) != length or sha256_bytes(data) != digest_hex:
+                            raise ValueError("checkpoint chunk integrity check failed")
+                        stream.seek(offset)
+                        stream.write(data)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                        received += length
+                        time.sleep(max(0, received / self.rate - (time.monotonic() - start)))
+                    complete += length
+                    self._status("downloading", latest_generation=manifest["generation"], model_id=target,
+                                 received_bytes=complete, total_bytes=total, provider=peer)
+                stream.truncate(entry["size"])
+                stream.flush()
+                os.fsync(stream.fileno())
+            if file_sha256(path) != entry["sha256"]:
+                raise ValueError("checkpoint file integrity check failed")
+        try:
+            _verified_run(staging, manifest)
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError):
+            shutil.rmtree(staging)
+            raise
+        _sync_directory(staging)
+        staging.rename(final)
+        self.sync_seconds = round(time.monotonic() - start, 3)
+        _sync_directory(self.directory)
+        return final, received
+
+    def tick(self, client: Any) -> dict[str, Any] | None:
+        with (self.directory / ".sync.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return self._tick(client)
+
+    def _tick(self, client: Any) -> dict[str, Any] | None:
+        cache = self.directory / "verified-lineage.json"
+        try:
+            known = json.loads(cache.read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            known = []
+        try:
+            state = self.registry.read()
+        except (FileNotFoundError, json.JSONDecodeError):
+            state = None
+        if state is not None:
+            if SyncPolicy.from_registry(state) != self.policy:
+                raise ValueError("registry trust policy differs from the pinned policy")
+            history = [{"manifest": event["manifest"], "approvals": event["approvals"]}
+                       for event in state["history"] if event["action"] in {"activate", "synchronize"}]
+            # Imported history contains metadata for skipped generations as well.
+            overlap = min(len(history), len(known))
+            if any(history[i]["manifest"] != known[i]["manifest"] for i in range(overlap)):
+                raise ValueError("local registry conflicts with the pinned verified history")
+            if len(history) > len(known):
+                known = history
+            if state["history"] and state["history"][-1].get("reason") == "user_requested":
+                self._status("paused", message="Local rollback is selected.")
+                return None
+        chain = self.policy.discover(client, known)
+        if chain != known or not cache.exists():
+            _durable_json(cache, chain)
+        if not chain:
+            self._status("waiting", latest_generation=0)
+            return state["active"] if state else None
+
+        latest = chain[-1]["manifest"]
+        target = latest["model_id"]
+        active = state["active"] if state is not None else None
+        if active and active["model_id"] == target:
+            try:
+                verified = _verified_run(Path(active["run"]), latest)
+                if verified != active:
+                    raise ValueError("active checkpoint differs from its registry record")
+                for event in state["history"][-self.retention:]:
+                    record = event["model"]
+                    if event.get("manifest") and "run" in record:
+                        try:
+                            self._advertise(Path(record["run"]), event["manifest"])
+                        except (OSError, ValueError, RuntimeError, KeyError):
+                            continue
+                self._status("current", latest_generation=latest["generation"], model_id=target,
+                             available_providers=self.available_providers)
+                return active
+            except (OSError, ValueError, RuntimeError, KeyError):
+                self.served.pop(target, None)
+
+        # Independently reconstructed candidates retain their local artifact IDs.
+        if self.learner_root and active and latest["parent_model_id"] == active["model_id"]:
+            candidate = self.learner_root / active["model_id"][7:] / "candidate"
+            if candidate.exists() and not (self.learner_root / active["model_id"][7:] / "rejected").exists():
+                try:
+                    _verified_run(candidate, latest)
+                    # Preserve the autonomous learner's activation event and live
+                    # inference behavior while allowing later offline catch-up.
+                    selected = self.registry.activate(candidate, latest, chain[-1]["approvals"])
+                except (OSError, ValueError, RuntimeError, KeyError):
+                    pass
+                else:
+                    self._advertise(candidate, latest)
+                    self._status("current", latest_generation=latest["generation"], model_id=target)
+                    return selected
+        self._status("discovering_providers", latest_generation=latest["generation"], model_id=target)
+        self._prune(state, target)
+        for directory in sorted(self.directory.glob(target[7:] + "-*")):
+            try:
+                _verified_run(directory, latest)
+            except (OSError, ValueError, RuntimeError, KeyError):
+                continue
+            return self._install(directory, chain, active, 0)
+        providers: list[str] = []
+        self.available_providers = providers
+        for agent, row in self.providers.items():
+            peer = row["holochain_agent_pubkey"]
+            try:
+                payload = self._pull(client, peer, target, "inventory")
+                if not payload:
+                    continue
+                files = json.loads(payload)
+                _inventory(files, self.limit)
+                providers.append(agent)
+                directory, received = self._receive(client, peer, latest, files)
+            except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+                continue
+            return self._install(directory, chain, active, received, providers)
+        self._status("provider_unavailable", latest_generation=latest["generation"], model_id=target,
+                     available_providers=providers, message="No reachable provider supplied a verified checkpoint.")
+        return None
+
+    def _install(self, directory: Path, chain: list[dict[str, Any]], active: dict[str, Any] | None,
+                 received: int, providers: list[str] | None = None) -> dict[str, Any]:
+        installed = self.registry.install_verified(directory, self.policy, chain, active)
+        self._advertise(directory, chain[-1]["manifest"])
+        self.last_sync = time.time()
+        self._status("synchronized", latest_generation=installed["generation"], model_id=installed["model_id"],
+                     transferred_bytes=received, available_providers=providers or [])
+        return installed
+
+    def _prune(self, state: dict[str, Any] | None, target: str) -> None:
+        state = state or {"history": []}
+        protected = {target}
+        for entry in [state.get("active"), state.get("previous")]:
+            if entry:
+                protected.add(entry["model_id"])
+        for event in state["history"][-self.retention:]:
+            protected.add(event["model"]["model_id"])
+        for path in self.directory.iterdir():
+            if re.fullmatch(r"corrupt-[0-9a-f]{16}", path.name) and not path.is_symlink() and path.is_dir():
+                shutil.rmtree(path)
+                continue
+            match = re.fullmatch(r"(?:\.partial-)?([0-9a-f]{64})-[0-9a-f]{64}", path.name)
+            if match and "sha256:" + match[1] not in protected and not path.is_symlink() and path.is_dir():
+                self.served.pop("sha256:" + match[1], None)
+                shutil.rmtree(path)

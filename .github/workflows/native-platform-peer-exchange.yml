@@ -123,7 +123,7 @@ jobs:
             | tar -xz
           test -f artifacts/seed-run/latest.json
 
-      - name: Register, restart, renew, train, and exchange over Holochain
+      - name: Train, synchronize, interrupt transfer, and recover over Holochain
         run: .venv/bin/python scripts/ci/run_native_peer_exchange.py
 
       - name: Run three controlled local generation rounds
@@ -141,7 +141,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: learning-lineage-${{ matrix.runner }}
-          path: artifacts/network-learning-lineage.json
+          path: |
+            artifacts/network-learning-lineage.json
+            artifacts/network-sync-recovery.json
           if-no-files-found: error
 
   compare-learning-lineage:
@@ -164,5 +166,12 @@ jobs:
           first, second = [json.loads(path.read_text()) for path in reports]
           if len(first) != 3 or first != second:
               raise SystemExit("native peers did not activate the same three generations")
-          print(json.dumps(first, indent=2))
+          recovery = [json.loads(path.with_name("network-sync-recovery.json").read_text()) for path in reports]
+          for result in recovery:
+              for field in ("model_id", "weight_hash"):
+                  if result[field] != first[-1][field]:
+                      raise SystemExit("observer recovered different canonical weights")
+              if result["bytes"] <= 0 or result["duration_seconds"] <= 0:
+                  raise SystemExit("missing recovery transfer metrics")
+          print(json.dumps({"lineage": first, "recovery": recovery}, indent=2))
           PY

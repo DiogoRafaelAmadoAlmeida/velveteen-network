@@ -18,8 +18,8 @@ from typing import IO
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_URL = "https://dev-test-bootstrap2.holochain.org/"
 RELAY_URL = "https://use1-1.relay.n0.iroh-canary.iroh.link./"
-LEARNING_HAPP = REPO_ROOT / "holochain/happ/velveteen_learning.happ"
-LEARNING_HAPP_SHA256 = "4c5397bc04e118af83ef83a90764bf48fe6532174e66ee1f6a7b53d5d4934e64"
+LEARNING_HAPP = REPO_ROOT / "holochain/happ/velveteen_sync.happ"
+LEARNING_HAPP_SHA256 = "18923af484a9383026045c89eae788a895cecaf845d492b732b35d9373050662"
 
 CONDUCTOR_PASSPHRASE = secrets.token_urlsafe(32)
 
@@ -152,8 +152,8 @@ def wait_for_shutdown_ports(timeout: int = 30) -> None:
         time.sleep(0.25)
 
 
-def sandbox_command(sandbox_home: Path, *, network_seed: str) -> list[str]:
-    command = ["hc", "sandbox", "--piped", "--force-admin-ports=8888"]
+def sandbox_command(sandbox_home: Path, *, network_seed: str, admin: int = 8888, app: int = 8889) -> list[str]:
+    command = ["hc", "sandbox", "--piped", f"--force-admin-ports={admin}"]
     return command + [
         "generate",
         "--app-id",
@@ -164,7 +164,7 @@ def sandbox_command(sandbox_home: Path, *, network_seed: str) -> list[str]:
         str(sandbox_home / "conductors"),
         "--directories",
         "local",
-        "--run=8889",
+        f"--run={app}",
         "--in-process-lair",
         str(LEARNING_HAPP),
         "network",
@@ -175,7 +175,7 @@ def sandbox_command(sandbox_home: Path, *, network_seed: str) -> list[str]:
     ]
 
 
-def issue_token(output_path: Path, *, replace: bool = False) -> None:
+def issue_token(output_path: Path, *, replace: bool = False, admin: int = 8888, app: int = 8889) -> None:
     checked([
         sys.executable,
         "-m",
@@ -183,18 +183,18 @@ def issue_token(output_path: Path, *, replace: bool = False) -> None:
         "peer",
         "issue-token",
         "--admin-url",
-        "ws://127.0.0.1:8888",
+        f"ws://127.0.0.1:{admin}",
         "--app-id",
         "velveteen_network",
         "--output",
         str(output_path),
         "--app-port",
-        "8889",
+        str(app),
         *(["--replace"] if replace else []),
     ])
 
 
-def join_peer(identity_path: Path, token_path: Path) -> dict[str, str]:
+def join_peer(identity_path: Path, token_path: Path, *, admin: int = 8888, app: int = 8889) -> dict[str, str]:
     result = checked([
         sys.executable,
         "-m",
@@ -202,9 +202,9 @@ def join_peer(identity_path: Path, token_path: Path) -> dict[str, str]:
         "peer",
         "join",
         "--admin-url",
-        "ws://127.0.0.1:8888",
+        f"ws://127.0.0.1:{admin}",
         "--app-url",
-        "ws://127.0.0.1:8889",
+        f"ws://127.0.0.1:{app}",
         "--app-token-file",
         str(token_path),
         "--identity",
@@ -342,13 +342,14 @@ def make_contribution(work: Path, identity: Path, token: Path) -> Path:
     return contribution
 
 
-def run_learning(work: Path, identity: Path, token: Path, local: str, remote: str, log: IO[str]) -> None:
+def run_learning(work: Path, identity: Path, token: Path, local: str, remote: str, log: IO[str], network_seed: str) -> None:
     from threading import Thread
     from urllib.request import Request, urlopen
 
-    from velveteen.dataset import load_prepared_dataset, prepare_dataset
+    from velveteen.dataset import canonical_json, load_prepared_dataset, prepare_dataset
     from velveteen.generations import ActiveModelRegistry, model_identity
     from velveteen.server import LocalHTTPServer, ModelRuntime
+    from velveteen.synchronization import SyncPolicy
 
     seed = REPO_ROOT / "artifacts/seed-run"
     datasets = []
@@ -365,7 +366,9 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
         datasets.append(target)
 
     registry = ActiveModelRegistry(work / "active-learning.json")
-    registry.initialize(seed, {local, remote}, [load_prepared_dataset(datasets[1]).manifest["dataset_id"]])
+    state = registry.initialize(seed, {local, remote}, [load_prepared_dataset(datasets[1]).manifest["dataset_id"]])
+    policy = work / "sync-policy.json"
+    policy.write_bytes(canonical_json(SyncPolicy.from_registry(state).export()))
     args = [
         sys.executable, "-m", "velveteen", "peer", "run",
         "--admin-url", "ws://127.0.0.1:8888", "--app-url", "ws://127.0.0.1:8889",
@@ -375,6 +378,7 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
         "--active-registry", str(registry.path), "--learning-dataset", str(datasets[0]),
         "--learning-evaluation", str(datasets[1]), "--learning-root", str(work / "learning"),
         "--learning-cooldown", "15", "--poll-interval", "15",
+        "--sync-policy", str(policy), "--sync-dir", str(work / "validator-checkpoints"),
     ]
     dashboard = LocalHTTPServer(0, ModelRuntime.load(seed), work / "learning-status.json",
                                 model_registry=registry)
@@ -391,9 +395,94 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
             except subprocess.TimeoutExpired:
                 stop_process(process)
 
+    # The observer has its own conductor, keys, app interface, registry and
+    # storage. It receives only the pinned public trust policy from the harness.
+    observer_root = work / "observer"
+    observer_root.mkdir()
+    (observer_root / "conductors").mkdir()
+    observer_log = (observer_root / "conductor.log").open("w", encoding="utf-8")
+    observer_conductor = None
+    observer_process = None
+    observer_registry = observer_root / "active.json"
+    observer_cache = observer_root / "cache"
+    observer_key = observer_root / "identity.ed25519"
+    observer_token = observer_root / "app.token"
+    observer_status = observer_registry.with_suffix(".sync-status.json")
+    observer_args = [
+        sys.executable, "-m", "velveteen", "peer", "run",
+        "--admin-url", "ws://127.0.0.1:8896", "--app-url", "ws://127.0.0.1:8897",
+        "--app-token-file", str(observer_token), "--identity", str(observer_key),
+        "--shared-dir", str(observer_root / "shared"), "--incoming-dir", str(observer_root / "incoming"),
+        "--network-status-file", str(observer_root / "network.json"),
+        "--active-registry", str(observer_registry), "--sync-policy", str(policy),
+        "--sync-dir", str(observer_cache), "--consume-only", "--sync-rate-kib", "256",
+        "--poll-interval", "15",
+    ]
+
+    def start_observer() -> subprocess.Popen[bytes]:
+        return subprocess.Popen(observer_args, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+
+    def await_observer(generation: int, *, interrupt: bool = False) -> dict:
+        nonlocal observer_process
+        deadline = time.monotonic() + 420
+        while time.monotonic() < deadline:
+            if observer_process.poll() is not None:
+                raise RuntimeError("observer exited before synchronization")
+            if interrupt and observer_status.exists():
+                status = json.loads(observer_status.read_text())
+                if (status.get("status") == "downloading" and status.get("received_bytes", 0) > 262144
+                        and status["received_bytes"] < status["total_bytes"]):
+                    os.killpg(observer_process.pid, signal.SIGKILL)
+                    observer_process.wait(timeout=15)
+                    assert not observer_registry.exists() or json.loads(
+                        observer_registry.read_text())["active"]["generation"] < generation
+                    assert list(observer_cache.glob(".partial-*"))
+                    return status
+            if observer_registry.exists():
+                active = json.loads(observer_registry.read_text())["active"]
+                if active["generation"] >= generation:
+                    if interrupt:
+                        raise AssertionError("checkpoint completed before the test could interrupt it")
+                    status = json.loads(observer_status.read_text()) if observer_status.exists() else {}
+                    if status.get("last_successful_sync") and status.get("model_id") == active["model_id"]:
+                        return active
+            time.sleep(0.1 if interrupt else 1)
+        raise TimeoutError(f"observer did not synchronize generation {generation}")
+
+    def verify_observer(selected: dict, expected: dict) -> None:
+        assert selected["model_id"] == expected["model_id"]
+        assert selected["weight_hash"] == expected["weight_hash"]
+        assert model_identity(Path(selected["run"]), selected["parent_model_id"])["model_id"] == expected["model_id"]
+        observer_http = LocalHTTPServer(0, ModelRuntime.load(Path(selected["run"])), observer_root / "network.json",
+                                        model_registry=ActiveModelRegistry(observer_registry))
+        thread = Thread(target=observer_http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            request = Request(f"http://127.0.0.1:{observer_http.server_port}/api/generate",
+                              data=b'{"prompt":"The beacon","max_new_tokens":1,"seed":17}',
+                              headers={"Content-Type": "application/json"})
+            with urlopen(request, timeout=30) as response:
+                assert json.load(response)["checkpoint_id"] == selected["checkpoint_id"]
+        finally:
+            observer_http.shutdown()
+            thread.join()
+            observer_http.server_close()
+
     process = start_learner()
     restarted = False
     try:
+        observer_conductor = start_sandbox_process(
+            sandbox_command(observer_root, network_seed=network_seed, admin=8896, app=8897),
+            observer_root, observer_log,
+        )
+        wait_for_port(observer_conductor, 8896)
+        wait_for_port(observer_conductor, 8897)
+        from velveteen.identity import create_identity
+
+        create_identity(observer_key)
+        issue_token(observer_token, admin=8896, app=8897)
+        join_peer(observer_key, observer_token, admin=8896, app=8897)
         deadline = time.monotonic() + 1500
         observed = 0
         while time.monotonic() < deadline:
@@ -418,15 +507,50 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                                   "checkpoint_id": accepted["checkpoint_id"], "approvals": event["approvals"]}),
                       flush=True)
                 observed += 1
-            if observed == 1 and not restarted and platform.system() == "Linux":
-                stop_learner(process)
-                time.sleep(35)
-                if registry.read()["active"]["model_id"] != state["active"]["model_id"]:
-                    raise RuntimeError("active registry changed while the learner was stopped")
-                process = start_learner()
+            if observed >= 1 and not restarted:
+                pause = registry.path.with_suffix(".paused")
+                pause.touch()
+                observer_process = start_observer()
+                selected = await_observer(1)
+                verify_observer(selected, state["history"][selected["generation"] - 1]["model"])
+                stop_learner(observer_process)
+                observer_process = None
                 restarted = True
-                print("Restarted the Linux learner from its persisted generation after an offline interval", flush=True)
+                pause.unlink()
+                print(f"Observer joined without seed weights and went offline at generation {selected['generation']}",
+                      flush=True)
             if observed == 3:
+                # The observer has no contribution bundles. Remove the validator's
+                # managed shared copies only after generation 3 has been reconstructed.
+                import shutil
+
+                for directory in (work / "learning-shared", work / "learning-incoming"):
+                    shutil.rmtree(directory, ignore_errors=True)
+                observer_process = start_observer()
+                interrupted = await_observer(3, interrupt=True)
+                start = time.monotonic()
+                observer_process = start_observer()
+                selected = await_observer(3)
+                verify_observer(selected, state["active"])
+                transfer = json.loads(observer_status.read_text())
+                assert transfer["transferred_bytes"] < interrupted["total_bytes"]
+                print(json.dumps({"status": "observer_resumed_and_caught_up", "model_id": selected["model_id"],
+                                  "partial_bytes": interrupted["received_bytes"],
+                                  "total_bytes": interrupted["total_bytes"], "resumed_bytes": transfer["transferred_bytes"],
+                                  "seconds_after_restart": round(time.monotonic() - start, 2)}), flush=True)
+                stop_learner(observer_process)
+                observer_process = None
+                observer_registry.unlink()
+                shutil.rmtree(observer_cache)
+                observer_process = start_observer()
+                selected = await_observer(3)
+                verify_observer(selected, state["active"])
+                recovery = json.loads(observer_status.read_text())
+                result = {"status": "observer_recovered_from_empty_state", "model_id": selected["model_id"],
+                          "weight_hash": selected["weight_hash"], "bytes": recovery["transferred_bytes"],
+                          "duration_seconds": recovery["duration_seconds"]}
+                print(json.dumps(result), flush=True)
+                (REPO_ROOT / "artifacts/network-sync-recovery.json").write_text(json.dumps(result, indent=2))
                 report = [
                     {"model_id": item["model"]["model_id"], "parent_model_id": item["from"],
                      "weight_hash": item["model"]["weight_hash"]}
@@ -439,6 +563,10 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
             time.sleep(2)
         raise TimeoutError("three autonomous Holochain generations did not complete")
     finally:
+        if observer_process is not None:
+            stop_learner(observer_process)
+        stop_sandbox_conductor(observer_conductor, observer_root)
+        observer_log.close()
         stop_learner(process)
         dashboard.shutdown()
         browser_thread.join()
@@ -616,7 +744,7 @@ def main() -> int:
         }, sort_keys=True))
         stop_process(peer)
         peer = None
-        run_learning(work, identity_path, token_path, registration["agent_id"], str(received["agent_id"]), peer_log)
+        run_learning(work, identity_path, token_path, registration["agent_id"], str(received["agent_id"]), peer_log, network_seed)
         succeeded = True
         return 0
     finally:

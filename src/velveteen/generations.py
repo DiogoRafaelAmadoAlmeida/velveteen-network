@@ -281,6 +281,51 @@ class ActiveModelRegistry:
             self._write(state)
             return selected
 
+    def install_verified(self, run: Path, policy: Any, chain: list[dict[str, Any]],
+                         expected_active: dict[str, Any] | None) -> dict[str, Any]:
+        from .checkpoint_sync import _verified_run
+        from .synchronization import SyncPolicy
+
+        if not chain:
+            raise ValueError("a signed generation is required for checkpoint installation")
+        latest = policy.verify_chain(chain)
+        selected = _verified_run(run, latest)
+        with self.lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                state = self.read()
+            except (FileNotFoundError, json.JSONDecodeError):
+                state = None
+            if (state["active"] if state else None) != expected_active:
+                raise ValueError("registry selection changed during synchronization")
+            if state is None:
+                state = {"version": 1, **policy.export(), "active": None, "previous": None, "history": []}
+            elif SyncPolicy.from_registry(state) != policy:
+                raise ValueError("registry trust policy changed during synchronization")
+            certificates = {record["manifest"]["model_id"]: record for record in chain}
+            if expected_active and expected_active["generation"] > 0 and expected_active["model_id"] not in certificates:
+                raise ValueError("synchronization would leave the verified local lineage")
+            present = {event["model"]["model_id"]: event for event in state["history"]
+                       if event["action"] in {"activate", "synchronize"}}
+            for record in chain:
+                manifest = record["manifest"]
+                model_id = manifest["model_id"]
+                model = {key: manifest[key] for key in ("model_id", "parent_model_id", "weight_hash",
+                         "architecture", "tokenizer_id", "version", "generation")}
+                event = present.get(model_id)
+                if event is None:
+                    event = {"action": "synchronize", "from": manifest["parent_model_id"],
+                             "model": model, **record}
+                    state["history"].append(event)
+                elif event["manifest"] != manifest:
+                    raise ValueError("synchronization conflicts with a locally accepted certificate")
+                if model_id == selected["model_id"]:
+                    event["model"] = selected
+            previous = expected_active if expected_active and expected_active["model_id"] != selected["model_id"] else state["previous"]
+            state.update(active=selected, previous=previous)
+            self._write(state)
+            return selected
+
     def recover_corrupt_model(self, checkpoint_id: str) -> dict[str, Any]:
         """Recover only if the failed checkpoint is still selected."""
         with self.lock_path.open("a") as lock:
@@ -291,7 +336,7 @@ class ActiveModelRegistry:
                 return failed
             candidates = [state["seed"], *(event["model"] for event in state["history"])]
             for model in sorted(candidates, key=lambda row: row["generation"], reverse=True):
-                if model["generation"] >= failed["generation"]:
+                if "run" not in model or model["generation"] >= failed["generation"]:
                     continue
                 try:
                     verified = model_identity(Path(model["run"]), model["parent_model_id"])
@@ -312,12 +357,12 @@ class ActiveModelRegistry:
             state = self.read()
             models = [state["seed"], *(entry["model"] for entry in state["history"])]
             selected = next((model for model in models if model["model_id"] == model_id), None)
-            if selected is None or selected["generation"] >= state["active"]["generation"]:
+            if selected is None or "run" not in selected or selected["generation"] >= state["active"]["generation"]:
                 raise ValueError("rollback requires an earlier accepted model")
             verified = model_identity(Path(selected["run"]), selected["parent_model_id"])
             if any(selected.get(field) != value for field, value in verified.items()):
                 raise ValueError("rollback checkpoint no longer matches the verified model")
-            state["history"].append({"action": "rollback", "from": state["active"]["model_id"], "model": selected})
+            state["history"].append({"action": "rollback", "reason": "user_requested", "from": state["active"]["model_id"], "model": selected})
             state.update(previous=state["active"], active=selected)
             self._write(state)
             return selected

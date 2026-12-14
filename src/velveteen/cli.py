@@ -28,6 +28,7 @@ def _parser() -> argparse.ArgumentParser:
     initialize.add_argument("--member", action="append", required=True)
     initialize.add_argument("--evaluation-dataset", type=Path, action="append", required=True)
     actions.add_parser("status")
+    actions.add_parser("export-sync-policy")
     evaluate = actions.add_parser("evaluate")
     evaluate.add_argument("--run", type=Path, required=True)
     evaluate.add_argument("--contribution", type=Path, action="append", required=True)
@@ -163,7 +164,7 @@ def _parser() -> argparse.ArgumentParser:
     run_peer = peer_commands.add_parser("run", help="stay online for Holochain peer transfers and poll for contributions")
     add_holochain_connection(run_peer)
     run_peer.add_argument("--identity", type=Path, required=True)
-    run_peer.add_argument("--base-run", type=Path, required=True)
+    run_peer.add_argument("--base-run", type=Path)
     run_peer.add_argument("--shared-dir", type=Path, required=True)
     run_peer.add_argument("--incoming-dir", type=Path, required=True)
     run_peer.add_argument(
@@ -181,6 +182,13 @@ def _parser() -> argparse.ArgumentParser:
         help="download contributions from every valid, discovered Holochain peer",
     )
     run_peer.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
+    run_peer.add_argument("--sync-policy", type=Path, help="pinned seed identity and validator policy JSON")
+    run_peer.add_argument("--sync-dir", type=Path, default=Path("artifacts/checkpoints"))
+    run_peer.add_argument("--consume-only", action="store_true", help="do not serve replicated checkpoints")
+    run_peer.add_argument("--sync-max-mib", type=int, default=128)
+    run_peer.add_argument("--sync-storage-mib", type=int, default=512)
+    run_peer.add_argument("--sync-retain", type=int, default=3)
+    run_peer.add_argument("--sync-rate-kib", type=int, default=2048)
     run_peer.add_argument("--learning-dataset", type=Path, help="opt in to training and sharing updates automatically")
     run_peer.add_argument("--learning-evaluation", type=Path, action="append", default=[])
     run_peer.add_argument("--learning-root", type=Path, default=Path("artifacts/learning"))
@@ -324,6 +332,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             ])
         elif args.generation_action == "status":
             result = registry.read()
+        elif args.generation_action == "export-sync-policy":
+            from .synchronization import SyncPolicy
+
+            result = SyncPolicy.from_registry(registry.read()).export()
         elif args.generation_action == "evaluate":
             result = registry.evaluate_and_sign(args.run, args.identity, args.evaluation_dataset, args.contribution)
         elif args.generation_action == "activate":
@@ -471,7 +483,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 app_url=args.app_url,
                 token_file=args.app_token_file,
                 role_name=args.role,
+                checkpoint_sync=args.sync_policy is not None,
             )
+            synchronization = None
+            if args.sync_policy:
+                from .checkpoint_sync import CheckpointSync
+                from .generations import ActiveModelRegistry
+                from .synchronization import SyncPolicy
+
+                if args.active_registry is None:
+                    parser.error("--sync-policy requires --active-registry")
+                synchronization = CheckpointSync(
+                    ActiveModelRegistry(args.active_registry), SyncPolicy.read(args.sync_policy), args.sync_dir,
+                    provide=not args.consume_only, max_bytes=args.sync_max_mib * 1024**2,
+                    storage_bytes=args.sync_storage_mib * 1024**2, retention=args.sync_retain,
+                    bytes_per_second=args.sync_rate_kib * 1024,
+                    learner_root=args.learning_root if args.learning_dataset else None,
+                )
+            elif args.base_run is None:
+                parser.error("peer run requires --base-run or --sync-policy")
             learning = None
             if args.learning_dataset is not None:
                 from .learning import Learning
@@ -481,7 +511,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 learning = Learning(args.active_registry, args.identity, args.learning_dataset,
                                     args.learning_evaluation, args.learning_root, args.learning_steps,
                                     args.learning_threads, args.learning_rounds, args.learning_cooldown,
-                                    args.learning_training_timeout)
+                                    args.learning_training_timeout,
+                                    sync_policy=synchronization.policy if synchronization else None)
                 if set(args.trusted_agents) != learning.members - {learning.agent}:
                     parser.error("peer allowlist must match the learning registry membership")
             run_peer_node(
@@ -496,6 +527,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 poll_interval=args.poll_interval,
                 active_registry=args.active_registry,
                 learning=learning,
+                synchronization=synchronization,
                 max_update_norm=args.max_update_norm,
             )
             return 0

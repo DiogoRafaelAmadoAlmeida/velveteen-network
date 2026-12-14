@@ -134,12 +134,14 @@ class HolochainClient:
         app_url: str,
         token_file: str | Path,
         role_name: str = "velveteen",
+        checkpoint_sync: bool = False,
     ) -> None:
         self.admin_url = admin_url
         self.app_url = app_url
         self.token_path = Path(token_file).expanduser()
         read_secret_file(self.token_path)
-        self.signing_credentials_path = self.token_path.resolve().with_suffix(".signing.token")
+        suffix = ".checkpoint-signing.token" if checkpoint_sync else ".signing.token"
+        self.signing_credentials_path = self.token_path.resolve().with_suffix(suffix)
         self.role_name = role_name
 
     @property

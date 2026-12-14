@@ -48,6 +48,7 @@ pub enum ContributionTransferSignal {
 pub enum PeerSignal {
     Transfer { from_agent: AgentPubKey, signal: ContributionTransferSignal },
     Request { from_agent: AgentPubKey, contribution_id: String },
+    Checkpoint { from_agent: AgentPubKey, message: CheckpointMessage },
     Ack { from_agent: AgentPubKey, contribution_id: String },
 }
 
@@ -121,6 +122,7 @@ pub fn init(_: ()) -> ExternResult<InitCallbackResult> {
         "receive_contribution_transfer_request",
         "receive_contribution_transfer_ack",
         "get_peer_presence",
+        "receive_checkpoint_message",
     ] {
         functions.insert((zome_name.clone(), function.into()));
     }
@@ -459,5 +461,52 @@ pub fn publish_generation_vote(vote: GenerationVote) -> ExternResult<()> {
     }
     let hash = create_entry(EntryTypes::GenerationVote(vote))?;
     create_link(path.path_entry_hash()?, hash, LinkTypes::GenerationVotesByParent, parent)?;
+    Ok(())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CheckpointMessage {
+    pub request_id: String,
+    pub model_id: String,
+    pub kind: String,
+    pub payload: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RemoteCheckpointMessage {
+    pub remote_agent: AgentPubKey,
+    pub message: CheckpointMessage,
+}
+
+fn check_checkpoint_message(message: &CheckpointMessage) -> ExternResult<()> {
+    let limit = match message.kind.as_str() {
+        "inventory" | "chunk_request" => 256,
+        "inventory_response" => 128 * 1024,
+        "chunk_response" => 350 * 1024,
+        _ => 0,
+    };
+    if limit == 0 || message.payload.len() > limit
+        || !valid_contribution_id(&message.model_id)
+        || message.request_id.len() != 32
+        || !message.request_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(wasm_error!(WasmErrorInner::Guest("invalid checkpoint message".into())));
+    }
+    Ok(())
+}
+
+#[hdk_extern]
+pub fn send_checkpoint_message(input: RemoteCheckpointMessage) -> ExternResult<()> {
+    check_checkpoint_message(&input.message)?;
+    let response = call_remote(
+        input.remote_agent, zome_info()?.name, "receive_checkpoint_message".into(), None, input.message,
+    )?;
+    remote_unit(response)
+}
+
+#[hdk_extern]
+pub fn receive_checkpoint_message(message: CheckpointMessage) -> ExternResult<()> {
+    check_checkpoint_message(&message)?;
+    emit_signal(PeerSignal::Checkpoint { from_agent: call_info()?.provenance, message })?;
     Ok(())
 }

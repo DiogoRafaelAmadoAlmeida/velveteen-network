@@ -131,6 +131,7 @@ async function ensureSigningCredentials(cellId) {
               ["velveteen_coordinator", "probe_peer"],
               ["velveteen_coordinator", "publish_generation_vote"],
               ["velveteen_coordinator", "get_generation_votes"],
+              ["velveteen_coordinator", "send_checkpoint_message"],
               ["velveteen_coordinator", "get_peer_presence"],
             ],
           },
@@ -374,6 +375,8 @@ async function main() {
           normalized.bytes = Buffer.from(asBytes(transfer.bytes, "Transfer chunk")).toString("base64");
         } else return;
         process.stdout.write(`${JSON.stringify({ event: "transfer", from_agent: hashToBase64(fromAgent), signal: normalized })}\n`);
+      } else if (event.type === "checkpoint" && fromAgent) {
+        process.stdout.write(`${JSON.stringify({ event: "checkpoint", from_agent: hashToBase64(fromAgent), message: event.value.message })}\n`);
       } else if (event.type === "request" || event.type === "ack") {
         process.stdout.write(`${JSON.stringify({ event: event.type, from_agent: hashToBase64(fromAgent), contribution_id: event.value?.contribution_id })}\n`);
       }
@@ -385,6 +388,12 @@ async function main() {
     });
     unsubscribe();
     return { status: "stopped" };
+  }
+  if (input.operation === "checkpoint-message") {
+    return await callZome(cellId, "send_checkpoint_message", {
+      remote_agent: decodeHashFromBase64(input.remote_agent_pubkey),
+      message: input.message,
+    });
   }
   if (input.operation === "probe-peer") {
     return await callZome(cellId, "probe_peer", decodeHashFromBase64(input.remote_agent_pubkey));

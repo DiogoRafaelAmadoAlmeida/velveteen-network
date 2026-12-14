@@ -2,6 +2,12 @@
 
 Updated: 2026-12-14
 
+## Resilient checkpoint synchronization
+
+- The opt-in synchronization hApp uses existing Holochain generation votes for approval discovery and adds bounded, addressed signals for checkpoint inventory and chunk requests. Nodes pin the seed's canonical identity, two validator identities and evaluation dataset IDs. They traverse certificates in parent order and halt on conflicting unanimous approvals.
+- Providers advertise verified artifacts to querying peers. Consumers resume hash-checked chunks on disk and verify all artifact hashes and approved canonical weights before atomically installing the checkpoint and registry. The original seed weights and contributions are unnecessary for a recovering consumer. Sync storage and transfer rates are configurable.
+- Initial validation on Linux passed 18 Python tests with one Apple Silicon-only skip, two Node tests and the release WASM build. The native workflow includes third-conductor onboarding, interrupted transfer, catch-up, and recovery scenarios. Cross-platform and physical results remain pending.
+
 ## Dashboard training sessions
 
 - **Train Velveteen now** starts repeatable local rounds and becomes **Stop training now**. Each round publishes its signed update as soon as it finishes, with a minimum 60-second gap after publication before the next round starts. Existing peer polling handles transfer. A stop cancels unfinished training, allows any publication already underway to finish, and prevents further rounds.

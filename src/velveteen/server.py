@@ -740,17 +740,29 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             if registry is None:
                 self._send_json(200, {"configured": False})
                 return
-            state = registry.read()
+            try:
+                state = registry.read()
+            except (OSError, ValueError):
+                state = {"active": {}, "history": []}
+            worker = None
+            synchronization = None
             try:
                 worker = json.loads(registry.path.with_suffix(".learning-status.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                worker = None
+                pass
+            try:
+                synchronization = json.loads(registry.path.with_suffix(".sync-status.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
             self._send_json(200, {
                 "configured": True,
                 "paused": registry.path.with_suffix(".paused").exists(),
                 "worker": worker,
-                "generation": state["active"]["generation"],
-                "parent_model_id": state["active"]["parent_model_id"],
+                "synchronization": synchronization,
+                "generation": state["active"].get("generation"),
+                "model_id": state["active"].get("model_id"),
+                "checkpoint_id": state["active"].get("checkpoint_id"),
+                "parent_model_id": state["active"].get("parent_model_id"),
                 "history": [
                     {"action": event["action"], "generation": event["model"]["generation"],
                      "model_id": event["model"]["model_id"],

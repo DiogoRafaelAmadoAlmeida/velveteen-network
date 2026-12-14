@@ -1051,7 +1051,7 @@ def sync_contributions(
 def run_peer_node(
     *,
     identity_path: str | Path,
-    base_run: str | Path,
+    base_run: str | Path | None,
     shared_dir: str | Path,
     incoming_dir: str | Path,
     network_status_file: str | Path = "artifacts/peer-node/network-status.json",
@@ -1062,9 +1062,10 @@ def run_peer_node(
     max_update_norm: float = 10.0,
     active_registry: Path | None = None,
     learning: Any = None,
+    synchronization: Any = None,
 ) -> None:
     network_parent_id = None
-    if active_registry is not None:
+    if active_registry is not None and synchronization is None:
         from .generations import ActiveModelRegistry
 
         registry = ActiveModelRegistry(active_registry)
@@ -1075,14 +1076,14 @@ def run_peer_node(
         if read_checkpoint_metadata(base_run)[1]["checkpoint_id"] != active["checkpoint_id"]:
             raise ValueError("peer checkpoint does not match the active registry")
     else:
-        registry = None
+        registry = synchronization.registry if synchronization else None
     if not 15 <= poll_interval <= 3_600:
         raise ValueError("peer poll interval must be between 15 and 3600 seconds")
     if len(trusted_agent_ids) > MAX_PEER_PROFILES:
         raise ValueError(f"peer trust allowlist exceeds {MAX_PEER_PROFILES} agents")
     if open_network and trusted_agent_ids:
         raise ValueError("--open-network cannot be combined with --trusted-agent")
-    if not open_network and not trusted_agent_ids:
+    if not open_network and not trusted_agent_ids and synchronization is None:
         raise ValueError("provide --trusted-agent or enable --open-network")
     for agent_id in trusted_agent_ids:
         if not _is_sha256_id(agent_id):
@@ -1091,10 +1092,12 @@ def run_peer_node(
     identity = load_identity(identity_path)
     own_agent_id = agent_id_from_public_key(public_key_bytes(identity))
     own_holochain_agent = holochain.local_agent_pubkey()
-    _, base_metadata = read_checkpoint_metadata(base_run)
-    base_checkpoint_id = base_metadata.get("checkpoint_id")
-    if not _is_sha256_id(base_checkpoint_id):
-        raise ValueError("base checkpoint metadata contains an invalid checkpoint ID")
+    base_checkpoint_id = None
+    if base_run is not None and synchronization is None:
+        _, base_metadata = read_checkpoint_metadata(base_run)
+        base_checkpoint_id = base_metadata.get("checkpoint_id")
+        if not _is_sha256_id(base_checkpoint_id):
+            raise ValueError("base checkpoint metadata contains an invalid checkpoint ID")
 
     profiles = _profile_map(holochain.list_peer_profiles())
     existing = profiles.get(own_agent_id)
@@ -1109,17 +1112,13 @@ def run_peer_node(
         own_profile = {**profile_value, "action_hash": published["action_hash"]}
         profiles[own_agent_id] = own_profile
 
-    inbox = PeerTransferInbox(
-        base_run=base_run,
-        identity_path=identity_path,
-        output_dir=incoming_dir,
-        shared_dir=shared_dir,
-        holochain=holochain,
-        trusted_agent_ids=trusted_agent_ids,
-        open_network=open_network,
-        max_update_norm=max_update_norm,
-        network_parent_id=network_parent_id,
-    )
+    inbox = None
+    if synchronization is None and base_run is not None:
+        inbox = PeerTransferInbox(
+            base_run=base_run, identity_path=identity_path, output_dir=incoming_dir,
+            shared_dir=shared_dir, holochain=holochain, trusted_agent_ids=trusted_agent_ids,
+            open_network=open_network, max_update_norm=max_update_norm, network_parent_id=network_parent_id,
+        )
     stop_reader = threading.Event()
 
     def read_signals(process: Any) -> None:
@@ -1147,39 +1146,50 @@ def run_peer_node(
         return process, reader_thread
 
     signal_process, reader = start_signal_listener()
-    store = inbox.store
+    provider = None
+    if synchronization is not None and synchronization.provide:
+        provider = synchronization.start_provider(holochain, stop_reader)
     print(json.dumps({
         "status": "peer_online",
         "transport": "holochain-p2p",
         "agent_id": own_agent_id,
         "holochain_agent_pubkey": own_holochain_agent,
-        "shared_dir": str(store.root),
+        "shared_dir": str(Path(shared_dir).resolve()),
     }), flush=True)
 
     try:
         while True:
             try:
-                if registry is not None:
-                    active = registry.read()["active"]
-                    if active["checkpoint_id"] != base_checkpoint_id:
-                        next_base = Path(active["run"])
-                        if read_checkpoint_metadata(next_base)[1]["checkpoint_id"] != active["checkpoint_id"]:
-                            raise ValueError("peer checkpoint does not match the active registry")
-                        next_inbox = PeerTransferInbox(
-                            base_run=next_base, identity_path=identity_path, output_dir=incoming_dir,
-                            shared_dir=shared_dir, holochain=holochain, trusted_agent_ids=trusted_agent_ids,
-                            open_network=open_network, max_update_norm=max_update_norm,
-                            network_parent_id=active["model_id"] if learning else None,
-                        )
-                        inbox = next_inbox
-                        store = inbox.store
-                        base_run = next_base
-                        base_checkpoint_id = active["checkpoint_id"]
                 if signal_process.poll() is not None:
                     print("Holochain transfer listener exited; reconnecting.", flush=True)
                     signal_process, reader = start_signal_listener()
                 discovered = _profile_map(holochain.list_peer_profiles())
                 discovered[own_agent_id] = own_profile
+                if own_profile["expires_at_unix_seconds"] <= int(time.time()) + PROFILE_LIFETIME_SECONDS // 2:
+                    refreshed = _peer_profile(identity_path=identity_path, holochain_agent_pubkey=own_holochain_agent)
+                    published = holochain.publish_peer_profile(refreshed)
+                    own_profile = {**refreshed, "action_hash": published["action_hash"]}
+                if synchronization is not None:
+                    synchronization.update_peers(discovered, own_holochain_agent)
+                    active = synchronization.tick(holochain)
+                    if active is None:
+                        if stop_reader.wait(poll_interval):
+                            break
+                        continue
+                else:
+                    active = registry.read()["active"] if registry is not None else None
+                if active and active["checkpoint_id"] != base_checkpoint_id:
+                    next_base = Path(active["run"])
+                    if read_checkpoint_metadata(next_base)[1]["checkpoint_id"] != active["checkpoint_id"]:
+                        raise ValueError("peer checkpoint does not match the active registry")
+                    inbox = PeerTransferInbox(
+                        base_run=next_base, identity_path=identity_path, output_dir=incoming_dir,
+                        shared_dir=shared_dir, holochain=holochain, trusted_agent_ids=trusted_agent_ids,
+                        open_network=open_network, max_update_norm=max_update_norm,
+                        network_parent_id=active["model_id"] if learning or synchronization else None,
+                    )
+                    base_run = next_base
+                    base_checkpoint_id = active["checkpoint_id"]
                 connected = _connected_agents(
                     profiles=discovered,
                     trusted_agent_ids=trusted_agent_ids,
@@ -1193,7 +1203,9 @@ def run_peer_node(
                     connected_nodes=1 + len(connected),
                     poll_interval=poll_interval,
                 )
-                store.refresh()
+                if inbox is None:
+                    raise RuntimeError("no verified checkpoint is available")
+                inbox.store.refresh()
                 sync_result = sync_contributions(
                     base_run=base_run,
                     identity_path=identity_path,
@@ -1210,20 +1222,17 @@ def run_peer_node(
                 if learning is not None:
                     learning.tick(holochain, inbox.store.root)
 
-                if own_profile["expires_at_unix_seconds"] <= int(time.time()) + PROFILE_LIFETIME_SECONDS // 2:
-                    refreshed = _peer_profile(
-                        identity_path=identity_path,
-                        holochain_agent_pubkey=own_holochain_agent,
-                    )
-                    published = holochain.publish_peer_profile(refreshed)
-                    own_profile = {**refreshed, "action_hash": published["action_hash"]}
             except Exception as exc:
+                if synchronization is not None:
+                    synchronization.status_error(exc)
                 print(f"Holochain peer cycle failed: {exc}", flush=True)
             time.sleep(poll_interval)
     except KeyboardInterrupt:
         print("Stopping Velveteen Holochain peer service", flush=True)
     finally:
         stop_reader.set()
+        if provider is not None:
+            provider.join(timeout=2)
         signal_process.terminate()
         try:
             signal_process.wait(timeout=5)

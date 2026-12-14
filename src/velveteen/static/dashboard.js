@@ -424,12 +424,23 @@ async function refreshLearning() {
   learningToggle.disabled = false;
   learningPaused = data.paused;
   learningToggle.textContent = learningPaused ? "Resume learning" : "Pause learning";
-  const accepted = data.history.filter(event => event.action === "activate");
+  const accepted = data.history.filter(event => ["activate", "synchronize"].includes(event.action));
   const active = accepted.find(event => event.generation === data.generation);
   const loss = active?.losses?.[0]?.[0];
   const worker = data.worker;
   const phase = worker?.status?.replaceAll("_", " ") || "worker not started";
-  const parts = [`Generation ${data.generation}`, `${accepted.length} accepted rounds`];
+  const parts = [data.generation == null ? "Awaiting a checkpoint" : `Generation ${data.generation}`,
+    `${accepted.length} accepted rounds`];
+  const sync = data.synchronization;
+  if (sync) {
+    parts.push(sync.participant_role, sync.status.replaceAll("_", " "));
+    if (sync.latest_generation != null) parts.push(`verified network generation ${sync.latest_generation}`);
+    if (sync.total_bytes > 0) parts.push(`download ${Math.floor(100 * sync.received_bytes / sync.total_bytes)}%`);
+    if (sync.available_providers?.length) parts.push(`${sync.available_providers.length} checkpoint providers contacted`);
+    if (sync.storage_bytes != null) parts.push(`cache ${(sync.storage_bytes / 1048576).toFixed(1)} MiB`);
+    if (sync.last_successful_sync) parts.push(`last sync ${new Date(1000 * sync.last_successful_sync).toLocaleString()}`);
+    if (sync.message) parts.push(sync.message);
+  }
   if (data.parent_model_id) parts.push(`parent ${data.parent_model_id.slice(0, 19)}…`);
   if (loss) parts.push(`loss ${loss.parent_loss.toFixed(4)} → ${loss.candidate_loss.toFixed(4)}`);
   if (Number.isInteger(worker?.contributions)) parts.push(`${worker.contributions}/2 contributions`);
@@ -441,10 +452,18 @@ async function refreshLearning() {
   }
   if (!learningPaused && worker?.message) parts.push(worker.message);
   learningStatus.textContent = parts.join(" · ");
-  learningStatus.title = accepted.map(event => {
+  const history = document.querySelector("#generation-history");
+  const historyText = document.querySelector("#generation-history-text");
+  history.hidden = accepted.length === 0;
+  historyText.textContent = [
+    `Local model ${data.model_id || "pending"}`,
+    `Local checkpoint ${data.checkpoint_id || "pending"}`,
+    `Verified network model ${sync?.model_id || "pending"}`,
+    ...accepted.map(event => {
     const value = event.losses?.[0]?.[0]?.candidate_loss;
     return `Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`;
-  }).join("\n");
+    }),
+  ].join("\n");
 }
 
 learningToggle.addEventListener("click", async () => {

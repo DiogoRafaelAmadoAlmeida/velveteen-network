@@ -21,7 +21,7 @@ class Learning:
     def __init__(
         self, registry: Path, identity: Path, dataset: Path, evaluation: list[Path],
         root: Path, steps: int, threads: int, rounds: int, cooldown: int,
-        training_timeout: int = 300,
+        training_timeout: int = 300, *, sync_policy: Any = None,
     ) -> None:
         if not (1 <= steps <= 100 and 1 <= threads <= 4 and 1 <= rounds <= 10 and cooldown >= 15):
             raise ValueError("learning requires 1–100 steps, 1–4 threads, 1–10 rounds, and at least 15 seconds cooldown")
@@ -41,14 +41,19 @@ class Learning:
         self.threads = threads
         self.rounds = rounds
         self.cooldown = cooldown
-        state = self.registry.read()
-        self.members = set(state["members"])
+        if sync_policy is None:
+            state = self.registry.read()
+            self.members = set(state["members"])
+            evaluation_ids = state["evaluation_dataset_ids"]
+        else:
+            self.members = set(sync_policy.members)
+            evaluation_ids = list(sync_policy.evaluation_datasets)
         self.agent = agent_id_from_public_key(public_key_bytes(load_identity(identity)))
         if self.agent not in self.members:
             raise ValueError("local identity is outside learning membership")
-        if [load_prepared_dataset(path).manifest["dataset_id"] for path in evaluation] != state["evaluation_dataset_ids"]:
+        if [load_prepared_dataset(path).manifest["dataset_id"] for path in evaluation] != evaluation_ids:
             raise ValueError("learning evaluation datasets differ from registry policy")
-        if load_prepared_dataset(dataset).manifest["dataset_id"] in state["evaluation_dataset_ids"]:
+        if load_prepared_dataset(dataset).manifest["dataset_id"] in evaluation_ids:
             raise ValueError("training and evaluation datasets must be independent")
 
     def _status(self, status: str, **fields: Any) -> None:
@@ -81,7 +86,7 @@ class Learning:
         parent = active["model_id"]
         # A local rollback intentionally stops automatic progress from the earlier model.
         if (self.registry.path.with_suffix(".paused").exists() or active["generation"] >= self.rounds
-                or state["history"] and state["history"][-1]["action"] == "rollback"):
+                or state["history"] and state["history"][-1].get("reason") == "user_requested"):
             self._status("paused" if self.registry.path.with_suffix(".paused").exists() else "idle")
             return
         if self.registry.path.stat().st_mtime + self.cooldown > time.time() and state["history"]:

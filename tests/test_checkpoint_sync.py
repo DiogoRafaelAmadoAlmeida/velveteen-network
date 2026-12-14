@@ -1,0 +1,123 @@
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+import torch
+
+from velveteen.checkpoint import save_checkpoint
+from velveteen.checkpoint_sync import CheckpointSync
+from velveteen.config import ModelConfig
+from velveteen.generations import ActiveModelRegistry, model_identity, sign_approval
+from velveteen.identity import create_identity
+from velveteen.model import VelveteenLM
+from velveteen.synchronization import SyncPolicy
+from velveteen.tokenizer import ByteBPETokenizer
+
+
+class Votes:
+    def __init__(self):
+        self.parents = {}
+
+    def add(self, manifest, approvals):
+        rows = self.parents.setdefault(manifest["parent_model_id"], [])
+        rows.extend({"envelope_json": json.dumps({"manifest": manifest, "approval": vote})} for vote in approvals)
+
+    def call(self, operation, *, parent_model_id):
+        assert operation == "list-generation-votes"
+        return self.parents.get(parent_model_id, [])
+
+
+def test_checkpoint_sync_authenticates_lineage_and_resumes(tmp_path):
+    torch.set_num_threads(1)
+    tokenizer = ByteBPETokenizer.train(["Checkpoint fixtures"], vocab_size=280)
+    config = ModelConfig(vocab_size=tokenizer.vocab_size, context_length=8, d_model=16, n_layers=1, n_heads=2)
+    model = VelveteenLM(config)
+    dataset = "sha256:" + "1" * 64
+    keys = [tmp_path / name for name in ("validator-a", "validator-b", "unknown")]
+    members = [create_identity(key)["agent_id"] for key in keys]
+
+    def save(name, parent_checkpoint=None):
+        target = tmp_path / name
+        tokenizer.save(target / "tokenizer.json")
+        save_checkpoint(target, model, torch.optim.AdamW(model.parameters()), torch.Generator(), 0, config, {},
+                        tokenizer.tokenizer_id, dataset, dataset, {}, [parent_checkpoint] if parent_checkpoint else [])
+        return target
+
+    seed = save("seed")
+    validator = ActiveModelRegistry(tmp_path / "validator.json")
+    original = validator.initialize(seed, set(members[:2]), [dataset])
+    policy = SyncPolicy.from_registry(original)
+    assert policy == SyncPolicy.parse(policy.export())
+    receiver_registry = ActiveModelRegistry(tmp_path / "consumer.json")
+    provider = CheckpointSync(validator, policy, tmp_path / "provider")
+    consumer = CheckpointSync(receiver_registry, policy, tmp_path / "consumer", provide=False)
+    votes = Votes()
+    parent = original["active"]
+
+    def candidate(label, parent):
+        with torch.no_grad():
+            next(model.parameters()).add_(0.1)
+        directory = save(label, parent["checkpoint_id"])
+        manifest = model_identity(directory, parent["model_id"])
+        manifest.pop("checkpoint_id")
+        manifest.update(generation=parent["generation"] + 1, policy="unanimous-pilot-v1",
+                        evaluation_dataset_ids=[dataset], aggregation="uniform-mean-model-delta-v1",
+                        contributors=[{"agent_id": agent, "contribution_id": "sha256:" + digit * 64}
+                                      for agent, digit in zip(members, "ab")])
+        losses = [{"dataset_id": dataset, "parent_loss": 2.0, "candidate_loss": 1.0}]
+        return directory, manifest, [sign_approval(manifest, key, losses) for key in keys]
+
+    one, first, signatures = candidate("first", parent)
+    votes.add(first, [signatures[0], signatures[2]])
+    assert policy.discover(votes, []) == []
+    votes.add(first, signatures[1:2])
+    parent = validator.activate(one, first, signatures[:2])
+    two, latest, signatures = candidate("second", parent)
+    votes.add(latest, signatures[:2])
+    verified = policy.discover(votes, [])
+    assert [row["manifest"]["model_id"] for row in verified] == [first["model_id"], latest["model_id"]]
+    validator.activate(two, latest, signatures[:2])
+    assert provider.tick(votes)["generation"] == 2
+
+    from base64 import b64encode
+    from velveteen.checkpoint_sync import CHUNK_BYTES
+
+    publication = provider.served[latest["model_id"]]
+    inventory = publication["inventory"]
+    requests = []
+
+    def pull(client, peer, model_id, kind, payload=""):
+        if kind == "inventory":
+            return json.dumps(inventory)
+        name, index = json.loads(payload)
+        requests.append((name, index))
+        return b64encode(publication["paths"][name].read_bytes()[index * CHUNK_BYTES:(index + 1) * CHUNK_BYTES]).decode()
+
+    def interrupt(*args):
+        if len(requests) == 1:
+            raise TimeoutError("test disconnect")
+        return pull(*args)
+
+    with patch.object(consumer, "_pull", side_effect=interrupt):
+        with pytest.raises(TimeoutError):
+            consumer._receive(votes, "provider", latest, inventory)
+    assert not receiver_registry.path.exists()
+    partial, = consumer.directory.glob(".partial-*")
+    assert (partial / "metadata.json").read_bytes() == publication["paths"]["metadata.json"].read_bytes()
+    consumer.providers = {"provider": {"holochain_agent_pubkey": "provider"}}
+    with patch.object(consumer, "_pull", side_effect=pull):
+        active = consumer.tick(votes)
+        assert active["model_id"] == latest["model_id"]
+        assert requests.count(("metadata.json", 0)) == 1
+        assert len(receiver_registry.read()["history"]) == 2
+        receiver_registry.path.unlink()
+        (Path(active["run"]) / "model.safetensors").unlink()
+        # A corrupt completed directory cannot shadow a fresh copy.
+        assert consumer.tick(votes)["model_id"] == latest["model_id"]
+        assert receiver_registry.path.exists()
+
+    _, fork, signatures = candidate("fork", parent)
+    votes.add(fork, signatures[:2])
+    with pytest.raises(ValueError, match="conflicting unanimous"):
+        policy.discover(votes, verified)
