@@ -241,3 +241,17 @@ The default local training budget is 300 seconds per attempt. Set `--learning-tr
 The pilot stages one contribution per member for the active network model, reconstructs the candidate from both signed updates, and publishes approval metadata to the Holochain DHT. Both validators must sign the exact same weights and lineage before activation. Approval and candidate state survives an application restart. The dashboard can pause or resume future learning ticks. Ctrl+C stops the peer process. Renew authentication after restarting the conductor as described in the platform guide.
 
 Both nodes must retain the signed updates for reconstruction. The current pilot stops on incompatible model hashes or conflicting votes. There is no full-checkpoint retrieval fallback or Byzantine fault tolerance. A candidate rejected locally remains blocked on that parent. Additional evaluation datasets may be configured in matching order when initializing and running the pilot. Signed updates can reveal information about training data.
+
+### Verify a physical Linux and macOS pilot
+
+On both machines, start with a fresh learning registry and the same verified seed. Run the learner on both until each reports three `generation_activated` events. Record the model and parent IDs from each event. Use these commands on each machine to check the registry and the running inference engine:
+
+    velveteen generation --registry artifacts/active-learning.json status
+    curl -fsS http://127.0.0.1:8000/api/health
+    curl -fsS http://127.0.0.1:8000/api/generate \
+      -H 'Content-Type: application/json' \
+      --data '{"prompt":"The beacon","max_new_tokens":1,"seed":17}'
+
+Compare the network model ID, parent ID, and weight hash for every accepted generation across both registries. The inference response's checkpoint ID must match that machine's own active checkpoint ID. Local checkpoint IDs can differ because their artifact metadata differs. Keep the two learning directories and original signing keys so either node can resume a round after a restart.
+
+The hosted workflow has demonstrated three consecutive autonomous rounds and live inference reload. Physical verification on the participant machines is pending. See [the verified lineage and evaluation losses](PROGRESS.md#autonomous-learning-pilot).
