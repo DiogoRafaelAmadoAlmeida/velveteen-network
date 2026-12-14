@@ -239,6 +239,18 @@ class ActiveModelRegistry:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = self.read()
             active = state["active"]
+            if manifest.get("model_id") == active["model_id"]:
+                accepted = next(
+                    (event for event in state["history"] if event["action"] == "activate"
+                     and event["model"]["model_id"] == active["model_id"]), None,
+                )
+                if accepted is None or accepted["manifest"] != manifest:
+                    raise ValueError("activation replay does not match the accepted manifest")
+                verify_approvals(manifest, approvals, set(state["members"]))
+                verified = model_identity(Path(active["run"]), active["parent_model_id"])
+                if any(active.get(field) != value for field, value in verified.items()):
+                    raise ValueError("active checkpoint no longer matches the accepted model")
+                return active
             parent = active["model_id"]
             if any(event["action"] == "activate" and event["from"] == parent for event in state["history"]):
                 raise ValueError("a child of this generation was already accepted; rollback is local")

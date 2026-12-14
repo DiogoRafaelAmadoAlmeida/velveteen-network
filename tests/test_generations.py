@@ -58,6 +58,8 @@ def test_registry_identity_activation_and_live_runtime_rollback(tmp_path):
     try:
         assert server.runtime.metadata["checkpoint_id"] == checkpoint
         registry.activate(child, manifest, approvals)
+        assert registry.activate(child, manifest, approvals)["checkpoint_id"] == child_checkpoint
+        assert len(registry.read()["history"]) == 1
         assert ActiveModelRegistry(registry.path).read()["active"]["checkpoint_id"] == child_checkpoint
         assert server.runtime.metadata["checkpoint_id"] == child_checkpoint
         from velveteen.checkpoint import resolve_checkpoint
