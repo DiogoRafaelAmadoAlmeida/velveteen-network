@@ -1131,7 +1131,11 @@ def run_peer_node(
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(event, dict) and event.get("event") in {"transfer", "request", "ack"}:
+            if not isinstance(event, dict):
+                continue
+            if event.get("event") == "checkpoint" and synchronization is not None:
+                synchronization.handle(event)
+            elif event.get("event") in {"transfer", "request", "ack"} and inbox is not None:
                 inbox.handle_event(event)
 
     def start_signal_listener() -> tuple[Any, threading.Thread]:
