@@ -82,6 +82,7 @@ h1 em { color: var(--mint); font-weight: 400; }
 .peer-state.connected { border-color: rgba(134, 199, 155, .22); color: #a9d8b3; }
 .peer-state.error { border-color: rgba(222, 133, 126, .22); color: var(--danger); }
 .join-action-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 13px; padding: 11px 0; border-top: 1px solid rgba(209, 228, 213, .07); }
+#learning-row[hidden] { display: none; }
 .join-action-row p { max-width: 570px; margin: 0; color: #87958b; font-size: 9px; line-height: 1.5; }
 .connect-button { flex: 0 0 auto; padding: 8px 10px; border: 1px solid rgba(188, 223, 200, .22); border-radius: 7px; background: rgba(188, 223, 200, .07); color: #c4ddca; cursor: pointer; font-size: 9px; font-weight: 650; }
 .connect-button:hover:not(:disabled) { border-color: rgba(188, 223, 200, .4); background: rgba(188, 223, 200, .12); }

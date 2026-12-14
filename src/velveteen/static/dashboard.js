@@ -389,11 +389,15 @@ let learningPaused = false;
 
 async function refreshLearning() {
   const response = await fetch("/api/learning");
-  if (!response.ok) return;
+  if (response.status === 404) {
+    learningRow.hidden = true;
+    return;
+  }
+  if (!response.ok) throw new Error("Could not read the learning state.");
   const data = await response.json();
-  learningRow.style.display = data.configured ? "flex" : "none";
-  if (!data.configured) return;
-  learningRow.hidden = false;
+  learningRow.hidden = data.configured !== true;
+  if (learningRow.hidden) return;
+  learningToggle.disabled = false;
   learningPaused = data.paused;
   learningToggle.textContent = learningPaused ? "Resume learning" : "Pause learning";
   const accepted = data.history.filter(event => event.action === "activate");
@@ -427,7 +431,10 @@ learningToggle.addEventListener("click", async () => {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({paused: !learningPaused}),
     });
-    if (!response.ok) throw new Error("Could not change the learning state.");
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(result?.error?.message || "Could not change the learning state.");
+    }
     await refreshLearning();
   } catch (error) {
     learningStatus.textContent = error.message;
