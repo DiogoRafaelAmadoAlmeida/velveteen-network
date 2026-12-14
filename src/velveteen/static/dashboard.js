@@ -397,10 +397,26 @@ async function refreshLearning() {
   learningPaused = data.paused;
   learningToggle.textContent = learningPaused ? "Resume learning" : "Pause learning";
   const accepted = data.history.filter(event => event.action === "activate");
-  const loss = accepted.at(-1)?.losses?.[0]?.[0]?.candidate_loss;
-  const history = loss == null ? "" : ` · latest accepted loss ${loss.toFixed(4)}`;
-  const worker = data.worker?.status?.replaceAll("_", " ") || "worker not started";
-  learningStatus.textContent = `Generation ${data.generation} · ${accepted.length} accepted rounds${history}${learningPaused ? " · paused" : ` · ${worker}`}`;
+  const active = accepted.find(event => event.generation === data.generation);
+  const loss = active?.losses?.[0]?.[0];
+  const worker = data.worker;
+  const phase = worker?.status?.replaceAll("_", " ") || "worker not started";
+  const parts = [`Generation ${data.generation}`, `${accepted.length} accepted rounds`];
+  if (data.parent_model_id) parts.push(`parent ${data.parent_model_id.slice(0, 19)}…`);
+  if (loss) parts.push(`loss ${loss.parent_loss.toFixed(4)} → ${loss.candidate_loss.toFixed(4)}`);
+  if (Number.isInteger(worker?.contributions)) parts.push(`${worker.contributions}/2 contributions`);
+  if (Number.isInteger(worker?.approvals)) parts.push(`${worker.approvals}/2 approvals`);
+  if (data.history.at(-1)?.action === "rollback") parts.push("rolled back");
+  parts.push(learningPaused ? "paused" : phase);
+  if (!learningPaused && worker?.next_round_at) {
+    parts.push(`next round after ${new Date(worker.next_round_at * 1000).toLocaleTimeString()}`);
+  }
+  if (!learningPaused && worker?.message) parts.push(worker.message);
+  learningStatus.textContent = parts.join(" · ");
+  learningStatus.title = accepted.map(event => {
+    const value = event.losses?.[0]?.[0]?.candidate_loss;
+    return `Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`;
+  }).join("\n");
 }
 
 learningToggle.addEventListener("click", async () => {

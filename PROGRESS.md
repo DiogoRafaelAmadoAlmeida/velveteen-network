@@ -4,6 +4,17 @@ Updated: 2026-12-14
 
 ## Autonomous learning pilot
 
+[Run 37](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49261808342) repeated all three autonomous rounds with the Linux learner intentionally stopped for 35 seconds after V2. It resumed from its saved registry and both conductors reached V4 with identical canonical weights. Both running inference APIs returned their new local checkpoint ID after every activation. Linux passed 17 Python tests with one Apple Silicon-only skip, and macOS passed all 18. The restart test keeps the conductor online during the learner outage. Earlier in the run each conductor separately restarted and renewed its authentication.
+
+| Model | Network model ID | Parent ID | Linux held-out loss | macOS held-out loss |
+| --- | --- | --- | ---: | ---: |
+| V2 | `sha256:99f5e7a1990257d00d9c3b2efe552a763f7a64e63263975cbeeb8b0c33215e16` | `sha256:cf36dea057d504fea493c99eb3b059342b12cc8b95412c53ee1f99f0615da18a` | 4.420115 | 4.420115 |
+| V3 | `sha256:1a46bb2cc03b29090bc7c47853faaffda680281e55945ad8056300b077a352f9` | `sha256:99f5e7a1990257d00d9c3b2efe552a763f7a64e63263975cbeeb8b0c33215e16` | 4.094055 | 4.094055 |
+| V4 | `sha256:e119e83a42c03388213e007388d3307f198ea89720fd81fb6f5f632899328401` | `sha256:1a46bb2cc03b29090bc7c47853faaffda680281e55945ad8056300b077a352f9` | 3.797006 | 3.797006 |
+
+The restart check demonstrates a short learner outage with persistent local state. Recovery when the registry or original signed contributions are missing remains unverified. Full checkpoint retrieval still needs a separate transfer path.
+
+
 - Added a separate learning hApp and a two-member peer loop that trains from the active model, exchanges signed updates, reconstructs the candidate, evaluates it locally, exchanges signed approvals through Holochain, and activates the matching approved model. The registry persists activation and the dashboard exposes pause and resume controls.
 - The independent-conductor CI check now attempts three autonomous generations after checking the original contribution flow. Exact checkpoint fallback, physical-machine acceptance and comprehensive recovery coverage remain outstanding.
 
