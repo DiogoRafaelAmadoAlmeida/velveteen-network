@@ -16,7 +16,7 @@ Updated: 2026-12-14
 | 3 | `d2cde4e6c66e7763ee6ce453c9a29e1d8353c9db7ea9c8fe081c438b86f5511e` | `252a8889da386f5fa47f151ca0058043994d8f55998af3850a46868abd83046e` | 4.094055 | 4.094055 |
 | 4 | `5d90ff64e9aafe50000026935a73e38e1fa3bb2ebc6bfdc4b983dab644f4a7da` | `d2cde4e6c66e7763ee6ce453c9a29e1d8353c9db7ea9c8fe081c438b86f5511e` | 3.797006 | 3.797006 |
 
-Physical-machine verification, full checkpoint retrieval when signed updates are missing, automatic rollback of corrupt data, and recovery after an offline node misses an accepted generation remain outstanding. The pilot retries against the current verified parent and pauses on conflicting votes or rejected candidates.
+Physical-machine verification, full checkpoint retrieval when signed updates are missing, and recovery after an offline node misses an accepted generation remain outstanding. A local corruption test now verifies that an unreadable active checkpoint rolls back to an earlier verified model and records the reason. The pilot retries against the current verified parent and pauses on conflicting votes or rejected candidates.
 
 
 ## Cumulative learning groundwork

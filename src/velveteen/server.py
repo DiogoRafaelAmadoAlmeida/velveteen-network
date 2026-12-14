@@ -75,6 +75,19 @@ class ModelRuntime:
         torch.set_num_threads(max(1, min(thread_count, 8)))
         return cls(model, tokenizer, metadata, threading.Lock(), run_dir)
 
+    @classmethod
+    def load_active(cls, registry: ActiveModelRegistry, active: dict[str, Any]) -> ModelRuntime:
+        try:
+            runtime = cls.load(Path(active["run"]))
+            if runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
+                raise ValueError("active checkpoint does not match the registry")
+        except (OSError, ValueError, RuntimeError):
+            recovered = registry.recover_corrupt_model(active["checkpoint_id"])
+            runtime = cls.load(Path(recovered["run"]))
+            if runtime.metadata["checkpoint_id"] != recovered["checkpoint_id"]:
+                raise ValueError("recovered checkpoint does not match the registry")
+        return runtime
+
     def generate(
         self,
         prompt: str,
@@ -522,10 +535,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
         with self._runtime_lock:
             active = self.model_registry.read()["active"]
             if self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
-                runtime = ModelRuntime.load(Path(active["run"]))
-                if runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
-                    raise ValueError("active checkpoint does not match the registry")
-                self._runtime = runtime
+                self._runtime = ModelRuntime.load_active(self.model_registry, active)
             return self._runtime
 
 
@@ -959,9 +969,7 @@ def serve(
             raise ValueError("automatic aggregation requires full SHA-256 agent IDs")
     registry = ActiveModelRegistry(active_registry) if active_registry else None
     active = registry.read()["active"] if registry else None
-    runtime = ModelRuntime.load(Path(active["run"]) if active else run_dir)
-    if active and runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
-        raise ValueError("active checkpoint does not match the registry")
+    runtime = ModelRuntime.load_active(registry, active) if registry and active else ModelRuntime.load(run_dir)
     connection_values = (identity_path, admin_url, app_url, app_token_file)
     if any(value is not None for value in connection_values) and not all(value is not None for value in connection_values):
         raise ValueError("dashboard Holochain mode requires identity path, admin/app URLs, and app token file")

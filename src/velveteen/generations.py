@@ -269,6 +269,31 @@ class ActiveModelRegistry:
             self._write(state)
             return selected
 
+    def recover_corrupt_model(self, checkpoint_id: str) -> dict[str, Any]:
+        """Recover only if the failed checkpoint is still selected."""
+        with self.lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.read()
+            failed = state["active"]
+            if failed["checkpoint_id"] != checkpoint_id:
+                return failed
+            candidates = [state["seed"], *(event["model"] for event in state["history"])]
+            for model in sorted(candidates, key=lambda row: row["generation"], reverse=True):
+                if model["generation"] >= failed["generation"]:
+                    continue
+                try:
+                    verified = model_identity(Path(model["run"]), model["parent_model_id"])
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                if any(model.get(field) != value for field, value in verified.items()):
+                    continue
+                state["history"].append({"action": "rollback", "reason": "corrupt_checkpoint",
+                                         "from": failed["model_id"], "model": model})
+                state.update(previous=failed, active=model)
+                self._write(state)
+                return model
+            raise ValueError("no earlier verified checkpoint is available for recovery")
+
     def rollback(self, model_id: str) -> dict[str, Any]:
         with self.lock_path.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
