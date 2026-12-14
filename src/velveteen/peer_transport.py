@@ -1011,6 +1011,17 @@ def sync_contributions(
             continue
         destination = output / contribution_id[7:]
         if destination.is_dir():
+            # Repair the shared cache if a previous process exited after committing the inbox.
+            if inbox is not None and inbox.store.get(contribution_id) is None:
+                try:
+                    manifest = _bundle_manifest(destination, verify_delta=True)
+                    _check_holochain_contribution(record, manifest, profile)
+                    if manifest["parent_checkpoint_id"] != base_id:
+                        raise ValueError("cached update belongs to a different parent")
+                    inbox.store.register(destination)
+                except (OSError, ValueError) as exc:
+                    rejected.append({"contribution_id": contribution_id, "reason": str(exc)[:400]})
+                    continue
             skipped.append(contribution_id)
             continue
         if (len(requested) >= MAX_DOWNLOADS_PER_SYNC

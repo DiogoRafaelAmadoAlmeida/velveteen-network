@@ -97,6 +97,11 @@ class Learning:
         root.mkdir(parents=True, exist_ok=True)
         local = root / "local-update"
         if not local.exists():
+            author = client.local_agent_pubkey()
+            entries = client.list_contributions(parent)
+            if any(row.get("holochain_agent_pubkey") == author
+                   and row.get("contribution", {}).get("agent_id") == self.agent for row in entries):
+                raise ValueError("this node already published an update for this parent; restore its saved learning directory")
             self._status("training")
             create_contribution(
                 base_run=base, dataset_dir=self.dataset, identity_path=self.identity,
