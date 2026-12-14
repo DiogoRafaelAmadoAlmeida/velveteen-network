@@ -380,7 +380,11 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                                 model_registry=registry)
     browser_thread = Thread(target=dashboard.serve_forever, daemon=True)
     browser_thread.start()
-    process = subprocess.Popen(args, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    def start_learner() -> subprocess.Popen[bytes]:
+        return subprocess.Popen(args, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+
+    process = start_learner()
+    restarted = False
     try:
         deadline = time.monotonic() + 1500
         observed = 0
@@ -406,6 +410,14 @@ def run_learning(work: Path, identity: Path, token: Path, local: str, remote: st
                                   "checkpoint_id": accepted["checkpoint_id"], "approvals": event["approvals"]}),
                       flush=True)
                 observed += 1
+            if observed == 1 and not restarted and platform.system() == "Linux":
+                stop_process(process)
+                time.sleep(35)
+                if registry.read()["active"]["model_id"] != state["active"]["model_id"]:
+                    raise RuntimeError("active registry changed while the learner was stopped")
+                process = start_learner()
+                restarted = True
+                print("Restarted the Linux learner from its persisted generation after an offline interval", flush=True)
             if observed == 3:
                 report = [
                     {"model_id": item["model"]["model_id"], "parent_model_id": item["from"],
