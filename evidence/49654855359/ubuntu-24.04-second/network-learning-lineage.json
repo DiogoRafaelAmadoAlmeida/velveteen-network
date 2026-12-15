@@ -1,0 +1,17 @@
+[
+  {
+    "model_id": "sha256:ada7fd5a98939971e6ddcf6efe578ff4511c37cc6215de567cdba4d7e3119830",
+    "parent_model_id": "sha256:cf36dea057d504fea493c99eb3b059342b12cc8b95412c53ee1f99f0615da18a",
+    "weight_hash": "sha256:d595e0b48bc593b3e069b50e5a2143b1a8616963b1367403483bf8ad613f1855"
+  },
+  {
+    "model_id": "sha256:c1ea8feb6b078bf3348d9f81744cd34aa4c5961c5142bc70d6030a642e4a1d9c",
+    "parent_model_id": "sha256:ada7fd5a98939971e6ddcf6efe578ff4511c37cc6215de567cdba4d7e3119830",
+    "weight_hash": "sha256:2efd28195508cf8d8dde3e6e21e1fb2e1f9195cd1cbbc21722e1bd79512af678"
+  },
+  {
+    "model_id": "sha256:41b812a6cf21d542534ce673a2556a89409643bc9fde7511e3d40dd5760638d0",
+    "parent_model_id": "sha256:c1ea8feb6b078bf3348d9f81744cd34aa4c5961c5142bc70d6030a642e4a1d9c",
+    "weight_hash": "sha256:f92c9d257db0da528d4afc13890fd74b3fdd6270b1e69e7c72f178d6c219b1b2"
+  }
+]

@@ -4,6 +4,28 @@ Updated: 2026-12-15
 
 ## Automatic integration of decentralized contributions
 
+### Final acceptance on the revised policy
+
+All three GitHub Actions workflows for implementation commit `94fbccb` passed both native jobs and the comparison job. The downloadable workflow artifacts were checked again locally. The repository retains the original signed generation, V101 and recovery reports from each runner.
+
+| Hosted pair | Workflow | Reports | V9 model ID prefix | V9 canonical weights prefix |
+| --- | --- | --- | --- | --- |
+| Linux x86_64 and macOS 15.8.3 ARM64 | [Passed](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49654781638) | [Pair](evidence/49654781638) | `121a6c081448` | `b33948635309` |
+| Linux x86_64 and macOS 26.7.3 ARM64 | [Passed](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49654854188) | [Pair](evidence/49654854188) | `2edc7030da02` | `bf1fcaf74385` |
+| Two Linux x86_64 hosts | [Passed](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49654855359) | [Pair](evidence/49654855359) | `386c7f9fe25e` | `f55a566fdb23` |
+
+The six validator audits matched the IDs in all nine approved generations of their respective trials. Each pair incorporated 2, 2, 2, 3, 4, 3, 3, 4 and 4 updates, excluded all six fault submissions, and converged within that network. In the [Linux report for the macOS 15 pairing](evidence/49654781638/ubuntu-24.04-first/dynamic-rounds.json), the V3 parent starts with `3b85fd058549`. The contributing identity `c05802d26635` submitted `b20f6c4b0c06`. The V4 contribution set was `eadb1a6593da`, `3d7cba995fa2` and `b20f6c4b0c06`. Both validators measured a change from 4.6730203 to 4.6197312 or 4.6197313 for the third participant alone, and to 4.5604594 or 4.5604592 for the aggregate. Excluding that participant changed the weight hash from `74a13f0c3613` to `66dbbd515b44`. Both validators and the contributor activated V4 model `a916aca22964`. Full identifiers, signatures and losses are in the reports.
+
+The independent depth checks used 100 synthetic signed ancestors and a genuinely trained V101 on each runner. The native environments passed all platform-specific dependency pins and active transitive requirements. The network tests used GitHub-hosted machines, controlled public lessons and disposable identities. They do not measure unrestricted public-network safety, general language ability or long-term operation on participant-owned devices. The live personal pilot and its existing signed policy were left unchanged.
+
+Earlier entries below record development and interim results in reverse chronological order.
+
+### Hosted checks on the original schema 2 policy
+
+The [Linux and macOS 15.8.3 run](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49648460145) and [Linux and macOS 26.7.3 run](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49648480893) both passed all three jobs on `d0189ee`. Each cross-host pair trained the pilot through V9 with contribution counts 2, 2, 2, 3, 4, 3, 3, 4, 4. Each pair had identical V9 weights within its own experiment. Independent local verification of all four downloaded reports confirmed the signatures, exclusion reasons and both V4 counterfactuals. The separate recovery tests transferred 5,174,141–5,174,145 bytes in 19.797–20.122 seconds. Each runner also passed its own three-conductor synthetic V100 to trained V101 test.
+
+The downloaded pip reports match all 20 applicable lock pins and all 19 active dependency requirements per environment. They record CPython 3.12.10 and torch 2.15.0 on macOS ARM64, and CPython 3.12.16 and torch 2.15.0+cpu on Linux x86_64. The revised reconciliation policy was retested separately on `94fbccb`.
+
 ### Nine trained generations on independent Linux conductors
 
 Both [first](evidence/compact-v9-first.json) and [second](evidence/compact-v9-second.json) acceptance harnesses exited successfully. These were independent Holochain conductors on one Linux x86_64 host, using a compact randomly initialized Velveteen decoder and the original signed schema 2 policy. The trial began before the new partial-overlap option. The two validators trained through V3. The first non-voter joined empty at V3, served inference and contributed to V4–V9. The next joined at V4, contributed to V5, missed V6 and V7 and contributed again to V8 and V9 with its original identity.

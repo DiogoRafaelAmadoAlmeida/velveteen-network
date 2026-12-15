@@ -1,0 +1,8 @@
+{
+  "status": "observer_recovered_from_empty_state",
+  "model_id": "sha256:41b812a6cf21d542534ce673a2556a89409643bc9fde7511e3d40dd5760638d0",
+  "weight_hash": "sha256:f92c9d257db0da528d4afc13890fd74b3fdd6270b1e69e7c72f178d6c219b1b2",
+  "bytes": 5174146,
+  "duration_seconds": 19.82,
+  "observer_contribution": "sha256:8733070a608280a3bbf5fae7bef467fd2711214c08d73b6d73f8e150d05b06f6"
+}

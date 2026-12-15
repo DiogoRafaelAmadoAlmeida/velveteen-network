@@ -8,6 +8,8 @@ The first implementation is a CPU-first research prototype. It contains an indep
 
 ## Current status
 
+The [automatic contributor pilot](#automatic-integration-of-registered-contributors) lets registered non-voting participants join an existing lineage, train locally and affect approved weights. Both validators must evaluate each selected update and approve the same aggregate. The standard publishing setup keeps updates separate for review. Choose the synchronization hApp and a verified schema 2 policy to opt into automatic learning. See the [signed trial reports and replay instructions](#verify-recorded-learning-results).
+
 The local Phase 1 proof of concept, browser dashboard/API, signed contributions, and Holochain peer-transfer implementation are available. With explicit consent, the dashboard trains a signed update locally, publishes provenance and hashes to the Holochain DHT, and saves the bundle for online peers to request over Holochain remote calls. `velveteen peer join` binds a local Ed25519 signing identity to the local Holochain agent. A public onboarding page and downloadable seed checkpoint are available, but this remains a technical research pilot rather than a one-click install: participants must set up a Holochain conductor and the matching hApp, use compatible Holochain bootstrap and relay settings, and run the local peer service. The clean CI exchange passed between hosted Linux and native macOS agents; participant-owned machines remain to be validated. The tiny seeded model is an experiment and will not perform like a modern chatbot. See PROGRESS.md for measured results and remaining work.
 
 ## Quick start
@@ -439,6 +441,21 @@ Start on a consumer CPU with one learning thread. `--learning-steps`, `--learnin
 
 ### Verify recorded learning results
 
+The final hosted runs used the released pilot checkpoint and independent Holochain conductors. In every pair the third participant started without weights, synchronized at V3, ran inference and contributed to V4–V9. The fourth participant rejoined with the original identity after two missed generations. Both validators agreed on all nine generations. The depth test ran separately on each host with a compact decoder.
+
+| GitHub Actions run | Archived signed reports | V9 canonical weight hash prefix |
+| --- | --- | --- |
+| [Linux and macOS 15 ARM64](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49654781638) | [Run 49654781638](evidence/49654781638) | `b33948635309` |
+| [Linux and macOS 26 ARM64](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49654854188) | [Run 49654854188](evidence/49654854188) | `bf1fcaf74385` |
+| [Two Linux hosts](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49654855359) | [Run 49654855359](evidence/49654855359) | `f55a566fdb23` |
+
+Each run is an independent network. Compare the hashes of participants within the same run. The two sides of each hosted experiment are saved in separate directories. To verify all three pairs from a checkout with the virtual environment active, run
+
+    for run in 49654781638 49654854188 49654855359; do
+      python scripts/ci/verify_contributor_evidence.py evidence/"$run"/*/dynamic-rounds.json
+      python scripts/ci/verify_contributor_evidence.py evidence/"$run"/*/deep-lineage.json
+    done
+
 From the checkout with the virtual environment active, verify the public Linux reports with the following command.
 
     python scripts/ci/verify_contributor_evidence.py evidence/dynamic-v4-linux.json evidence/late-join-v4-linux.json evidence/dynamic-v101-linux.json
@@ -450,7 +467,7 @@ To reproduce the compact Linux trial, run the following command with the pinned 
 
     python scripts/ci/replay_compact_trial.py
 
-The verifier checks both Ed25519 approvals, the measurements for each contribution and the aggregate, and the model ID derived from the canonical weight hash and parent. The public reports identify disposable test signers. A live network must verify its own pinned validator IDs. The weight comparison and the activation observations are recorded by the test harness. Reproducing the numerical comparison requires the corresponding model and signed update files.
+The verifier checks both Ed25519 approvals, the measurements for each contribution and the aggregate, and the model ID derived from the canonical weight hash and parent. The public reports identify disposable test signers. A live network must verify its own pinned validator IDs. The test harness records the counterfactual and activation observations separately from the signed generation. The compact replay regenerates the example weights from public lessons. The hosted reports retain hashes and measurements, without the model files.
 
 For a new paired workflow run, download both `learning-lineage-*` artifacts into separate directories under `lineage`. Run the following checks from the checkout.
 
