@@ -16,22 +16,24 @@ from .identity import agent_id_from_public_key, load_identity, public_key_bytes,
 from .peer_transport import _bundle_manifest, _check_holochain_contribution
 
 DOMAIN = b"velveteen-round-inventory-v1\n"
+RECONCILE_DOMAIN = b"velveteen-round-reconciliation-v1\n"
 
 
-def read_inventories(rows, parent, profiles, members, policy):
+def read_inventories(rows, parent, profiles, members, policy, *, phase="inventory"):
+    domain = DOMAIN if phase == "inventory" else RECONCILE_DOMAIN
     inventories = {}
     if len(rows) >= 128:
         raise ValueError("round vote index saturated")
     for record in rows:
         try:
             envelope = json.loads(record["envelope_json"])
-            body = envelope["inventory"]
+            body = envelope[phase]
             public = bytes.fromhex(envelope["public_key"])
             signer = agent_id_from_public_key(public)
             if (signer not in members or record["author"] != profiles[signer]["holochain_agent_pubkey"]
                     or body["parent"] != parent or body["policy"] != policy.export()):
                 continue
-            verify_signature(public, bytes.fromhex(envelope["signature"]), DOMAIN + canonical_json(body))
+            verify_signature(public, bytes.fromhex(envelope["signature"]), domain + canonical_json(body))
             offers = body["accepted"]
             if (not isinstance(offers, dict) or len(offers) > policy.max_contributors
                     or any(not _id(a) or not _id(c) for a, c in offers.items())
@@ -43,6 +45,74 @@ def read_inventories(rows, parent, profiles, members, policy):
             raise ValueError("validator signed conflicting round inventories")
         inventories[signer] = offers
     return inventories
+
+
+def _reconcile(worker, client, shared, active, profiles, inventories, rows, audit, indexed):
+    """Repair a split cutoff using only IDs already named in the two published inventories."""
+    policy = worker.policy.rounds
+    parent = active["model_id"]
+    entries = audit["entries"]
+    choices = {}
+    for offers in inventories.values():
+        for agent, cid in offers.items():
+            choices.setdefault(agent, set()).add(cid)
+    eligible = {agent: next(iter(ids)) for agent, ids in choices.items() if len(ids) == 1}
+    known = read_inventories(rows, parent, profiles, worker.members, policy, phase="reconciliation")
+    envelope = signing_record(worker.identity, parent, "reconciliation")
+    if envelope is None and worker.agent not in known:
+        accepted = {}
+        pending = set()
+        for agent, cid in sorted(eligible.items()):
+            # A second inconsistent announcement excludes that author's update on this signer.
+            if set(indexed.get(agent, {})) - {cid}:
+                continue
+            key = cid if cid not in entries or entries[cid]["agent"] == agent else agent + "/" + cid
+            result = entries.setdefault(key, {"agent": agent, "contribution_id": cid})
+            if result.get("status") == "rejected":
+                continue
+            record = indexed.get(agent, {}).get(cid)
+            bundle = shared / cid[7:]
+            if not record or not bundle.is_dir():
+                pending.add(agent)
+                continue
+            try:
+                manifest = _bundle_manifest(bundle, verify_delta=False)
+                _check_holochain_contribution(record, manifest, profiles[agent])
+                created = datetime.fromisoformat(manifest["created_utc"])
+                if created.tzinfo is None or not -300 <= time.time() - created.timestamp() <= policy.max_age_seconds:
+                    raise ValueError("signed contribution timestamp outside the allowed window")
+                if not result.get("losses"):
+                    result["losses"] = evaluate_individual(Path(active["run"]), bundle, parent, worker.evaluation,
+                                                           agent, cid, policy.max_update_norm, policy.min_improvement)
+                result.update(status="accepted", created=created.timestamp())
+                result.pop("reason", None)
+                accepted[agent] = cid
+            except (ValueError, KeyError, TypeError, OverflowError, OSError, InvalidSignature) as exc:
+                result.update(status="rejected", reason=str(exc)[:240])
+        if len(accepted) >= 2:
+            audit.setdefault("reconciliation_ready", time.time())
+        grace = min(policy.max_age_seconds, max(180, 2 * policy.collection_seconds))
+        if (len(accepted) < 2 or pending and (pending & worker.members
+                or time.time() < audit.get("reconciliation_ready", time.time()) + grace)):
+            worker._status("reconciling_inventories", contributions=len(accepted), entries=entries)
+            return None
+        order = sorted(accepted, key=lambda a: (a not in worker.members, a))
+        body = {"parent": parent, "policy": policy.export(),
+                "accepted": {a: accepted[a] for a in order[:policy.max_contributors]}}
+        key = load_identity(worker.identity)
+        envelope = signing_record(worker.identity, parent, "reconciliation", {
+            "reconciliation": body, "public_key": public_key_bytes(key).hex(),
+            "signature": key.sign(RECONCILE_DOMAIN + canonical_json(body)).hex()})
+    if envelope and worker.agent not in known:
+        client.call("publish-generation-vote", vote={"parent_model_id": parent,
+                    "envelope_json": canonical_json(envelope).decode()})
+        known[worker.agent] = envelope["reconciliation"]["accepted"]
+    if set(known) != worker.members:
+        worker._status("waiting_for_reconciliation", entries=entries)
+        return None
+    left, right = known.values()
+    return {agent: cid for agent, cid in sorted(left.items())
+            if eligible.get(agent) == cid and right.get(agent) == cid}
 
 
 def select_round(worker, client, shared: Path, root: Path, active, profiles):
@@ -159,6 +229,11 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         return None
     left, right = known.values()
     selected = {agent: cid for agent, cid in sorted(left.items()) if right.get(agent) == cid}
+    if len(selected) < 2:
+        selected = _reconcile(worker, client, shared, active, profiles, known, rows, audit, indexed)
+        if selected is None:
+            _durable_json(journal, audit)
+            return None
     for cid, result in entries.items():
         if result["status"] == "accepted" and selected.get(result["agent"]) != result.get("contribution_id", cid):
             result.update(status="excluded", reason="outside the intersection of signed validator inventories")

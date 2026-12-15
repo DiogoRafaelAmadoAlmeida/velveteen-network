@@ -8,7 +8,11 @@ import uuid
 
 import torch
 
-from run_dynamic_contributors import Node, REPO_ROOT, dataset, wait
+from run_dynamic_contributors import Node, dataset, wait
+from velveteen.checkpoint import save_checkpoint
+from velveteen.config import ModelConfig
+from velveteen.model import VelveteenLM
+from velveteen.tokenizer import ByteBPETokenizer
 from velveteen.dataset import canonical_json, load_prepared_dataset, sha256_bytes
 from velveteen.generations import sign_approval
 from velveteen.server import ModelRuntime
@@ -43,7 +47,17 @@ def run(root, port, output):
         a, b, outsider = nodes
         holdout = dataset(root, "evaluation")
         pinned = [load_prepared_dataset(holdout).manifest["dataset_id"]]
-        base = REPO_ROOT / "artifacts/seed-run"
+        # Isolate certificate depth from large-file throughput (tested by the native pair).
+        # The model is a real Velveteen decoder and V101 uses the normal learner.
+        torch.manual_seed(51)
+        base = root / "synthetic-seed"
+        tokenizer = ByteBPETokenizer.train(["Harbour navigation and ship logs"], vocab_size=280)
+        tokenizer.save(base / "tokenizer.json")
+        config = ModelConfig(vocab_size=tokenizer.vocab_size, context_length=16, d_model=32, n_layers=1, n_heads=2)
+        model = VelveteenLM(config)
+        seed_data = load_prepared_dataset(a.training).manifest["dataset_id"]
+        save_checkpoint(base, model, torch.optim.AdamW(model.parameters()), torch.Generator(), 0, config, {},
+                        tokenizer.tokenizer_id, seed_data, seed_data, {}, [])
         states = [n.registry.initialize(base, {a.agent, b.agent}, pinned,
                                         round_policy=RoundPolicy(collection_seconds=60)) for n in (a, b)]
         policy = SyncPolicy.from_registry(states[0])

@@ -155,3 +155,35 @@ def test_duplicate_ids_and_late_files_stay_out_of_inventory(tmp_path):
         signing_record(key, parent, "inventory", {"different": True})
     assert not read_inventories([{"author": "B", "envelope_json": json.dumps(ballot)}],
                                 parent, profiles, set(profiles), policy)
+
+
+def test_split_inventories_reconcile_without_admitting_late_updates(tmp_path):
+    from velveteen.rounds import DOMAIN, RECONCILE_DOMAIN, _reconcile
+    from velveteen.identity import public_key_bytes
+
+    keys = [tmp_path / label for label in ("first", "second", "third", "late")]
+    agents = [create_identity(k)["agent_id"] for k in keys]
+    members = set(agents[:2])
+    profiles = {agent: {"holochain_agent_pubkey": agent} for agent in agents}
+    ids = ["sha256:" + digit * 64 for digit in "1234"]
+    offers = dict(zip(agents, ids))
+    original = {agents[0]: {a: offers[a] for a in (agents[0], agents[2])},
+                agents[1]: {a: offers[a] for a in (agents[1], agents[2])}}
+    policy = RoundPolicy()
+    parent = "sha256:" + "a" * 64
+    rows = []
+    for i, key in enumerate(keys[:2]):
+        body = {"parent": parent, "policy": policy.export(), "accepted": offers}
+        private = load_identity(key)
+        envelope = {"reconciliation": body, "public_key": public_key_bytes(private).hex(),
+                    "signature": private.sign(RECONCILE_DOMAIN + canonical_json(body)).hex()}
+        rows.append({"author": agents[i], "envelope_json": json.dumps(envelope)})
+    worker = SimpleNamespace(policy=SimpleNamespace(rounds=policy), agent=agents[0], identity=keys[0],
+                             members=members, _status=lambda *a, **k: None)
+    all_votes = _reconcile(worker, None, tmp_path, {"model_id": parent}, profiles, original, rows, {"entries": {}}, {})
+    assert all_votes == {a: offers[a] for a in agents[:3]}
+    # Phase signatures cannot be substituted for an initial inventory or vice versa.
+    spoof = json.loads(rows[1]["envelope_json"])
+    spoof["signature"] = load_identity(keys[1]).sign(DOMAIN + canonical_json(spoof["reconciliation"])).hex()
+    missing = [rows[0], {"author": agents[1], "envelope_json": json.dumps(spoof)}]
+    assert _reconcile(worker, None, tmp_path, {"model_id": parent}, profiles, original, missing, {"entries": {}}, {}) is None

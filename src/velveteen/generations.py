@@ -32,7 +32,7 @@ def _id(value: Any) -> bool:
 def signing_record(identity: Path, parent: str, kind: str, value=None):
     """Keep immutable choices beside the enrolled key across model-cache rebuilds."""
     from .checkpoint_sync import _durable_json, _sync_directory
-    if not _id(parent) or kind not in {"inventory", "approval", "submission"}:
+    if not _id(parent) or kind not in {"inventory", "reconciliation", "approval", "submission"}:
         raise ValueError("invalid signing journal record")
     directory = identity.resolve().with_name(identity.resolve().name + ".round-journal")
     directory.mkdir(exist_ok=True, mode=0o700)
