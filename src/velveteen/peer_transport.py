@@ -405,6 +405,56 @@ def _loss_micros(metrics: dict[str, Any], key: str) -> int:
     return result
 
 
+def _contribution_record(holochain, manifest):
+    """Build the DHT reference using the dataset provenance in a signed bundle."""
+    dataset_id = manifest["dataset_id"]
+    dataset_records = holochain.list_datasets(dataset_id)
+    matching_dataset = None
+    for record in dataset_records:
+        dataset = record.get("dataset") if isinstance(record, dict) else None
+        if isinstance(dataset, dict) and dataset.get("dataset_id") == dataset_id:
+            if (dataset.get("manifest_sha256") != "sha256:" + manifest["dataset_manifest_hash"]
+                    or dataset.get("license") != manifest["dataset_license"]
+                    or dataset.get("source_uri") != manifest["dataset_source"]
+                    or dataset.get("training_examples") != manifest["sample_count"]
+                    or dataset.get("validation_examples") != manifest["validation_sample_count"]):
+                continue
+            matching_dataset = record
+            break
+    if matching_dataset is None:
+        published = holochain.publish_dataset({
+            "schema_version": 1,
+            "dataset_id": dataset_id,
+            "manifest_sha256": "sha256:" + manifest["dataset_manifest_hash"],
+            "license": manifest["dataset_license"],
+            "source_uri": manifest["dataset_source"],
+            "training_examples": manifest["sample_count"],
+            "validation_examples": manifest["validation_sample_count"],
+        })
+        dataset_action_hash = published["action_hash"]
+    else:
+        dataset_action_hash = matching_dataset["action_hash"]
+
+    training = manifest["training_config"]
+    metrics = manifest["metrics"]
+    return {
+        "schema_version": 2,
+        "agent_id": manifest["agent_id"],
+        "contribution_id": manifest["contribution_id"],
+        "parent_checkpoint_sha256": manifest["parent_checkpoint_id"],
+        "checkpoint_sha256": manifest["local_checkpoint_id"],
+        "update_sha256": "sha256:" + manifest["delta_sha256"],
+        "architecture_id": manifest["architecture_version"],
+        "tokenizer_id": manifest["tokenizer_id"],
+        "dataset_id": dataset_id,
+        "dataset_action_hash": dataset_action_hash,
+        "training_steps": manifest["local_steps"],
+        "training_tokens": manifest["training_tokens"],
+        "training_loss_micros": _loss_micros(metrics, "train_loss"),
+        "validation_loss_micros": _loss_micros(metrics, "validation_loss"),
+    }, dataset_action_hash
+
+
 def publish_contribution_bundle(
     *,
     bundle_dir: str | Path,
@@ -444,56 +494,13 @@ def publish_contribution_bundle(
     store = PeerBundleStore(share_dir)
     store.register(bundle_dir)
 
-    dataset_id = manifest["dataset_id"]
-    dataset_records = holochain.list_datasets(dataset_id)
-    matching_dataset = None
-    for record in dataset_records:
-        dataset = record.get("dataset") if isinstance(record, dict) else None
-        if isinstance(dataset, dict) and dataset.get("dataset_id") == dataset_id:
-            if (dataset.get("manifest_sha256") != "sha256:" + manifest["dataset_manifest_hash"]
-                    or dataset.get("license") != manifest["dataset_license"]
-                    or dataset.get("source_uri") != manifest["dataset_source"]
-                    or dataset.get("training_examples") != manifest["sample_count"]
-                    or dataset.get("validation_examples") != manifest["validation_sample_count"]):
-                raise ValueError("published dataset provenance conflicts with the contribution manifest")
-            matching_dataset = record
-            break
-    if matching_dataset is None:
-        published = holochain.publish_dataset({
-            "schema_version": 1,
-            "dataset_id": dataset_id,
-            "manifest_sha256": "sha256:" + manifest["dataset_manifest_hash"],
-            "license": manifest["dataset_license"],
-            "source_uri": manifest["dataset_source"],
-            "training_examples": manifest["sample_count"],
-            "validation_examples": manifest["validation_sample_count"],
-        })
-        dataset_action_hash = published["action_hash"]
-    else:
-        dataset_action_hash = matching_dataset["action_hash"]
-
-    training = manifest["training_config"]
-    metrics = manifest["metrics"]
-    holochain_entry = {
-        "schema_version": 2,
-        "agent_id": manifest["agent_id"],
-        "contribution_id": manifest["contribution_id"],
-        "parent_checkpoint_sha256": manifest["parent_checkpoint_id"],
-        "checkpoint_sha256": manifest["local_checkpoint_id"],
-        "update_sha256": "sha256:" + manifest["delta_sha256"],
-        "architecture_id": manifest["architecture_version"],
-        "tokenizer_id": manifest["tokenizer_id"],
-        "dataset_id": dataset_id,
-        "dataset_action_hash": dataset_action_hash,
-        "training_steps": manifest["local_steps"],
-        "training_tokens": manifest["training_tokens"],
-        "training_loss_micros": _loss_micros(metrics, "train_loss"),
-        "validation_loss_micros": _loss_micros(metrics, "validation_loss"),
-    }
+    holochain_entry, dataset_action_hash = _contribution_record(holochain, manifest)
     existing = holochain.list_contributions(manifest["parent_checkpoint_id"])
     for record in existing:
         entry = record.get("contribution") if isinstance(record, dict) else None
-        if isinstance(entry, dict) and entry.get("contribution_id") == manifest["contribution_id"]:
+        if (isinstance(entry, dict) and entry.get("contribution_id") == manifest["contribution_id"]
+                and record.get("holochain_agent_pubkey") == own_profile["holochain_agent_pubkey"]):
+            _check_holochain_contribution(record, manifest, own_profile)
             return {
                 "contribution_id": manifest["contribution_id"],
                 "action_hash": record.get("action_hash"),
@@ -686,6 +693,7 @@ class PeerTransferInbox:
         self._pending_requests: dict[str, float] = {}
         self.errors = {}
         self.attempts = {}
+        self._requested_sources = {}
         self._acknowledged: set[tuple[str, str]] = set()
         self._serve_slots = threading.BoundedSemaphore(2)
         self._serving_transfers: set[tuple[str, str]] = set()
@@ -823,6 +831,8 @@ class PeerTransferInbox:
             contribution_id = signal.get("contribution_id")
             if not _is_sha256_id(contribution_id):
                 raise ValueError("transfer contribution ID is malformed")
+            if source_agent not in self._requested_sources.get(contribution_id, ()):
+                return
             destination = self.output / contribution_id[7:]
             if destination.is_dir():
                 existing = _bundle_manifest(destination, verify_delta=True)
@@ -883,7 +893,8 @@ class PeerTransferInbox:
                 expected_length = min(TRANSFER_CHUNK_BYTES, state["delta_bytes"] - chunk_index * TRANSFER_CHUNK_BYTES)
                 if len(chunk) != expected_length:
                     raise ValueError("transfer chunk has the wrong length")
-                chunk_path = staging / "chunks" / f"{chunk_index:06d}.part"
+                chunks_dir = staging / "chunks"
+                chunk_path = chunks_dir / f"{chunk_index:06d}.part"
                 if chunk_path.exists():
                     if chunk_path.read_bytes() != chunk:
                         raise ValueError("conflicting bytes were received for a contribution chunk")
@@ -891,9 +902,8 @@ class PeerTransferInbox:
                     chunk_path.write_bytes(chunk)
             else:
                 return
-            if signal_type == "manifest" or (
-                signal_type == "chunk" and chunk_index == state["total_chunks"] - 1
-            ):
+            # Signals can arrive in a different order than their send calls.
+            if signal_type == "manifest" or len(list(chunks_dir.iterdir())) == state["total_chunks"]:
                 self._complete_if_ready(staging, contribution_id, source_agent)
         except Exception as exc:
             cid = signal.get("contribution_id")
@@ -1045,7 +1055,10 @@ def sync_contributions(
             targets = [remote_agent_pubkey] + [profiles[agent]["holochain_agent_pubkey"]
                       for agent in sorted(replica_ids or ()) if agent in profiles and agent not in (own_agent_id, agent_id)]
             attempt = inbox.attempts[contribution_id] if inbox and replica_ids else 1
-            holochain.request_contribution_transfer(targets[(attempt - 1) % len(targets)], contribution_id)
+            target = targets[(attempt - 1) % len(targets)]
+            if inbox is not None:
+                inbox._requested_sources.setdefault(contribution_id, set()).add(target)
+            holochain.request_contribution_transfer(target, contribution_id)
             requested.append(contribution_id)
         except Exception as exc:
             rejected.append({"contribution_id": contribution_id, "reason": str(exc)[:400]})
@@ -1246,6 +1259,12 @@ def run_peer_node(
                     )
                     base_run = next_base
                     base_checkpoint_id = active["checkpoint_id"]
+                submitting = None
+                if synchronization and synchronization.policy.rounds:
+                    indexed = holochain.list_contributions(active["model_id"])
+                    submitting = {row["contribution"]["agent_id"] for row in indexed
+                                  if discovered.get(row["contribution"]["agent_id"], {}).get("holochain_agent_pubkey")
+                                  == row["holochain_agent_pubkey"]}
                 _write_network_status(
                     network_status_file,
                     checkpoint_id=base_checkpoint_id,
@@ -1253,8 +1272,8 @@ def run_peer_node(
                     poll_interval=poll_interval,
                     connected_validators=(len((connected | {own_agent_id}) & synchronization.policy.members)
                                           if synchronization else None),
-                    connected_contributors=(len((connected | {own_agent_id}) & learning.contributor_ids)
-                                            if learning and learning.dynamic else None),
+                    connected_contributors=(len((connected | {own_agent_id}) & submitting)
+                                            if submitting is not None else None),
                 )
                 if inbox is None:
                     raise RuntimeError("no verified checkpoint is available")

@@ -226,6 +226,14 @@ jobs:
           manifests = [entry["manifest"] for entry in dynamic[0]["generations"]]
           if len(manifests) != 8 or manifests != [entry["manifest"] for entry in dynamic[1]["generations"]]:
               raise SystemExit("native validators disagree on dynamic lineage or contribution sets")
+          if dynamic[0]["phase_f_approved"] != dynamic[1]["phase_f_approved"]:
+              raise SystemExit("different V9 certificates after bad submissions")
+          for origin in dynamic:
+              for kind, ids in origin["faults"].items():
+                  for peer in dynamic:
+                      for cid in ids:
+                          if cid not in peer["excluded"] or cid in {r["contribution_id"] for r in peer["phase_f_approved"]["contributors"]}:
+                              raise SystemExit(f"{kind} fixture was incorporated or lacks a rejection record")
           for peer in dynamic:
               if (peer["observer_final"] != manifests[-1]["model_id"]
                       or peer["v4_with_contributor"] != manifests[3]["weight_hash"]

@@ -474,7 +474,7 @@ async function refreshLearning() {
     `Local model ${data.model_id || "pending"}`,
     `Local checkpoint ${data.checkpoint_id || "pending"}`,
     `Verified network model ${sync?.model_id || "pending"}`,
-    ...entries.map(([id, entry]) => `${id} · ${entry.status.replaceAll("_", " ")} · ${entry.reason || (entry.losses || []).map(loss => loss.candidate_loss.toFixed(6)).join(", ")}`),
+    ...entries.map(([id, entry]) => `${entry.contribution_id || id} · ${entry.agent} · ${entry.status.replaceAll("_", " ")} · ${entry.reason || (entry.losses || []).map(loss => loss.candidate_loss.toFixed(6)).join(", ")}`),
     ...accepted.map(event => {
       const value = event.losses?.[0]?.[0]?.candidate_loss;
       const details = [`Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`];

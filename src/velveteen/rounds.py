@@ -66,12 +66,22 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         if agent not in profiles or row["holochain_agent_pubkey"] != profiles[agent]["holochain_agent_pubkey"]:
             continue
         indexed.setdefault(agent, {})[cid] = row
-    worker.contributor_ids = set(indexed)
+    def entry_for(agent, cid, **initial):
+        # A registered identity can claim another author's content ID in DHT metadata.
+        # Its rejected claim must not overwrite the actual author's evaluation.
+        key = cid if cid not in entries or entries[cid]["agent"] == agent else agent + "/" + cid
+        return entries.setdefault(key, {"agent": agent, "contribution_id": cid, **initial})
+
+    seen = {}
+    for key, entry in entries.items():
+        seen.setdefault(entry["agent"], set()).add(entry.get("contribution_id", key))
+    for agent, updates in indexed.items():
+        seen.setdefault(agent, set()).update(updates)
     if not ballot.exists():
         for agent, updates in sorted(indexed.items()):
             for cid, record in sorted(updates.items()):
-                result = entries.setdefault(cid, {"agent": agent, "status": "awaiting_evaluation"})
-                if len(updates) > 1:
+                result = entry_for(agent, cid, status="awaiting_evaluation")
+                if len(seen[agent]) > 1:
                     result.update(status="rejected", reason="multiple distinct updates from this identity for one parent")
                     continue
                 if result["status"] in {"accepted", "rejected"}:
@@ -89,9 +99,13 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
                         raise ValueError("signed contribution timestamp outside the allowed window")
                     losses = evaluate_individual(Path(active["run"]), path, parent, worker.evaluation,
                                                  agent, cid, policy.max_update_norm, policy.min_improvement)
+                    result.pop("reason", None)
                     result.update(status="accepted", losses=losses, created=created.timestamp())
                 except (ValueError, KeyError, TypeError, OverflowError, OSError, InvalidSignature) as exc:
                     result.update(status="rejected", reason=str(exc)[:240])
+        for entry in entries.values():
+            if len(seen[entry["agent"]]) > 1:
+                entry.update(status="rejected", reason="multiple distinct updates from this identity for one parent")
         _durable_json(journal, audit)
     rows = client.call("list-generation-votes", parent_model_id=parent)
     known = read_inventories(rows, parent, profiles, worker.members, policy)
@@ -99,7 +113,8 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         for entry in entries.values():
             if entry["status"] == "accepted" and time.time() - entry.get("created", audit["opened"]) > policy.max_age_seconds:
                 entry.update(status="rejected", reason="contribution expired before the round closed")
-        accepted = {entry["agent"]: cid for cid, entry in entries.items() if entry["status"] == "accepted"}
+        accepted = {entry["agent"]: entry.get("contribution_id", key) for key, entry in entries.items()
+                    if entry["status"] == "accepted" and entry["agent"] in profiles}
         # Open the collection period after a viable set is available. This gives
         # peers a full interval even when bootstrap or weight transfer was slow.
         if len(accepted) >= 2 and "ready" not in audit:
@@ -110,6 +125,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         waiting_for_files = any(row["status"] == "awaiting_evaluation" for row in entries.values())
         delay = policy.collection_seconds + (min(180, policy.collection_seconds) if waiting_for_files else 0)
         if len(accepted) < 2 or time.time() < audit.get("ready", time.time()) + delay:
+            _durable_json(journal, audit)
             worker._status("collecting", contributions=len(entries), entries=entries)
             return None
         # One equal-weight update per identity. Prefer the pilot validators in
@@ -117,7 +133,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         order = sorted(accepted, key=lambda a: (a not in worker.members, a))
         offers = {agent: accepted[agent] for agent in order[:policy.max_contributors]}
         for agent in order[policy.max_contributors:]:
-            entries[accepted[agent]].update(status="excluded", reason="round contributor limit")
+            entry_for(agent, accepted[agent]).update(status="excluded", reason="round contributor limit")
         body = {"parent": parent, "policy": policy.export(), "accepted": offers}
         key = load_identity(worker.identity)
         envelope = {"inventory": body, "public_key": public_key_bytes(key).hex(),
@@ -133,7 +149,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         known[worker.agent] = envelope["inventory"]["accepted"]
     for agent, updates in indexed.items():
         for cid in updates:
-            entries.setdefault(cid, {"agent": agent, "status": "excluded", "reason": "arrived after local round close"})
+            entry_for(agent, cid, status="excluded", reason="arrived after local round close")
     for result in entries.values():
         if result["status"] == "awaiting_evaluation":
             result.update(status="excluded", reason=result.get("reason", "artifact unavailable at local round close"))
@@ -144,7 +160,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
     left, right = known.values()
     selected = {agent: cid for agent, cid in sorted(left.items()) if right.get(agent) == cid}
     for cid, result in entries.items():
-        if result["status"] == "accepted" and cid not in selected.values():
+        if result["status"] == "accepted" and selected.get(result["agent"]) != result.get("contribution_id", cid):
             result.update(status="excluded", reason="outside the intersection of signed validator inventories")
     _durable_json(journal, audit)
     worker._status("evaluating_candidate" if len(selected) >= 2 else "round_blocked",

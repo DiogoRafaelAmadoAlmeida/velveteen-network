@@ -71,13 +71,10 @@ def sandbox_conductor_pids(sandbox_home: Path, *, diagnose: bool = False) -> lis
     result = checked(["ps", "-axww", "-o", "pid=,command="])
     conductor_root = (sandbox_home / "conductors").resolve()
     pids: list[int] = []
-    holochain_commands: list[str] = []
     for line in result.stdout.splitlines():
         parts = line.strip().split(maxsplit=1)
         if len(parts) != 2:
             continue
-        if "holochain" in parts[1].lower():
-            holochain_commands.append(parts[1])
         command, separator, config = parts[1].partition(" --config-path ")
         if not separator or not Path(config).resolve().is_relative_to(conductor_root):
             continue
@@ -85,12 +82,7 @@ def sandbox_conductor_pids(sandbox_home: Path, *, diagnose: bool = False) -> lis
         if executable == "holochain":
             pids.append(int(parts[0]))
     if diagnose and not pids:
-        print(
-            "No Holochain process matched the sandbox path; visible Holochain commands: "
-            + repr(holochain_commands),
-            file=sys.stderr,
-            flush=True,
-        )
+        print(f"No remaining conductor for {conductor_root}", file=sys.stderr, flush=True)
     return pids
 
 

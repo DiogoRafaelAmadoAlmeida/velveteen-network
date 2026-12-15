@@ -13,11 +13,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 import torch
 
+from inject_round_faults import serve_fault, submit_fault
 from run_native_peer_exchange import (
     REPO_ROOT, issue_token, join_peer, sandbox_command, start_sandbox_process,
     stop_sandbox_conductor, wait_for_port,
@@ -45,11 +47,16 @@ def wait(description, predicate, timeout=1800):
 def dataset(root, label):
     path = root / label
     source = path.with_suffix(".txt")
-    source.write_text("\n\n".join(
-        f"{label} lesson {i}. A beacon signals a route through the harbour. "
-        f"The keeper lights the beacon when the ships come home. "
-        f"Ships follow the light towards shelter, and the keeper records the arrival in book {i}."
-        for i in range(12)))
+    if label == "evaluation":
+        paragraphs = [f"Logbook entry {i}. From the headland we saw a single light. The captain turned "
+                      f"our ship towards the harbour and the crew reached shelter before dawn on day {i}."
+                      for i in range(12)]
+    else:
+        paragraphs = [f"{label} lesson {i}. A beacon signals a route through the harbour. "
+                      f"The keeper lights the beacon when the ships come home. "
+                      f"Ships follow the light towards shelter, and the keeper records the arrival in book {i}."
+                      for i in range(12)]
+    source.write_text("\n\n".join(paragraphs))
     prepare_dataset(source, path, f"Original harbour lesson fixture: {label}", "CC0-1.0")
     return path
 
@@ -57,6 +64,7 @@ def dataset(root, label):
 class Node:
     def __init__(self, path, port, seed):
         self.path = path
+        self.port = port
         (path / "conductors").mkdir(parents=True)
         self.log = (path / "service.log").open("a")
         self.registry = ActiveModelRegistry(path / "active.json")
@@ -66,6 +74,7 @@ class Node:
         self.args = ["--admin-url", f"ws://127.0.0.1:{port}", "--app-url", f"ws://127.0.0.1:{port+1}",
                      "--app-token-file", str(self.token)]
         self.service = None
+        self.fault_listener = None
         self.conductor = start_sandbox_process(sandbox_command(path, network_seed=seed, admin=port, app=port+1),
                                                path, self.log)
         try:
@@ -112,9 +121,26 @@ class Node:
                 self.service.wait()
         self.service = None
 
-    def close(self):
+    def disconnect(self):
         self.stop()
         stop_sandbox_conductor(self.conductor, self.path)
+        self.conductor = None
+
+    def reconnect(self):
+        self.conductor = start_sandbox_process(
+            ["hc", "sandbox", "--piped", f"--force-admin-ports={self.port}", "run", "--all"], self.path, self.log)
+        wait_for_port(self.conductor, self.port)
+        issue_token(self.token, replace=True, admin=self.port, app=self.port + 1)
+        from velveteen.peer_transport import peer_registration_status
+        restored = peer_registration_status(identity_path=self.key, holochain=self.client)
+        assert restored["status"] == "connected" and restored["agent_id"] == self.agent
+
+    def close(self):
+        if self.fault_listener and self.fault_listener.poll() is None:
+            self.fault_listener.terminate()
+        self.stop()
+        if self.conductor is not None:
+            stop_sandbox_conductor(self.conductor, self.path)
         self.log.close()
 
 
@@ -184,11 +210,12 @@ def run(root, port, side, seed, output):
         assert len(state["history"][4]["manifest"]["contributors"]) == 4
         wait("contributor activates V5", lambda: contributor.state(5))
         if side == "second":
-            contributor.stop()
+            contributor.disconnect()
         # The fourth node misses two activations while the first external participant
         # trains in every round. No participant IDs or trust files are changed.
         state = advance(7, 1)
         if side == "second":
+            contributor.reconnect()
             contributor.start(policy, 0)
         observed = wait("contributor catches up to V7", lambda: contributor.state(7))
         assert observed["active"]["model_id"] == state["active"]["model_id"]
@@ -198,7 +225,40 @@ def run(root, port, side, seed, output):
         history = state["history"]
         for index in ([3, 4, 5, 6, 7] if side == "first" else [4, 7]):
             assert contributor.agent in {r["agent_id"] for r in history[index]["manifest"]["contributors"]}, index
+        # Phase F uses independently enrolled test authors. Both validators continue to use
+        # their original policy and normal inbox, DHT discovery and evaluation code paths.
+        parent = state["active"]
+        faults = {}
+        stopped = threading.Event()
+        for index, kind in enumerate(("harmful", "duplicate") if side == "first" else ("expired", "corrupt")):
+            fixture = add(kind, 4 + 2 * index)
+            ids = submit_fault(fixture, parent, kind)
+            faults[kind] = ids
+            if kind != "duplicate":
+                threading.Thread(target=serve_fault, args=(fixture, ids[0], members, stopped), daemon=True).start()
+        def indexed_faults():
+            records = validator.client.list_contributions(parent["model_id"])
+            # Ignore all four established V8 participants while waiting for the test authors.
+            established = {row["agent_id"] for row in history[-1]["manifest"]["contributors"]}
+            outsiders = [r["contribution"] for r in records if r["contribution"]["agent_id"] not in established]
+            return len({r["agent_id"] for r in outsiders}) == 4 and len({r["contribution_id"] for r in outsiders}) == 5
+        wait("all five negative test announcements visible on both hosts", indexed_faults)
+        validator.stop()
+        validator.start(policy, 9, holdout)
+        final = wait("legitimate V9 survives invalid submissions", lambda: validator.state(9))
+        expected = {"harmful": "holdout", "duplicate": "multiple distinct",
+                    "expired": "timestamp", "corrupt": "hash"}
+        bad_entries = json.loads((validator.path / "rounds" / parent["model_id"][7:] /
+                                  "evaluations.json").read_text())["entries"]
+        excluded = {cid: result for cid, result in bad_entries.items() if result["status"] in {"excluded", "rejected"}}
+        included = {r["agent_id"] for r in final["history"][-1]["manifest"]["contributors"]}
+        assert members <= included
+        for kind, ids in faults.items():
+            for cid in ids:
+                assert expected[kind] in excluded[cid]["reason"].lower(), (kind, cid, excluded)
+        stopped.set()
         report = {"platform": platform.platform(), "validator": validator.agent, "contributor": contributor.agent,
+                  "faults": faults, "excluded": excluded, "phase_f_approved": final["history"][-1]["manifest"],
                   "third_contributor": third, "v4_without_contributor": without, "v4_with_contributor": v4["model"]["weight_hash"],
                   "observer_final": observed["active"]["model_id"],
                   "generations": [{"manifest": e["manifest"], "approvals": e["approvals"]} for e in history]}

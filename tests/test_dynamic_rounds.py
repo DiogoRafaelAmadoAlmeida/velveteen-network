@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -49,6 +48,47 @@ def test_independent_gate_rejects_signed_harm_and_invalid_artifacts(tmp_path):
                     contribution=cid, max_norm=10, minimum=1e-6)
         return evaluate_individual(**(args | overrides))
 
+    # Exercise the actual round selector with a byte-valid but expired signed submission.
+    def check_age():
+        from datetime import datetime, timedelta, timezone
+        from velveteen.peer_transport import _loss_micros
+        original = (bundle / "manifest.json").read_bytes()
+        fields = json.loads(original)
+        fields.pop("signature")
+        fields.pop("contribution_id")
+        fields["created_utc"] = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+        sig = load_identity(key).sign(canonical_json(fields)).hex()
+        stale_id = "sha256:" + sha256_bytes(canonical_json({"manifest": fields, "signature": sig}))
+        manifest = {**fields, "contribution_id": stale_id, "signature": sig}
+        (bundle / "manifest.json").write_bytes(canonical_json(manifest))
+        shared = tmp_path / "shared"
+        shared.mkdir()
+        stale = shared / stale_id[7:]
+        bundle.rename(stale)
+        h = {"agent_id": agent, "contribution_id": stale_id, "parent_checkpoint_sha256": parent,
+             "checkpoint_sha256": fields["local_checkpoint_id"], "update_sha256": "sha256:" + fields["delta_sha256"],
+             "architecture_id": fields["architecture_version"], "tokenizer_id": fields["tokenizer_id"],
+             "dataset_id": fields["dataset_id"], "training_steps": fields["local_steps"],
+             "training_tokens": fields["training_tokens"],
+             "training_loss_micros": _loss_micros(fields["metrics"], "train_loss"),
+             "validation_loss_micros": _loss_micros(fields["metrics"], "validation_loss")}
+        root = tmp_path / "expiry"
+        root.mkdir()
+        validator = tmp_path / "signer"
+        voter = create_identity(validator)["agent_id"]
+        worker = SimpleNamespace(policy=SimpleNamespace(rounds=RoundPolicy()), identity=validator, agent=voter,
+                        members={voter, data_id}, evaluation=datasets[1:], transfer_errors={}, _status=lambda *a, **k: None)
+        client = SimpleNamespace(call=lambda *a, **k: [], list_contributions=lambda parent: [
+                                {"contribution": h, "holochain_agent_pubkey": "external"}])
+        select_round(worker, client, shared, root, {"model_id": parent, "run": str(base)},
+                     {agent: {"agent_id": agent, "holochain_agent_pubkey": "external"}})
+        entry = json.loads((root / "evaluations.json").read_text())["entries"][stale_id]
+        assert entry["status"] == "rejected" and "timestamp" in entry["reason"]
+        assert not (root / "inventory.json").exists()
+        stale.rename(bundle)
+        (bundle / "manifest.json").write_bytes(original)
+
+    check_age()
     loss, = evaluate()
     assert loss["candidate_loss"] < loss["parent_loss"]
     for args, reason in (({"parent": data_id}, "parent"), ({"max_norm": 1e-8}, "norm"),
@@ -100,6 +140,10 @@ def test_duplicate_ids_and_late_files_stay_out_of_inventory(tmp_path):
     audit = json.loads((root / "evaluations.json").read_text())
     assert len(audit["entries"]) == 2
     assert all(r["status"] == "rejected" and "multiple" in r["reason"] for r in audit["entries"].values())
+    # Disappearing DHT rows cannot restore an ambiguous identity's eligibility.
+    records.pop()
+    select_round(worker, client, tmp_path, root, {"model_id": parent}, profiles)
+    assert all(r["status"] == "rejected" for r in json.loads((root / "evaluations.json").read_text())["entries"].values())
     ballot = {"inventory": {"accepted": {}, "parent": parent, "policy": policy.export()}}
     signing_record(key, parent, "inventory", ballot)
     records.append({"holochain_agent_pubkey": "A", "contribution": {"agent_id": agent, "contribution_id": parent}})

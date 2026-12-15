@@ -409,7 +409,7 @@ For a new schema 2 network, follow the synchronization setup above in a separate
       --round-max-update-norm 10 --round-min-improvement 0.000001
     velveteen generation --registry artifacts/sync-active.json export-sync-policy > sync-policy.json
 
-Both validators compare the exported file digests and distribute the verified public policy. Start the validator peer command above with `--learning-rounds 0` for continuing rounds. Preserve the signing key, its adjacent `.round-journal` directory and the original conductor across restarts. An existing registry pins its policy for its entire lineage. Keep the existing installation when setting up a separate schema 2 network.
+Both validators compare the exported file digests and distribute the verified public policy. Start the validator peer command above with `--learning-rounds 0` for continuing rounds. On every training participant, preserve the signing key, its adjacent `.round-journal` directory and the original conductor across restarts. An existing registry pins its policy for its entire lineage. Keep the existing installation when setting up a separate schema 2 network.
 
 A new contributor follows the enrollment and dashboard steps under **Resilient checkpoint synchronization preview** with the same hApp, network seed and verified policy. Leave its sync registry and model cache empty. Prepare a local dataset using Step 04 of your platform guide, then run this in Terminal 3. The dataset path below assumes the output directory from the guide is `data/processed/my-data`; substitute the directory you actually prepared.
 

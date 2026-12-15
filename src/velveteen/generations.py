@@ -32,7 +32,7 @@ def _id(value: Any) -> bool:
 def signing_record(identity: Path, parent: str, kind: str, value=None):
     """Keep immutable choices beside the enrolled key across model-cache rebuilds."""
     from .checkpoint_sync import _durable_json, _sync_directory
-    if not _id(parent) or kind not in {"inventory", "approval"}:
+    if not _id(parent) or kind not in {"inventory", "approval", "submission"}:
         raise ValueError("invalid signing journal record")
     directory = identity.resolve().with_name(identity.resolve().name + ".round-journal")
     directory.mkdir(exist_ok=True, mode=0o700)
@@ -299,7 +299,7 @@ class ActiveModelRegistry:
             active = state["active"]
             if manifest.get("model_id") == active["model_id"]:
                 accepted = next(
-                    (event for event in state["history"] if event["action"] == "activate"
+                    (event for event in state["history"] if event["action"] in {"activate", "synchronize"}
                      and event["model"]["model_id"] == active["model_id"]), None,
                 )
                 if accepted is None or accepted["manifest"] != manifest:
@@ -310,7 +310,7 @@ class ActiveModelRegistry:
                     raise ValueError("active checkpoint no longer matches the accepted model")
                 return active
             parent = active["model_id"]
-            if any(event["action"] == "activate" and event["from"] == parent for event in state["history"]):
+            if any(event["action"] in {"activate", "synchronize"} and event["from"] == parent for event in state["history"]):
                 raise ValueError("a child of this generation was already accepted; rollback is local")
             identity = model_identity(run, parent)
             _, metadata = read_checkpoint_metadata(run)

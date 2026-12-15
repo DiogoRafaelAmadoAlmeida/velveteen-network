@@ -14,7 +14,7 @@ from .checkpoint import resolve_checkpoint
 from .config import TrainingConfig
 from .dataset import canonical_json, load_prepared_dataset
 from .federation import aggregate_contributions, create_contribution
-from .generations import ActiveModelRegistry, model_identity, verify_approval_signature, verify_approvals
+from .generations import ActiveModelRegistry, model_identity, signing_record, verify_approval_signature, verify_approvals
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .peer_transport import _bundle_manifest, _profile_map, publish_contribution_bundle
 
@@ -45,7 +45,6 @@ class Learning:
         self.transfer_errors = {}
         self.round_entries = {}
         self.parent = None
-        self.contributor_ids = set()
         self.registry = ActiveModelRegistry(registry)
         self.identity = identity
         self.dataset = dataset
@@ -106,6 +105,8 @@ class Learning:
         protected.update(e["model_id"] for e in (state["active"], state["previous"]) if e)
         old = {e["manifest"]["parent_model_id"] for e in history
                if e["model"]["model_id"] not in protected}
+        if not old:
+            return
         for parent in old:
             directory = self.root / parent[7:]
             if not directory.is_dir() or directory.is_symlink() or (directory / "pruned").exists():
@@ -138,7 +139,6 @@ class Learning:
                 self._prune_rounds(state, shared, incoming)
             self.parent = parent
             self.round_entries = {}
-            self.contributor_ids.clear()
         # A local rollback intentionally stops automatic progress from the earlier model.
         if (self.registry.path.with_suffix(".paused").exists() or (self.rounds and active["generation"] >= self.rounds)
                 or state["history"] and state["history"][-1].get("reason") == "user_requested"):
@@ -161,6 +161,9 @@ class Learning:
         root.mkdir(parents=True, exist_ok=True)
         local = root / "local-update"
         published = root / "published"
+        saved_submission = signing_record(self.identity, parent, "submission") if self.dynamic else None
+        if saved_submission and not local.exists() and (shared / saved_submission[7:]).is_dir():
+            local = shared / saved_submission[7:]
         if not local.exists() and not published.exists():
             author = client.local_agent_pubkey()
             entries = client.list_contributions(parent)
@@ -169,7 +172,13 @@ class Learning:
                 if not self.dynamic:
                     raise ValueError("restore the local update for this validator and parent")
                 published.touch()
-        if not local.exists() and not published.exists():
+            elif saved_submission:
+                # The author's files were lost before a publication could be confirmed.
+                # This participant can still evaluate and serve the active generation.
+                self._status("missing_local_update", contribution_id=saved_submission)
+                if not self.validator:
+                    return
+        if not local.exists() and not saved_submission and not published.exists():
             self._status("training")
             create_contribution(
                 base_run=base, dataset_dir=self.dataset, identity_path=self.identity,
@@ -178,7 +187,7 @@ class Learning:
                 training_config=TrainingConfig(steps=self.steps, num_threads=self.threads, batch_size=2,
                                                eval_interval=self.steps, eval_batches=1),
             )
-        if not published.exists():
+        if not published.exists() and local.exists():
             if self.registry.path.with_suffix(".paused").exists() or self.registry.read()["active"] != active:
                 return
             if self.dynamic:
@@ -186,14 +195,16 @@ class Learning:
                 if self.policy.discover_from(client, active):
                     self._status("awaiting_synchronization")
                     return
+            if self.dynamic:
+                signing_record(self.identity, parent, "submission", _bundle_manifest(local, verify_delta=True)["contribution_id"])
             self._status("publishing")
             publish_contribution_bundle(
                 bundle_dir=local, base_run=base, identity_path=self.identity, share_dir=shared,
                 holochain=client, network_parent_id=parent,
+                max_update_norm=self.policy.rounds.max_update_norm if self.dynamic else 10.0,
             )
             published.touch()
         if not self.validator:
-            self.contributor_ids.add(self.agent)
             self._status("published", contribution_id=_bundle_manifest(local, verify_delta=False)["contribution_id"]
                          if local.exists() else None)
             return
