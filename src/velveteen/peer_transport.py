@@ -1156,9 +1156,9 @@ def run_peer_node(
         return process, reader_thread
 
     signal_process, reader = start_signal_listener()
-    provider = None
+    provider_workers = []
     if synchronization is not None and synchronization.provide:
-        provider = synchronization.start_provider(holochain, stop_reader)
+        provider_workers = synchronization.start_provider(holochain, stop_reader)
     print(json.dumps({
         "status": "peer_online",
         "transport": "holochain-p2p",
@@ -1256,8 +1256,8 @@ def run_peer_node(
         print("Stopping Velveteen Holochain peer service", flush=True)
     finally:
         stop_reader.set()
-        if provider is not None:
-            provider.join(timeout=2)
+        for worker in provider_workers:
+            worker.join(timeout=2)
         signal_process.terminate()
         try:
             signal_process.wait(timeout=5)

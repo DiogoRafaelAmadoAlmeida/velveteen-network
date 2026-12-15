@@ -187,6 +187,7 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--consume-only", action="store_true", help="do not serve replicated checkpoints")
     run_peer.add_argument("--sync-max-mib", type=int, default=128)
     run_peer.add_argument("--sync-storage-mib", type=int, default=512)
+    run_peer.add_argument("--sync-upload-workers", type=int, choices=range(1, 5), default=1)
     run_peer.add_argument("--sync-retain", type=int, default=3)
     run_peer.add_argument("--sync-rate-kib", type=int, default=2048)
     run_peer.add_argument("--learning-dataset", type=Path, help="opt in to training and sharing updates automatically")
@@ -507,7 +508,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ActiveModelRegistry(args.active_registry), SyncPolicy.read(args.sync_policy), args.sync_dir,
                     provide=not args.consume_only, max_bytes=args.sync_max_mib * 1024**2,
                     storage_bytes=args.sync_storage_mib * 1024**2, retention=args.sync_retain,
-                    bytes_per_second=args.sync_rate_kib * 1024,
+                    bytes_per_second=args.sync_rate_kib * 1024, upload_workers=args.sync_upload_workers,
                     learner_root=args.learning_root if args.learning_dataset else None,
                 )
             elif args.base_run is None:

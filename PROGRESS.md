@@ -1,12 +1,32 @@
 # Progress
 
-Updated: 2026-12-14
+Updated: 2026-12-15
 
 ## Resilient checkpoint synchronization
 
+[Native acceptance run on commit df70066](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49401448670) passed with independent Linux x86_64 and native macOS ARM64 conductors. The validators activated the three generations below and both served inference after each activation. Each non-voting observer joined at generation 1, went offline for two generations, resumed an interrupted checkpoint transfer, and recovered again after removal of its disposable registry and model cache. After recovery, each trained a signed contribution on generation 3 and a validator discovered it on Holochain. Both observers reproduced the canonical weights hash `sha256:37f70b3fd39cce8bb6a3250a21f4ef92cb818cd3ceb09b89aef86a76948fcce4`.
+
+| Generation | Approved network model ID |
+| --- | --- |
+| 1 | `sha256:252a8889da386f5fa47f151ca0058043994d8f55998af3850a46868abd83046e` |
+| 2 | `sha256:d2cde4e6c66e7763ee6ce453c9a29e1d8353c9db7ea9c8fe081c438b86f5511e` |
+| 3 | `sha256:5d90ff64e9aafe50000026935a73e38e1fa3bb2ebc6bfdc4b983dab644f4a7da` |
+
+| Observer | Full recovery | Transfer duration | Bytes reused on restart | New bytes after restart |
+| --- | ---: | ---: | ---: | ---: |
+| Linux | 5,174,142 bytes | 27.618 s | 263,896 | 4,910,246 |
+| macOS | 5,174,142 bytes | 26.537 s | 263,896 | 4,910,246 |
+
+On the participant's Linux host a separate three-conductor exercise used signed fixture generations and isolated sandboxes. Its observer recovered all 1,746,130 bytes in 19.129 seconds and served an inference request. The interrupted run reused 263,270 bytes. These measurements cover the transport and recovery paths on one physical host.
+
+The upload worker limit now accepts 1–4 concurrent replies with one shared bandwidth budget. The Linux suite passed 19 tests with one Apple Silicon-only skip, including two simultaneous chunk requests under the same rate limit.
+
+A parallel Linux checkout was staged with the locked Python 3.12 dependencies and the pinned Node bridge. The dependency check and both Node tests passed. Activation on the participant-owned pair needs their pinned validator policy, network settings and access to the Mac. The hosted runs used disposable enrollments. Production provider availability, key rotation and operation through extended network partitions remain open.
+
+
 - The opt-in synchronization hApp uses existing Holochain generation votes for approval discovery and adds bounded, addressed signals for checkpoint inventory and chunk requests. Nodes pin the seed's canonical identity, two validator identities and evaluation dataset IDs. They traverse certificates in parent order and halt on conflicting unanimous approvals.
 - Providers advertise verified artifacts to querying peers. Consumers resume hash-checked chunks on disk and verify all artifact hashes and approved canonical weights before atomically installing the checkpoint and registry. The original seed weights and contributions are unnecessary for a recovering consumer. Sync storage and transfer rates are configurable.
-- Initial validation on Linux passed 18 Python tests with one Apple Silicon-only skip, two Node tests and the release WASM build. The native workflow includes third-conductor onboarding, interrupted transfer, catch-up, and recovery scenarios. Cross-platform and physical results remain pending.
+- Initial validation on Linux passed 18 Python tests with one Apple Silicon-only skip, two Node tests and the release WASM build. The native workflow includes third-conductor onboarding, interrupted transfer, catch-up, and recovery scenarios. The hosted and local results above supersede the initial checks. The two-machine physical rollout remains pending.
 
 ## Dashboard training sessions
 

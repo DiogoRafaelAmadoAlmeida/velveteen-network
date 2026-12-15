@@ -1,4 +1,7 @@
 import json
+import queue
+import threading
+import time
 from base64 import b64encode
 from pathlib import Path
 from unittest.mock import patch
@@ -8,6 +11,7 @@ import torch
 
 from velveteen.checkpoint import save_checkpoint
 from velveteen.checkpoint_sync import CHUNK_BYTES, CheckpointSync
+from velveteen.dataset import sha256_bytes
 from velveteen.config import ModelConfig
 from velveteen.generations import ActiveModelRegistry, model_identity, sign_approval
 from velveteen.identity import create_identity
@@ -140,3 +144,45 @@ def test_checkpoint_sync_authenticates_lineage_and_resumes(tmp_path):
     votes.add(fork, signatures[:2])
     with pytest.raises(ValueError, match="conflicting unanimous"):
         policy.discover(votes, verified)
+
+
+def test_provider_workers_share_one_chunk_bandwidth_budget(tmp_path):
+    registry = ActiveModelRegistry(tmp_path / "active.json")
+    policy = SyncPolicy({}, frozenset(), ())
+    for limit in (0, 5):
+        with pytest.raises(ValueError, match="limits"):
+            CheckpointSync(registry, policy, tmp_path / "cache", upload_workers=limit)
+    provider = CheckpointSync(registry, policy, tmp_path / "cache", upload_workers=2,
+                              bytes_per_second=CHUNK_BYTES * 4)
+    data = b"x" * CHUNK_BYTES
+    source = tmp_path / "chunk"
+    source.write_bytes(data)
+    model = "sha256:" + "a" * 64
+    provider.served[model] = {"paths": {"model.safetensors": source},
+                              "inventory": {"model.safetensors": {"chunks": [sha256_bytes(data)]}}}
+    provider.authorized = {"one", "two"}
+    replies = queue.Queue()
+
+    class Client:
+        def call(self, operation, *, remote_agent_pubkey, message):
+            replies.put((remote_agent_pubkey, message))
+
+    for number, peer in enumerate(("one", "two")):
+        provider.handle({"from_agent": peer, "message": {"request_id": f"{number:032x}", "model_id": model,
+                         "kind": "chunk_request", "payload": '["model.safetensors",0]'}})
+    stop = threading.Event()
+    start = time.monotonic()
+    workers = provider.start_provider(Client(), stop)
+    try:
+        assert len(workers) == 2
+        results = [replies.get(timeout=5) for _ in workers]
+        assert time.monotonic() - start >= 2 * len(data) / provider.rate
+        assert {sender for sender, _ in results} == provider.authorized
+        for _, reply in results:
+            assert reply["kind"] == "chunk_response"
+            assert reply["payload"] == b64encode(data).decode()
+    finally:
+        stop.set()
+        for worker in workers:
+            worker.join(timeout=3)
+            assert not worker.is_alive()

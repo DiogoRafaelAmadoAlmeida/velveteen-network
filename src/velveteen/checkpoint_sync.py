@@ -90,11 +90,11 @@ class CheckpointSync:
         self, registry: ActiveModelRegistry, policy: SyncPolicy, directory: Path, *,
         provide: bool = True, max_bytes: int = MAX_BYTES, storage_bytes: int = 512 * 1024 * 1024,
         retention: int = 3, bytes_per_second: int = 2 * 1024 * 1024,
-        timeout: float = 10,
+        upload_workers: int = 1, timeout: float = 10,
         learner_root: Path | None = None,
     ) -> None:
         if not (CHUNK_BYTES <= max_bytes <= MAX_BYTES and max_bytes <= storage_bytes <= 8 * MAX_BYTES
-                and 2 <= retention <= 16 and CHUNK_BYTES <= bytes_per_second <= 64 * CHUNK_BYTES):
+                and 1 <= upload_workers <= 4 and 2 <= retention <= 16 and CHUNK_BYTES <= bytes_per_second <= 64 * CHUNK_BYTES):
             raise ValueError("invalid checkpoint synchronization limits")
         self.registry = registry
         self.policy = policy
@@ -106,6 +106,7 @@ class CheckpointSync:
         self.storage = storage_bytes
         self.retention = retention
         self.rate = bytes_per_second
+        self.upload_workers = upload_workers
         self.timeout = timeout
         self.learner_root = learner_root
         self.pending: dict[str, tuple[str, str, str, queue.Queue[str]]] = {}
@@ -163,8 +164,12 @@ class CheckpointSync:
         except (KeyError, TypeError, queue.Full):
             return
 
-    def start_provider(self, client: Any, stop: threading.Event) -> threading.Thread:
+    def start_provider(self, client: Any, stop: threading.Event) -> list[threading.Thread]:
+        rate_lock = threading.Lock()
+        next_slot = 0.0
+
         def serve() -> None:
+            nonlocal next_slot
             while not stop.is_set():
                 try:
                     sender, message = self.requests.get(timeout=0.25)
@@ -189,7 +194,11 @@ class CheckpointSync:
                                 data = stream.read(CHUNK_BYTES)
                             if sha256_bytes(data) == entry["chunks"][index]:
                                 payload = base64.b64encode(data).decode()
-                            if stop.wait(len(data) / self.rate):
+                            with rate_lock:
+                                now = time.monotonic()
+                                next_slot = max(next_slot, now) + len(data) / self.rate
+                                delay = next_slot - now
+                            if stop.wait(delay):
                                 return
                     self._send(client, sender, target, message["request_id"], message["kind"].replace(
                         "chunk_request", "chunk"
@@ -197,9 +206,11 @@ class CheckpointSync:
                 except (KeyError, ValueError, TypeError, OSError, RuntimeError):
                     continue
 
-        worker = threading.Thread(target=serve, name="velveteen-checkpoint-provider", daemon=True)
-        worker.start()
-        return worker
+        workers = [threading.Thread(target=serve, name=f"velveteen-checkpoint-provider-{index}", daemon=True)
+                   for index in range(self.upload_workers)]
+        for worker in workers:
+            worker.start()
+        return workers
 
     @staticmethod
     def _send(client: Any, peer: str, target: str, request: str, kind: str, payload: str) -> None:
