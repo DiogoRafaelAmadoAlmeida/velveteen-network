@@ -439,9 +439,13 @@ Start on a consumer CPU with one learning thread. `--learning-steps`, `--learnin
 
 ### Verify recorded learning results
 
-From the checkout with the virtual environment active, verify the two public Linux experiments with the following command.
+From the checkout with the virtual environment active, verify the public Linux reports with the following command.
 
-    python scripts/ci/verify_contributor_evidence.py evidence/dynamic-v4-linux.json evidence/dynamic-v101-linux.json
+    python scripts/ci/verify_contributor_evidence.py evidence/dynamic-v4-linux.json evidence/late-join-v4-linux.json evidence/dynamic-v101-linux.json
+
+To reproduce the compact Linux trial, run the following command with the pinned CPU dependencies. It retrains V1–V8 from the public fixture lessons with fresh disposable keys. It checks every approved weight hash, the four original V8 signatures and delta file digests, and the change in weights when omitting the new V4 participant or the returning V8 participant. It needs no conductor, private test keys or downloaded model weights. Exact numerical reproduction on other CPU architectures has not been established.
+
+    python scripts/ci/replay_compact_trial.py
 
 The verifier checks both Ed25519 approvals, the measurements for each contribution and the aggregate, and the model ID derived from the canonical weight hash and parent. The public reports identify disposable test signers. A live network must verify its own pinned validator IDs. The weight comparison and the activation observations are recorded by the test harness. Reproducing the numerical comparison requires the corresponding model and signed update files.
 

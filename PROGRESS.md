@@ -4,6 +4,10 @@ Updated: 2026-12-15
 
 ## Automatic integration of decentralized contributions
 
+### Independent reproduction of contribution effects
+
+The eight-generation compact Linux trial recorded update counts of 2, 2, 2, 3, 4, 3, 3 and 4. Both validators recorded a loss change from 5.387222 to 5.317881 for the third participant alone at V4 and to 5.317822 for the aggregate. With fresh disposable keys and the public training fixtures, the CPU replay reproduced every approved canonical weight hash and all four signed V8 update file digests. The measured V4 counterfactual matched the live validators’ result. Removing the returning contributor alone changed the V8 hash from `edafa21f…` to `d32aa97e…`. The [public record](evidence/compact-replay-linux.json) includes the four signed V8 manifests. Run `python scripts/ci/replay_compact_trial.py` to reconstruct both comparisons. This is a reproduction on the same Linux machine, separate from the live network tests.
+
 ### Transfer timing and reconciliation
 
 The [two-host Ubuntu trial](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49648476378) agreed on V4 and independently confirmed the counterfactual weight change on both runners. The V5 four-contributor assertion failed. That run did not retain the individual decisions, so the exact omission remains unknown. The independent compact Linux trial has now activated matching V8 on all four conductors. The fourth participant rejoined with the same identity after missing V6 and V7 and contributed to V8.
