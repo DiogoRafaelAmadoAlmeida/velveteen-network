@@ -3,6 +3,14 @@ name: Native platform and peer exchange
 on:
   push:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Native Apple Silicon runner image
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-26
 
 permissions:
   contents: read
@@ -22,7 +30,7 @@ jobs:
           - platform: Linux x86_64
             runner: ubuntu-24.04
           - platform: macOS Apple Silicon ARM64
-            runner: macos-15
+            runner: ${{ inputs.macos_runner || 'macos-15' }}
     env:
       VELVETEEN_E2E_NETWORK_SEED: velveteen-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
