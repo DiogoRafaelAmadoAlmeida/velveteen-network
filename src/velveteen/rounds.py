@@ -67,13 +67,16 @@ def _reconcile(worker, client, shared, active, profiles, inventories, rows, audi
             if set(indexed.get(agent, {})) - {cid}:
                 continue
             key = cid if cid not in entries or entries[cid]["agent"] == agent else agent + "/" + cid
-            result = entries.setdefault(key, {"agent": agent, "contribution_id": cid})
+            result = entries.setdefault(key, {"agent": agent, "contribution_id": cid,
+                                               "status": "excluded", "reason": "not available at local round close"})
             if result.get("status") == "rejected":
                 continue
             record = indexed.get(agent, {}).get(cid)
             bundle = shared / cid[7:]
             if not record or not bundle.is_dir():
                 pending.add(agent)
+                result.update(status="excluded", reason=worker.transfer_errors.get(
+                    cid, "signed announcement or artifact unavailable during reconciliation"))
                 continue
             try:
                 manifest = _bundle_manifest(bundle, verify_delta=False)
@@ -92,8 +95,8 @@ def _reconcile(worker, client, shared, active, profiles, inventories, rows, audi
         if len(accepted) >= 2:
             audit.setdefault("reconciliation_ready", time.time())
         grace = min(policy.max_age_seconds, max(180, 2 * policy.collection_seconds))
-        if (len(accepted) < 2 or pending and (pending & worker.members
-                or time.time() < audit.get("reconciliation_ready", time.time()) + grace)):
+        if (len(accepted) < 2 or pending
+                and time.time() < audit.get("reconciliation_ready", time.time()) + grace):
             worker._status("reconciling_inventories", contributions=len(accepted), entries=entries)
             return None
         order = sorted(accepted, key=lambda a: (a not in worker.members, a))
@@ -193,7 +196,10 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         # Allow one additional, bounded transfer interval for announced bundles.
         # An offline author cannot hold an otherwise viable round indefinitely.
         waiting_for_files = any(row["status"] == "awaiting_evaluation" for row in entries.values())
-        delay = policy.collection_seconds + (min(180, policy.collection_seconds) if waiting_for_files else 0)
+        grace = min(180, policy.collection_seconds)
+        if policy.reconcile_partial:
+            grace = min(360, max(180, 2 * policy.collection_seconds))
+        delay = policy.collection_seconds + (grace if waiting_for_files else 0)
         if len(accepted) < 2 or time.time() < audit.get("ready", time.time()) + delay:
             _durable_json(journal, audit)
             worker._status("collecting", contributions=len(entries), entries=entries)
@@ -229,7 +235,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         return None
     left, right = known.values()
     selected = {agent: cid for agent, cid in sorted(left.items()) if right.get(agent) == cid}
-    if len(selected) < 2:
+    if len(selected) < 2 or (policy.reconcile_partial and left != right):
         selected = _reconcile(worker, client, shared, active, profiles, known, rows, audit, indexed)
         if selected is None:
             _durable_json(journal, audit)

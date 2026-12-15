@@ -196,6 +196,7 @@ jobs:
             artifacts/network-learning-lineage.json
             artifacts/network-sync-recovery.json
             artifacts/dynamic-rounds.json
+            artifacts/dynamic-progress.json
             artifacts/deep-lineage.json
           if-no-files-found: error
 

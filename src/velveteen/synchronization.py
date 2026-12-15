@@ -24,9 +24,11 @@ class RoundPolicy:
     max_update_norm: float = 10.0
     collection_seconds: int = 120
     max_age_seconds: int = 86400
+    reconcile_partial: bool = True
 
     def __post_init__(self):
-        if (type(self.max_contributors) is not int or not 2 <= self.max_contributors <= MAX_ROUND_MEMBERS
+        if (type(self.reconcile_partial) is not bool
+                or type(self.max_contributors) is not int or not 2 <= self.max_contributors <= MAX_ROUND_MEMBERS
                 or type(self.collection_seconds) is not int or not 15 <= self.collection_seconds <= 86400
                 or type(self.max_age_seconds) is not int or not self.collection_seconds <= self.max_age_seconds <= 604800
                 or any(type(x) not in (int, float) or not math.isfinite(x)
@@ -35,7 +37,11 @@ class RoundPolicy:
             raise ValueError("invalid dynamic contribution policy limits")
 
     def export(self):
-        return vars(self).copy()
+        settings = vars(self).copy()
+        if not self.reconcile_partial:
+            # Existing signed policies must round-trip byte for byte.
+            del settings["reconcile_partial"]
+        return settings
 
 
 IDENTITY_FIELDS = ("version", "architecture", "tokenizer_id", "weight_hash", "parent_model_id")
@@ -79,9 +85,14 @@ class SyncPolicy:
         rounds = None
         if raw["schema"] == 2:
             settings = raw["round_policy"]
-            if not isinstance(settings, dict) or set(settings) != set(RoundPolicy().export()):
+            if not isinstance(settings, dict):
                 raise ValueError("incomplete round policy")
-            rounds = RoundPolicy(**settings)
+            if set(settings) == set(RoundPolicy(reconcile_partial=False).export()):
+                rounds = RoundPolicy(**settings, reconcile_partial=False)
+            elif set(settings) == set(RoundPolicy().export()) and settings["reconcile_partial"] is True:
+                rounds = RoundPolicy(**settings)
+            else:
+                raise ValueError("incomplete round policy")
             if (rounds.max_contributors + 1) * len(datasets) > 48:
                 raise ValueError("round evidence would exceed the Holochain approval envelope")
         return cls(seed, frozenset(members), tuple(datasets), rounds)

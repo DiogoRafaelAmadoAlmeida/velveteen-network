@@ -4,6 +4,12 @@ Updated: 2026-12-15
 
 ## Automatic integration of decentralized contributions
 
+### Transfer timing and reconciliation
+
+The [two-host Ubuntu trial](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49648476378) agreed on V4 and independently confirmed the counterfactual weight change on both runners. The V5 four-contributor assertion failed. That run did not retain the individual decisions, so the exact omission remains unknown. The independent compact Linux trial has now activated matching V8 on all four conductors. The fourth participant rejoined with the same identity after missing V6 and V7 and contributed to V8.
+
+The new policy reconciles partial disagreements even when two updates already overlap. The signed cutoff remains fixed, delayed files must pass both evaluations and the two-approval threshold is unchanged. Earlier signed policies retain their original selection behavior. The peer can serve a newly registered file between polls and answer a new request after a prior acknowledgment. The hosted harness waits for inbox commits before interrupting validators at staged enrollments, preserves the four-way inclusion assertion and retains sanitized signed progress on failure. On Linux, 29 Python tests passed with one native Apple Silicon skip. The Node.js test and source checks passed. Live validation of the changes is pending.
+
 ### Resumed acceptance work
 
 The previous native runner pairings were cancelled when work paused. On resumption, separate CPU-only rehearsals with the pilot checkpoint and a compact Velveteen decoder passed each individual gate and the combined gate through V9. A correctly re-signed inverted update at V8 failed the holdout gate in both rehearsals. These runs did not exercise the network.

@@ -41,6 +41,11 @@ def test_training_interrupt_restart_and_uncertain_publication(tmp_path, monkeypa
     members = {create_identity(tmp_path / name)["agent_id"] for name in ("a", "b")}
     state = registry.initialize(seed, members, [data_id], round_policy=RoundPolicy())
     policy = SyncPolicy.from_registry(state)
+    original = policy.export()
+    assert original["round_policy"].pop("reconcile_partial") is True
+    legacy = SyncPolicy.parse(original)
+    assert legacy.export() == original and not legacy.rounds.reconcile_partial
+    assert SyncPolicy.parse(policy.export()).rounds.reconcile_partial
     parent = state["active"]["model_id"]
     root = tmp_path / "learning"
     shared = tmp_path / "shared"

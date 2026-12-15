@@ -89,6 +89,11 @@ def test_independent_gate_rejects_signed_harm_and_invalid_artifacts(tmp_path):
         (bundle / "manifest.json").write_bytes(original)
 
     check_age()
+    from velveteen.peer_transport import PeerBundleStore
+    reader = PeerBundleStore(tmp_path / "outbox")
+    assert reader.get(cid) is None
+    PeerBundleStore(tmp_path / "outbox").register(bundle)
+    assert reader.get(cid) == tmp_path / "outbox" / cid[7:]
     loss, = evaluate()
     assert loss["candidate_loss"] < loss["parent_loss"]
     for args, reason in (({"parent": data_id}, "parent"), ({"max_norm": 1e-8}, "norm"),
@@ -187,3 +192,47 @@ def test_split_inventories_reconcile_without_admitting_late_updates(tmp_path):
     spoof["signature"] = load_identity(keys[1]).sign(DOMAIN + canonical_json(spoof["reconciliation"])).hex()
     missing = [rows[0], {"author": agents[1], "envelope_json": json.dumps(spoof)}]
     assert _reconcile(worker, None, tmp_path, {"model_id": parent}, profiles, original, missing, {"entries": {}}, {}) is None
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_partial_inventory_overlap_preserves_pinned_policy(tmp_path, partial):
+    from velveteen.rounds import DOMAIN, RECONCILE_DOMAIN
+    from velveteen.identity import public_key_bytes
+
+    keys = [tmp_path / label for label in ("one", "two", "three")]
+    agents = [create_identity(k)["agent_id"] for k in keys]
+    profiles = {a: {"holochain_agent_pubkey": a} for a in agents}
+    offers = dict(zip(agents, ["sha256:" + digit * 64 for digit in "123"]))
+    common = {a: offers[a] for a in agents[:2]}
+    policy = RoundPolicy(reconcile_partial=partial)
+    parent = "sha256:" + "f" * 64
+    rows = []
+
+    def vote(i, phase, domain, accepted):
+        private = load_identity(keys[i])
+        body = {"parent": parent, "policy": policy.export(), "accepted": accepted}
+        envelope = {phase: body, "public_key": public_key_bytes(private).hex(),
+                    "signature": private.sign(domain + canonical_json(body)).hex()}
+        rows.append({"author": agents[i], "envelope_json": json.dumps(envelope)})
+
+    vote(0, "inventory", DOMAIN, common)
+    vote(1, "inventory", DOMAIN, offers)
+    worker = SimpleNamespace(policy=SimpleNamespace(rounds=policy), agent=agents[0], identity=keys[0],
+                             members=set(agents[:2]), transfer_errors={}, _status=lambda *a, **k: None)
+    client = SimpleNamespace(list_contributions=lambda parent: [], call=lambda *args, **kwargs: rows)
+    root = tmp_path / "round"
+    root.mkdir()
+    def select():
+        return select_round(worker, client, tmp_path, root, {"model_id": parent}, profiles)
+
+    if not partial:
+        assert select() == common
+        assert "reconcile_partial" not in policy.export()
+        return
+    assert select() is None
+    assert select() is None  # Another poll while one announcement is missing.
+    assert "unavailable" in json.loads((root / "evaluations.json").read_text())["entries"][offers[agents[2]]]["reason"]
+    vote(0, "reconciliation", RECONCILE_DOMAIN, offers)
+    assert select() is None
+    vote(1, "reconciliation", RECONCILE_DOMAIN, offers)
+    assert select() == offers

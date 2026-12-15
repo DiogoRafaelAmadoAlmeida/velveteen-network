@@ -320,7 +320,14 @@ class PeerBundleStore:
 
     def get(self, contribution_id: str) -> Path | None:
         with self._lock:
-            return self._bundles.get(contribution_id)
+            bundle = self._bundles.get(contribution_id)
+        if bundle is None and _is_sha256_id(contribution_id) and (self.root / contribution_id[7:]).is_dir():
+            # The training process can register a bundle between two peer polls.
+            # Run the same size, signature and integrity checks as a normal refresh.
+            self.refresh()
+            with self._lock:
+                bundle = self._bundles.get(contribution_id)
+        return bundle
 
 
 def _peer_profile(*, identity_path: str | Path, holochain_agent_pubkey: str) -> dict[str, Any]:
@@ -712,6 +719,8 @@ class PeerTransferInbox:
             contribution_id = event.get("contribution_id")
             if isinstance(peer_key, str) and _is_sha256_id(contribution_id):
                 with self._lock:
+                    if (peer_key, contribution_id) not in self._serving_transfers:
+                        return
                     self._acknowledged.add((peer_key, contribution_id))
                 print(json.dumps({
                     "status": "p2p_transfer_acknowledged",
@@ -762,13 +771,14 @@ class PeerTransferInbox:
             print(f"Could not authenticate Holochain transfer request: {exc}", flush=True)
             return
         transfer_key = (source_agent, contribution_id)
-        with self._lock:
-            if transfer_key in self._acknowledged or transfer_key in self._serving_transfers:
-                return
-        bundle = self.store.get(contribution_id)
-        if bundle is None or not self._serve_slots.acquire(blocking=False):
+        try:
+            bundle = self.store.get(contribution_id)
+        except (ValueError, OSError) as exc:
+            print(f"Cannot read requested contribution: {exc}", flush=True)
             return
         with self._lock:
+            if bundle is None or transfer_key in self._serving_transfers or not self._serve_slots.acquire(blocking=False):
+                return
             self._serving_transfers.add(transfer_key)
 
         def serve() -> None:
@@ -807,6 +817,8 @@ class PeerTransferInbox:
                 print(f"Holochain transfer to {source_agent} failed: {exc}", flush=True)
             finally:
                 with self._lock:
+                    # A later authenticated request may be recovering a lost cache.
+                    self._acknowledged.discard(transfer_key)
                     self._serving_transfers.discard(transfer_key)
                 self._serve_slots.release()
 

@@ -149,6 +149,32 @@ class Node:
         self.log.close()
 
 
+def record_progress(validator, output):
+    """Keep signed evidence through the last activation even if a later phase fails."""
+    if not validator.registry.path.is_file():
+        return
+    state = validator.registry.read()
+    history = [{"manifest": entry["manifest"], "approvals": entry["approvals"]} for entry in state["history"]]
+    audit = {}
+    for path in (validator.path / "rounds").glob("*/evaluations.json"):
+        entries = json.loads(path.read_text())["entries"]
+        audit["sha256:" + path.parent.name] = {
+            cid: {key: entry[key] for key in ("agent", "contribution_id", "status", "losses") if key in entry}
+            for cid, entry in entries.items()}
+        for cid, entry in entries.items():
+            if "reason" in entry:
+                # Do not publish filesystem errors, peer logs, tokens or local paths.
+                reason = entry["reason"].lower()
+                audit["sha256:" + path.parent.name][cid]["reason_category"] = next(
+                    (label for label in ("multiple distinct", "holdout", "timestamp", "hash", "different base",
+                                         "inventory", "intersection", "round close", "unavailable", "limit",
+                                         "expired", "norm", "incompatible") if label in reason), "other")
+    output.parent.mkdir(exist_ok=True, parents=True)
+    output.with_name("dynamic-progress.json").write_text(json.dumps({
+        "validator": validator.agent, "generations": history, "rounds": audit,
+        "active_model": state["active"]["model_id"]}, indent=2))
+
+
 def run(root, port, side, seed, output):
     nodes = []
     def add(name, offset):
@@ -164,7 +190,7 @@ def run(root, port, side, seed, output):
         members = wait("both validator enrollments", two_members, 600)
         holdout = dataset(root, "evaluation")
         state = validator.registry.initialize(REPO_ROOT / "artifacts/seed-run", members,
-                    [load_prepared_dataset(holdout).manifest["dataset_id"]], round_policy=RoundPolicy(collection_seconds=90))
+                    [load_prepared_dataset(holdout).manifest["dataset_id"]], round_policy=RoundPolicy(collection_seconds=150))
         policy = SyncPolicy.from_registry(state)
         validator.start(policy, 3, holdout)
         wait("three approved learning rounds", lambda: validator.state(3))
@@ -185,13 +211,20 @@ def run(root, port, side, seed, output):
 
         def advance(limit, external_count):
             parent = validator.registry.read()["active"]["model_id"]
-            wait("both validators discover the new participants before the test releases the next round", lambda: len({
-                row["contribution"]["agent_id"] for row in validator.client.list_contributions(parent)
-            } - members) >= external_count)
+            # At a staged join, restarting on the DHT announcement alone kills
+            # in-flight Holochain transfers. Wait for the real inbox to commit
+            # the signed bundles. This does not bypass either validator's gate.
+            def downloaded():
+                return len({row["contribution"]["agent_id"] for row in validator.client.list_contributions(parent)
+                            if (validator.path / "shared" / row["contribution"]["contribution_id"][7:]).is_dir()}
+                           - members) >= external_count
+            wait("validator retrieves external updates before the staged restart", downloaded)
             validator.stop()
             validator.start(policy, limit, holdout)
             result = wait(f"autonomous learning through generation {limit}", lambda: validator.state(limit))
+            record_progress(validator, output)
             print(f"Validator activated V{limit} {result['active']['model_id']}", flush=True)
+            print("Incorporated", [len(e["manifest"]["contributors"]) for e in result["history"]], flush=True)
             return result
 
         contributor = join_contributor(3) if side == "first" else None
@@ -284,8 +317,12 @@ def run(root, port, side, seed, output):
         output.write_text(json.dumps(report, indent=2))
         print("Verified external update influence and activation through V9", flush=True)
     finally:
-        for node in reversed(nodes):
-            node.close()
+        try:
+            if nodes:
+                record_progress(nodes[0], output)
+        finally:
+            for node in reversed(nodes):
+                node.close()
 
 
 if __name__ == "__main__":
