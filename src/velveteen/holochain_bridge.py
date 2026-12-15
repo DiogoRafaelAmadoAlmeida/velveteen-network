@@ -3,9 +3,11 @@ from __future__ import annotations
 import base64
 import json
 import os
+import selectors
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -127,6 +129,69 @@ def issue_app_token(
     return {"token_file": str(Path(output_path).expanduser()), "expires_in_seconds": str(expiry_seconds)}
 
 
+class _PeerSession:
+    """One bounded, serialized bridge for a running peer. Never replay a failed request."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.process = None
+        self.token = None
+
+    def _stop(self):
+        process, self.process, self.token = self.process, None, None
+        if process is not None:
+            process.kill()
+            process.wait()
+            process.stdin.close()
+            process.stdout.close()
+
+    def close(self):
+        with self.lock:
+            self._stop()
+
+    def request(self, config, request, timeout=45):
+        with self.lock:
+            try:
+                data = b""
+                if self.token != config["app_token"] or self.process is None or self.process.poll() is not None:
+                    self._stop()
+                    script = _bridge_script()
+                    self.process = subprocess.Popen(
+                        ["node", str(script), "--session"], cwd=script.parent,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+                    )
+                    self.token = config["app_token"]
+                    data = json.dumps(config).encode() + b"\n"
+                data += json.dumps(request, separators=(",", ":")).encode() + b"\n"
+                writer, reader = self.process.stdin, self.process.stdout
+                os.set_blocking(writer.fileno(), False)
+                end = time.monotonic() + timeout
+                response = bytearray()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(writer, selectors.EVENT_WRITE)
+                    while not response.endswith(b"\n"):
+                        remaining = end - time.monotonic()
+                        if remaining <= 0 or not selector.select(remaining):
+                            raise TimeoutError("Holochain session request timed out")
+                        if data:
+                            data = data[os.write(writer.fileno(), data):]
+                            if not data:
+                                selector.unregister(writer)
+                                selector.register(reader, selectors.EVENT_READ)
+                        else:
+                            block = os.read(reader.fileno(), 65536)
+                            if not block or len(response) + len(block) > 64 * 1024**2:
+                                raise RuntimeError("Holochain session closed or exceeded response limit")
+                            response.extend(block)
+                reply = json.loads(response)
+                if "error" in reply:
+                    raise RuntimeError(reply["error"])
+                return reply["result"]
+            except BaseException:
+                self._stop()
+                raise
+
+
 class HolochainClient:
     def __init__(
         self,
@@ -144,6 +209,7 @@ class HolochainClient:
         suffix = ".checkpoint-signing.token" if checkpoint_sync else ".signing.token"
         self.signing_credentials_path = self.token_path.resolve().with_suffix(suffix)
         self.role_name = role_name
+        self.session = _PeerSession() if checkpoint_sync else None
 
     @property
     def app_token(self) -> str:
@@ -151,15 +217,28 @@ class HolochainClient:
         return read_secret_file(self.token_path)
 
     def call(self, operation: str, **payload: Any) -> Any:
-        return call_holochain({
-            "operation": operation,
+        config = {
             "admin_url": self.admin_url,
             "app_url": self.app_url,
             "app_token": self.app_token,
             "signing_credentials_file": str(self.signing_credentials_path),
             "role_name": self.role_name,
-            **payload,
-        })
+        }
+        request = {"operation": operation, **payload}
+        if self.session and operation in {"generation-page", "list-generation-votes", "list-peer-profiles",
+                                         "list-contributions", "checkpoint-message"}:
+            return self.session.request(config, request)
+        return call_holochain({**config, **request})
+
+    def close(self):
+        if self.session:
+            self.session.close()
+
+    def probe_peers(self, peers: list[str]) -> list[bool]:
+        result = self.call("probe-peers", peers=peers)
+        if not isinstance(result, list) or len(result) != len(peers) or any(type(v) is not bool for v in result):
+            raise RuntimeError("Holochain returned an invalid peer presence batch")
+        return result
 
     def generation_page(self, parents: list[str], *, follow: bool):
         return self.call("generation-page", parents=parents, follow=follow)

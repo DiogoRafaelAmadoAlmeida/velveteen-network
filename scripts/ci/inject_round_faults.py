@@ -1,5 +1,6 @@
 """Submit invalid fixtures through an enrolled disposable conductor in acceptance tests."""
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from velveteen.identity import load_identity
 from velveteen.peer_transport import _contribution_record
 
 
-def submit_fault(node, active, kind):
+def submit_fault(node, active, kind, validators, stopped, wait):
     """Use a separate disposable signing identity for each independent fault case."""
     path = node.path / "fault"
     parent = active["model_id"]
@@ -30,12 +31,33 @@ def submit_fault(node, active, kind):
     elif kind == "expired":
         manifest["created_utc"] = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
 
+    elif kind == "stale":
+        manifest["parent_checkpoint_id"] = active["parent_model_id"]
+    elif kind == "corrupt":
+        with weights.open("r+b") as stream:
+            stream.seek(-1, 2)
+            byte = stream.read(1)
+            stream.seek(-1, 2)
+            stream.write(bytes([byte[0] ^ 1]))
+
     def publish():
         signature = load_identity(node.key).sign(canonical_json(manifest)).hex()
         cid = "sha256:" + sha256_bytes(canonical_json({"manifest": manifest, "signature": signature}))
         signed = {**manifest, "signature": signature, "contribution_id": cid}
         file.write_bytes(canonical_json(signed))
         entry, dataset = _contribution_record(node.client, signed)
+        if kind == "stale":
+            # Announce a signed update for an older parent under the current index.
+            entry["parent_checkpoint_sha256"] = parent
+        if kind != "duplicate":
+            from velveteen.peer_transport import _profile_map
+            def ready():
+                profiles = _profile_map(node.client.list_peer_profiles())
+                if validators <= profiles.keys():
+                    return {profiles[a]["holochain_agent_pubkey"] for a in validators}
+            allowed = wait("both validator bindings visible to fault sender", ready, 600)
+            node.fault_listener = node.client.start_transfer_signal_listener()
+            threading.Thread(target=serve_fault, args=(node, cid, allowed, stopped), daemon=True).start()
         # Invalid test data is authored directly, bypassing only the sender's quality checks.
         # The validator receives the normal signed metadata and runs the normal validation path.
         node.client.publish_contribution(entry, dataset)
@@ -45,23 +67,11 @@ def submit_fault(node, active, kind):
     if kind == "duplicate":
         manifest["agent_name"] = "Second signed update from the same participant"
         return [cid, publish()]
-    # Serve this known fixture in response to authenticated validator requests, including
-    # corrupt bytes a conforming sender would refuse to serve.
-    if kind == "corrupt":
-        with weights.open("r+b") as stream:
-            stream.seek(-1, 2)
-            byte = stream.read(1)
-            stream.seek(-1, 2)
-            stream.write(bytes([byte[0] ^ 1]))
     return [cid]
 
 
-def serve_fault(node, cid, validators, stopped):
-    from velveteen.peer_transport import _profile_map
-    allowed = {r["holochain_agent_pubkey"] for a, r in _profile_map(node.client.list_peer_profiles()).items()
-               if a in validators}
-    listener = node.client.start_transfer_signal_listener()
-    node.fault_listener = listener
+def serve_fault(node, cid, allowed, stopped):
+    listener = node.fault_listener
     try:
         for line in listener.stdout:
             if stopped.is_set():
@@ -72,8 +82,12 @@ def serve_fault(node, cid, validators, stopped):
                 continue
             if (request.get("event") == "request" and request.get("contribution_id") == cid
                     and request.get("from_agent") in allowed):
-                node.client.push_contribution_transfer(remote_agent_pubkey=request["from_agent"],
+                try:
+                    node.client.push_contribution_transfer(remote_agent_pubkey=request["from_agent"],
                                     bundle_dir=node.path / "fault", contribution_id=cid)
+                except (TimeoutError, RuntimeError):
+                    # An interrupted request does not disable subsequent requests from either validator.
+                    continue
     finally:
         if listener.poll() is None:
             listener.terminate()

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import torch
 
-from inject_round_faults import serve_fault, submit_fault
+from inject_round_faults import submit_fault
 from run_native_peer_exchange import (
     REPO_ROOT, issue_token, join_peer, sandbox_command, start_sandbox_process,
     stop_sandbox_conductor, wait_for_port,
@@ -37,7 +37,12 @@ from velveteen.synchronization import RoundPolicy, SyncPolicy
 def wait(description, predicate, timeout=1800):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        value = predicate()
+        try:
+            value = predicate()
+        except (RuntimeError, TimeoutError) as exc:
+            if not isinstance(exc, TimeoutError) and "timed out" not in str(exc):
+                raise
+            value = None
         if value:
             return value
         time.sleep(2)
@@ -159,7 +164,7 @@ def run(root, port, side, seed, output):
         members = wait("both validator enrollments", two_members, 600)
         holdout = dataset(root, "evaluation")
         state = validator.registry.initialize(REPO_ROOT / "artifacts/seed-run", members,
-                    [load_prepared_dataset(holdout).manifest["dataset_id"]], round_policy=RoundPolicy(collection_seconds=60))
+                    [load_prepared_dataset(holdout).manifest["dataset_id"]], round_policy=RoundPolicy(collection_seconds=90))
         policy = SyncPolicy.from_registry(state)
         validator.start(policy, 3, holdout)
         wait("three approved learning rounds", lambda: validator.state(3))
@@ -185,7 +190,9 @@ def run(root, port, side, seed, output):
             } - members) >= external_count)
             validator.stop()
             validator.start(policy, limit, holdout)
-            return wait(f"autonomous learning through generation {limit}", lambda: validator.state(limit))
+            result = wait(f"autonomous learning through generation {limit}", lambda: validator.state(limit))
+            print(f"Validator activated V{limit} {result['active']['model_id']}", flush=True)
+            return result
 
         contributor = join_contributor(3) if side == "first" else None
         state = advance(4, 1)
@@ -193,8 +200,10 @@ def run(root, port, side, seed, output):
         ids = {row["agent_id"]: row["contribution_id"] for row in v4["manifest"]["contributors"]}
         assert len(ids) == 3 and members <= ids.keys(), ids
         third, = set(ids) - members
+        observations = {}
         if contributor:
             observed = wait("external participant activates V4", lambda: contributor.state(4))
+            observations[4] = observed["active"]["weight_hash"]
             assert third == contributor.agent and observed["active"]["weight_hash"] == v4["model"]["weight_hash"]
         counter = root / "without-third"
         base = state["history"][2]["model"]
@@ -208,7 +217,9 @@ def run(root, port, side, seed, output):
             contributor = join_contributor(4)
         state = advance(5, 2)
         assert len(state["history"][4]["manifest"]["contributors"]) == 4
-        wait("contributor activates V5", lambda: contributor.state(5))
+        observed = wait("contributor activates V5", lambda: contributor.state(5))
+        observations[5] = observed["active"]["weight_hash"]
+        assert observations[5] == state["active"]["weight_hash"]
         if side == "second":
             contributor.disconnect()
         # The fourth node misses two activations while the first external participant
@@ -219,35 +230,38 @@ def run(root, port, side, seed, output):
             contributor.start(policy, 0)
         observed = wait("contributor catches up to V7", lambda: contributor.state(7))
         assert observed["active"]["model_id"] == state["active"]["model_id"]
+        observations[7] = observed["active"]["weight_hash"]
         state = advance(8, 2)
         observed = wait("all participants converge at V8", lambda: contributor.state(8))
         assert observed["active"]["weight_hash"] == state["active"]["weight_hash"]
+        observations[8] = observed["active"]["weight_hash"]
         history = state["history"]
         for index in ([3, 4, 5, 6, 7] if side == "first" else [4, 7]):
             assert contributor.agent in {r["agent_id"] for r in history[index]["manifest"]["contributors"]}, index
         # Phase F uses independently enrolled test authors. Both validators continue to use
         # their original policy and normal inbox, DHT discovery and evaluation code paths.
         parent = state["active"]
+        established = {row["agent_id"] for row in history[-1]["manifest"]["contributors"]}
+        assert len(established) == 4 and members <= established
+        wait("both external contributors activated V8 and published", lambda: established - members <= {
+            r["contribution"]["agent_id"] for r in validator.client.list_contributions(parent["model_id"])})
+        validator.stop()
         faults = {}
         stopped = threading.Event()
-        for index, kind in enumerate(("harmful", "duplicate") if side == "first" else ("expired", "corrupt")):
+        for index, kind in enumerate(("harmful", "duplicate", "stale") if side == "first" else ("expired", "corrupt")):
             fixture = add(kind, 4 + 2 * index)
-            ids = submit_fault(fixture, parent, kind)
-            faults[kind] = ids
-            if kind != "duplicate":
-                threading.Thread(target=serve_fault, args=(fixture, ids[0], members, stopped), daemon=True).start()
+            faults[kind] = submit_fault(fixture, parent, kind, members, stopped, wait)
+            print(f"Announced {kind} update fixture", flush=True)
         def indexed_faults():
             records = validator.client.list_contributions(parent["model_id"])
             # Ignore all four established V8 participants while waiting for the test authors.
-            established = {row["agent_id"] for row in history[-1]["manifest"]["contributors"]}
             outsiders = [r["contribution"] for r in records if r["contribution"]["agent_id"] not in established]
-            return len({r["agent_id"] for r in outsiders}) == 4 and len({r["contribution_id"] for r in outsiders}) == 5
-        wait("all five negative test announcements visible on both hosts", indexed_faults)
-        validator.stop()
+            return len({r["agent_id"] for r in outsiders}) == 5 and len({r["contribution_id"] for r in outsiders}) == 6
+        wait("all six negative test announcements visible on both hosts", indexed_faults)
         validator.start(policy, 9, holdout)
         final = wait("legitimate V9 survives invalid submissions", lambda: validator.state(9))
         expected = {"harmful": "holdout", "duplicate": "multiple distinct",
-                    "expired": "timestamp", "corrupt": "hash"}
+                    "expired": "timestamp", "corrupt": "hash", "stale": "different base checkpoint"}
         bad_entries = json.loads((validator.path / "rounds" / parent["model_id"][7:] /
                                   "evaluations.json").read_text())["entries"]
         excluded = {cid: result for cid, result in bad_entries.items() if result["status"] in {"excluded", "rejected"}}
@@ -256,15 +270,19 @@ def run(root, port, side, seed, output):
         for kind, ids in faults.items():
             for cid in ids:
                 assert expected[kind] in excluded[cid]["reason"].lower(), (kind, cid, excluded)
+        ninth = wait("contributor activates V9", lambda: contributor.state(9))
+        observations[9] = ninth["active"]["weight_hash"]
+        assert observations[9] == final["active"]["weight_hash"]
         stopped.set()
         report = {"platform": platform.platform(), "validator": validator.agent, "contributor": contributor.agent,
+                  "contributor_activated_weights": observations, "phase_f_approvals": final["history"][-1]["approvals"],
                   "faults": faults, "excluded": excluded, "phase_f_approved": final["history"][-1]["manifest"],
                   "third_contributor": third, "v4_without_contributor": without, "v4_with_contributor": v4["model"]["weight_hash"],
                   "observer_final": observed["active"]["model_id"],
                   "generations": [{"manifest": e["manifest"], "approvals": e["approvals"]} for e in history]}
         output.parent.mkdir(exist_ok=True, parents=True)
         output.write_text(json.dumps(report, indent=2))
-        print("Verified external update influence and activation through V8", flush=True)
+        print("Verified external update influence and activation through V9", flush=True)
     finally:
         for node in reversed(nodes):
             node.close()

@@ -10,7 +10,6 @@ import stat
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -534,20 +533,14 @@ def _connected_agents(
     if not candidates:
         return set()
 
-    def probe(item: tuple[str, dict[str, Any]]) -> tuple[str, bool]:
-        agent_id, profile = item
-        try:
-            return agent_id, holochain.probe_peer(profile["holochain_agent_pubkey"])
-        except Exception:
-            return agent_id, False
-
     connected: set[str] = set()
-    with ThreadPoolExecutor(max_workers=min(16, len(candidates))) as pool:
-        futures = [pool.submit(probe, item) for item in candidates]
-        for future in as_completed(futures):
-            agent_id, reachable = future.result()
-            if reachable:
-                connected.add(agent_id)
+    for offset in range(0, len(candidates), 16):
+        batch = candidates[offset:offset+16]
+        try:
+            results = holochain.probe_peers([profile["holochain_agent_pubkey"] for _, profile in batch])
+        except (RuntimeError, TimeoutError, OSError):
+            continue
+        connected.update(agent for (agent, _), reachable in zip(batch, results) if reachable)
     return connected
 
 
@@ -700,13 +693,13 @@ class PeerTransferInbox:
         self._profile_cache: dict[str, dict[str, Any]] = {}
         self._profile_cache_until = 0.0
 
-    def should_request(self, contribution_id: str) -> bool:
+    def should_request(self, contribution_id: str, *, retry_seconds: int = 180) -> bool:
         if (self.output / contribution_id[7:]).is_dir():
             return False
         now = time.monotonic()
         with self._lock:
-            previous = self._pending_requests.get(contribution_id, 0.0)
-            if now - previous < 180:
+            previous = self._pending_requests.get(contribution_id)
+            if previous is not None and now - previous < retry_seconds:
                 return False
             self._pending_requests[contribution_id] = now
             self.attempts[contribution_id] = self.attempts.get(contribution_id, 0) + 1
@@ -904,7 +897,13 @@ class PeerTransferInbox:
                 return
             # Signals can arrive in a different order than their send calls.
             if signal_type == "manifest" or len(list(chunks_dir.iterdir())) == state["total_chunks"]:
-                self._complete_if_ready(staging, contribution_id, source_agent)
+                try:
+                    self._complete_if_ready(staging, contribution_id, source_agent)
+                except ValueError:
+                    # Invalid assembled bytes must not occupy a transfer slot or
+                    # prevent a clean retry from an independent validator replica.
+                    shutil.rmtree(staging, ignore_errors=True)
+                    raise
         except Exception as exc:
             cid = signal.get("contribution_id")
             if isinstance(cid, str) and cid in self._pending_requests:
@@ -938,7 +937,6 @@ class PeerTransferInbox:
                 raise ValueError("assembled contribution ID does not match its transfer")
             if manifest["parent_checkpoint_id"] != self.network_parent_id:
                 raise ValueError("contribution was trained from a different base checkpoint")
-            records = self.holochain.list_contributions(manifest["parent_checkpoint_id"])
             contributor_profile = _profile_map(self.holochain.list_peer_profiles()).get(manifest["agent_id"])
             if contributor_profile is None:
                 raise ValueError("contributor has no valid Holochain peer profile")
@@ -965,8 +963,9 @@ class PeerTransferInbox:
             else:
                 os.rename(completed, destination)
             self.store.register(destination)
-            self.holochain.acknowledge_contribution_transfer(source_agent, contribution_id)
+            self.errors.pop(contribution_id, None)
             shutil.rmtree(staging, ignore_errors=True)
+            self.holochain.acknowledge_contribution_transfer(source_agent, contribution_id)
             print(json.dumps({"status": "p2p_transfer_received", "contribution_id": contribution_id}, ensure_ascii=False), flush=True)
         finally:
             shutil.rmtree(completed, ignore_errors=True)
@@ -1048,7 +1047,7 @@ def sync_contributions(
                 or incoming_bytes >= MAX_INCOMING_BYTES):
             limited = True
             break
-        if inbox is not None and not inbox.should_request(contribution_id):
+        if inbox is not None and not inbox.should_request(contribution_id, retry_seconds=30 if replica_ids else 180):
             skipped.append(contribution_id)
             continue
         try:
@@ -1315,6 +1314,7 @@ def run_peer_node(
         except Exception:
             signal_process.kill()
         reader.join(timeout=5)
+        holochain.close()
         _write_network_status(
             network_status_file,
             checkpoint_id=base_checkpoint_id,

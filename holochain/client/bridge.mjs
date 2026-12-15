@@ -9,8 +9,11 @@ import {
   setSigningCredentials,
 } from "@holochain/client";
 import { toRustByteVector } from "./serialization.mjs";
+import { createInterface } from "node:readline";
 
-const input = JSON.parse(readFileSync(0, "utf8"));
+const lines = process.argv[2] === "--session"
+  ? createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]() : null;
+const input = JSON.parse(lines ? (await lines.next()).value : readFileSync(0, "utf8"));
 let appClient;
 let adminClient;
 
@@ -195,6 +198,28 @@ async function main() {
     return { agent_pub_key: hashToBase64(appClient.myPubKey) };
   }
   await ensureSigningCredentials(cellId);
+  if (lines) {
+    // A synchronized peer polls frequently and transports one checkpoint chunk
+    // per call. Reuse its authenticated socket, never its credentials across cells.
+    const allowed = new Set(["generation-page", "list-generation-votes", "list-peer-profiles",
+      "list-contributions", "checkpoint-message"]);
+    for await (const line of lines) {
+      try {
+        const request = JSON.parse(line);
+        if (!allowed.has(request.operation)) throw new Error("Unsupported session operation");
+        const result = await dispatch(cellId, request);
+        process.stdout.write(JSON.stringify({ result: result ?? null }) + "\n");
+      } catch (error) {
+        process.stdout.write(JSON.stringify({ error: String(error).slice(0, 400) }) + "\n");
+        break;
+      }
+    }
+    return;
+  }
+  return dispatch(cellId, input);
+}
+
+async function dispatch(cellId, input) {
   if (input.operation === "publish-generation-vote") {
     return await callZome(cellId, "publish_generation_vote", input.vote);
   }
@@ -425,12 +450,22 @@ async function main() {
   if (input.operation === "probe-peer") {
     return await callZome(cellId, "probe_peer", decodeHashFromBase64(input.remote_agent_pubkey));
   }
+  if (input.operation === "probe-peers") {
+    if (!Array.isArray(input.peers) || input.peers.length > 16) throw new Error("Invalid probe batch");
+    return Promise.all(input.peers.map(async peer => {
+      try {
+        return (await callZome(cellId, "probe_peer", decodeHashFromBase64(peer))) === true;
+      } catch {
+        return false;
+      }
+    }));
+  }
   throw new Error(`Unsupported bridge operation: ${input.operation}`);
 }
 
 try {
   const result = await main();
-  process.stdout.write(JSON.stringify(result));
+  if (!lines) process.stdout.write(JSON.stringify(result));
 } catch (error) {
   process.stderr.write(`${error?.stack ?? error}\n`);
   process.exitCode = 1;

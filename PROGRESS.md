@@ -4,6 +4,14 @@ Updated: 2026-12-15
 
 ## Automatic integration of decentralized contributions
 
+### Resumed acceptance work
+
+The previous native runner pairings were cancelled when work paused. On resumption, separate CPU-only rehearsals with the pilot checkpoint and a compact Velveteen decoder passed each individual gate and the combined gate through V9. A correctly re-signed inverted update at V8 failed the holdout gate in both rehearsals. These runs did not exercise the network.
+
+The synchronized peer now reuses a bounded Holochain connection for reads and checkpoint messages, renews it after a token change and probes up to 16 peers in one client process. Invalid assembled transfers release their staging slots. Dynamic rounds retry missing transfers from the author or another validator after 30 seconds. The acceptance test starts invalid senders before publication, checks a signed wrong-parent update in addition to the other four cases and compares both validators’ rejection reasons and observed contributor weights. The local Linux suite passed 25 tests, with one native Apple Silicon skip. The Node.js serialization test passed. The new independent-conductor trials are pending.
+
+### Earlier implementation and measurements
+
 Development continues on an opt-in schema 2 trust policy. Registered participants train from a verified parent. Each validator evaluates individual deltas, signs a fixed round inventory and reconstructs the equal-weight intersection before approving the candidate. A native acceptance harness compares generation 4 with an aggregation excluding the third contributor, then checks two simultaneous contributors and offline catch-up. The existing 20 Linux tests passed with one Apple Silicon-only skip during development. Independent-conductor results for this milestone are pending.
 
 The local Linux independent-conductor test approved V1 and V2 with matching model IDs on both validators. A separate three-conductor test has published 100 explicitly synthetic signed certificates and is exercising direct bootstrap and real V101 training. Real local PyTorch negative tests rejected a correctly signed loss-increasing delta, byte corruption, a non-finite tensor, the wrong parent, impersonation, excess norm, overlapping holdout data and an unmet improvement threshold. Round tests covered duplicate submissions, late files and identity-bound inventory recovery. Signed histories use paged reads. Tensor budget, payload retention and validator cache fallback are implemented. The paired hosted workflows and later-generation acceptance checks are still running.

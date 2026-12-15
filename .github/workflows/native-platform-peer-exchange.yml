@@ -158,12 +158,6 @@ jobs:
           echo "Both native runners must finish setup within 45 minutes for a live exchange." >&2
           exit 1
 
-      - name: Train, synchronize, interrupt transfer, and recover over Holochain
-        run: .venv/bin/python scripts/ci/run_native_peer_exchange.py
-
-      - name: Run three controlled local generation rounds
-        run: .venv/bin/python scripts/ci/run_controlled_generations.py
-
       - name: Verify dynamic contributor integration across native conductors
         shell: bash
         env:
@@ -172,6 +166,12 @@ jobs:
         run: |
           export VELVETEEN_E2E_NETWORK_SEED="${VELVETEEN_E2E_NETWORK_SEED}-dynamic"
           .venv/bin/python scripts/ci/run_dynamic_contributors.py --side "$SIDE"
+
+      - name: Train, synchronize, interrupt transfer, and recover over Holochain
+        run: .venv/bin/python scripts/ci/run_native_peer_exchange.py
+
+      - name: Run three controlled local generation rounds
+        run: .venv/bin/python scripts/ci/run_controlled_generations.py
 
       - name: Join at synthetic V100 and train real V101
         run: .venv/bin/python scripts/ci/run_deep_lineage.py
@@ -185,6 +185,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Save autonomous generation lineage
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: learning-lineage-${{ matrix.runner }}
@@ -228,11 +229,25 @@ jobs:
               raise SystemExit("native validators disagree on dynamic lineage or contribution sets")
           if dynamic[0]["phase_f_approved"] != dynamic[1]["phase_f_approved"]:
               raise SystemExit("different V9 certificates after bad submissions")
+          reasons = {"stale": "different base checkpoint", "expired": "timestamp", "harmful": "holdout",
+                     "corrupt": "hash", "duplicate": "multiple distinct"}
+          if {kind for origin in dynamic for kind in origin["faults"]} != set(reasons):
+              raise SystemExit("missing negative test cases")
+          weights = {str(m["generation"]): m["weight_hash"] for m in manifests + [dynamic[0]["phase_f_approved"]]}
+          if dynamic[0]["v4_without_contributor"] != dynamic[1]["v4_without_contributor"]:
+              raise SystemExit("counterfactual weight hashes differ")
           for origin in dynamic:
+              observed = origin["contributor_activated_weights"]
+              required = {"5", "7", "8", "9"}
+              if origin["contributor"] == origin["third_contributor"]:
+                  required.add("4")
+              if not required <= observed.keys() or any(weights[k] != v for k, v in observed.items()):
+                  raise SystemExit("missing contributor activation or different weights")
               for kind, ids in origin["faults"].items():
                   for peer in dynamic:
                       for cid in ids:
-                          if cid not in peer["excluded"] or cid in {r["contribution_id"] for r in peer["phase_f_approved"]["contributors"]}:
+                          if (reasons[kind] not in peer["excluded"].get(cid, {}).get("reason", "").lower()
+                                  or cid in {r["contribution_id"] for r in peer["phase_f_approved"]["contributors"]}):
                               raise SystemExit(f"{kind} fixture was incorporated or lacks a rejection record")
           for peer in dynamic:
               if (peer["observer_final"] != manifests[-1]["model_id"]

@@ -81,3 +81,56 @@ def test_profile_lookup_retries_only_transient_iroh_timeouts(tmp_path, monkeypat
         with pytest.raises(RuntimeError, match=str(error).split(" (")[0]):
             client.list_peer_profiles()
         assert call.call_count == attempts
+
+
+def test_peer_session_rotates_tokens_and_recovers_after_failure(tmp_path, monkeypatch):
+    import os
+    import shutil
+    from velveteen import holochain_bridge
+
+    if not shutil.which("node"):
+        pytest.skip("Node.js bridge required")
+    script = tmp_path / "session.mjs"
+    script.write_text("""
+        import {createInterface} from "node:readline";
+        const lines = createInterface({input: process.stdin});
+        let token;
+        for await (const line of lines) {
+            const msg = JSON.parse(line);
+            if (!token) { token = msg.app_token; continue; }
+            if (msg.fail) process.exit(1);
+            if (!msg.stall) console.log(JSON.stringify({result: [token, process.pid, msg.data?.length]}));
+        }
+    """)
+    monkeypatch.setattr(holochain_bridge, "_bridge_script", lambda: script)
+    token = tmp_path / "token"
+    holochain_bridge.write_secret_file(token, "b2xk")
+    client = HolochainClient(admin_url="ws://localhost", app_url="ws://localhost", token_file=token,
+                             checkpoint_sync=True)
+    try:
+        before, pid, _ = client.call("list-peer-profiles")
+        assert before == "b2xk"
+        assert client.call("checkpoint-message", data="a" * 350000) == [before, pid, 350000]
+        holochain_bridge.write_secret_file(tmp_path / "new", "bmV3")
+        os.replace(tmp_path / "new", token)
+        after, fresh, _ = client.call("list-peer-profiles")
+        assert after == "bmV3" and fresh != pid
+        with pytest.raises(RuntimeError, match="closed"):
+            client.call("list-peer-profiles", fail=True)
+        assert client.call("list-peer-profiles")[1] != fresh
+        with pytest.raises(TimeoutError):
+            client.session.request({"app_token": after}, {"stall": True}, timeout=0.1)
+        assert client.session.process is None
+    finally:
+        client.close()
+
+
+def test_peer_presence_is_batched_and_counts_only_reachable_members():
+    from velveteen.peer_transport import _connected_agents
+
+    profiles = {str(i): {"holochain_agent_pubkey": f"key-{i}"} for i in range(35)}
+    client = Mock()
+    client.probe_peers.side_effect = lambda keys: [k in {"key-2", "key-34"} for k in keys]
+    assert _connected_agents(profiles=profiles, trusted_agent_ids=set(), own_agent_id="0",
+                             open_network=True, holochain=client) == {"2", "34"}
+    assert [len(call.args[0]) for call in client.probe_peers.call_args_list] == [16, 16, 2]
