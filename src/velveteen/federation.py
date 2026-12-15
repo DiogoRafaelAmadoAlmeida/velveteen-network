@@ -465,6 +465,8 @@ def load_and_verify_contribution(
         if not torch.isfinite(tensor).all():
             raise ValueError(f"contribution tensor contains a non-finite value: {name}")
     actual_norm = _global_l2_norm(updates)
+    if actual_norm > max_update_norm:
+        raise ValueError("measured contribution norm exceeds the configured limit")
     if not math.isclose(actual_norm, declared_norm, rel_tol=1e-5, abs_tol=1e-8):
         raise ValueError("contribution update norm does not match the signed manifest")
 
@@ -499,6 +501,38 @@ def _validation_loss(
     if not total_tokens or not math.isfinite(total_loss):
         raise ValueError("evaluation produced an invalid loss")
     return total_loss / total_tokens
+
+
+def evaluate_individual(base_run: Path, bundle: Path, parent: str, datasets: list[Path],
+                        agent: str, contribution: str, max_norm: float, minimum: float) -> list[dict]:
+    """Apply one authenticated delta to a fresh parent and score every pinned holdout."""
+    _, metadata = read_checkpoint_metadata(base_run)
+    config = ModelConfig.from_dict(metadata["model_config"])
+    tokenizer = ByteBPETokenizer.load(base_run / "tokenizer.json")
+    model = VelveteenLM(config).cpu()
+    load_checkpoint(base_run, model, expected_tokenizer_id=tokenizer.tokenizer_id)
+    state = model.state_dict()
+    verified = load_and_verify_contribution(
+        bundle, expected_parent_id=parent, expected_model_config_hash=sha256_bytes(canonical_json(config.to_dict())),
+        expected_architecture_version=config.architecture_version, expected_tokenizer_id=tokenizer.tokenizer_id,
+        expected_context_length=config.context_length, base_state=state, max_update_norm=max_norm,
+    )
+    if verified.manifest["agent_id"] != agent or verified.manifest["contribution_id"] != contribution:
+        raise ValueError("signed bundle identity differs from the round entry")
+    holdouts = [load_prepared_dataset(path) for path in datasets]
+    if verified.manifest["dataset_id"] in {item.manifest["dataset_id"] for item in holdouts}:
+        raise ValueError("contribution training dataset overlaps the evaluation policy")
+    before = [_validation_loss(model, data, tokenizer) for data in holdouts]
+    model.load_state_dict({name: (value.double() + verified.updates[name].double()).to(value.dtype)
+                           for name, value in state.items()})
+    results = []
+    for index, data in enumerate(holdouts):
+        after = _validation_loss(model, data, tokenizer)
+        if before[index] - after < (minimum if index == 0 else 0):
+            raise ValueError(f"individual holdout {index + 1} rejected update: {before[index]:.7f} -> {after:.7f}")
+        results.append({"dataset_id": data.manifest["dataset_id"], "parent_loss": before[index],
+                        "candidate_loss": after})
+    return results
 
 
 def aggregate_contributions(

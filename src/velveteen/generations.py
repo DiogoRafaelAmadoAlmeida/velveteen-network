@@ -61,11 +61,15 @@ def model_identity(run: Path, parent: str | None = None) -> dict[str, Any]:
     }
 
 
-def sign_approval(manifest: dict[str, Any], identity: Path, losses: list[dict[str, Any]]) -> dict[str, Any]:
+def sign_approval(manifest: dict[str, Any], identity: Path, losses: list[dict[str, Any]],
+                  individual: dict | None = None) -> dict[str, Any]:
     key = load_identity(identity)
     public = public_key_bytes(key)
     statement = {"manifest": manifest, "losses": losses}
+    if individual is not None:
+        statement["individual"] = individual
     return {
+        **({"individual": individual} if individual is not None else {}),
         "public_key": public.hex(), "losses": losses,
         "signature": key.sign(APPROVAL_DOMAIN + canonical_json(statement)).hex(),
     }
@@ -74,8 +78,10 @@ def sign_approval(manifest: dict[str, Any], identity: Path, losses: list[dict[st
 def verify_approval_signature(manifest: dict[str, Any], approval: dict[str, Any]) -> str:
     public = bytes.fromhex(approval["public_key"])
     signer = agent_id_from_public_key(public)
-    verify_signature(public, bytes.fromhex(approval["signature"]),
-                     APPROVAL_DOMAIN + canonical_json({"manifest": manifest, "losses": approval["losses"]}))
+    statement = {"manifest": manifest, "losses": approval["losses"]}
+    if "individual" in approval:
+        statement["individual"] = approval["individual"]
+    verify_signature(public, bytes.fromhex(approval["signature"]), APPROVAL_DOMAIN + canonical_json(statement))
     return signer
 
 
@@ -92,19 +98,26 @@ def verify_approvals(
         agent = verify_approval_signature(manifest, approval)
         if agent not in members or agent in approved:
             raise ValueError("unknown or duplicate validator")
-        losses = approval["losses"]
         expected = manifest["evaluation_dataset_ids"]
-        if not expected or len(losses) != len(expected):
-            raise ValueError("missing evaluation results")
-        for index, (loss, dataset) in enumerate(zip(losses, expected, strict=True)):
-            before, after = loss["parent_loss"], loss["candidate_loss"]
-            if loss["dataset_id"] != dataset or not all(
-                type(value) in (float, int) and math.isfinite(value) and value >= 0
-                for value in (before, after)
-            ):
-                raise ValueError("invalid evaluation evidence")
-            if (index == 0 and before - after < 1e-6) or (index > 0 and after > before):
-                raise ValueError("candidate failed the improvement or historical regression gate")
+        minimum = manifest.get("round_policy", {}).get("min_improvement", 1e-6)
+        evidence = [approval["losses"]]
+        if "round_policy" in manifest:
+            ids = {row["contribution_id"] for row in manifest["contributors"]}
+            if set(approval.get("individual", {})) != ids:
+                raise ValueError("missing independent contribution evaluations")
+            evidence.extend(approval["individual"].values())
+        for losses in evidence:
+            if not expected or len(losses) != len(expected):
+                raise ValueError("missing evaluation results")
+            for index, (loss, dataset) in enumerate(zip(losses, expected, strict=True)):
+                before, after = loss["parent_loss"], loss["candidate_loss"]
+                if loss["dataset_id"] != dataset or not all(
+                    type(value) in (float, int) and math.isfinite(value) and value >= 0
+                    for value in (before, after)
+                ):
+                    raise ValueError("invalid evaluation evidence")
+                if before - after < (minimum if index == 0 else 0):
+                    raise ValueError("candidate failed the improvement or historical regression gate")
         approved.add(agent)
 
 
@@ -137,7 +150,7 @@ class ActiveModelRegistry:
         finally:
             Path(name).unlink(missing_ok=True)
 
-    def initialize(self, seed_run: Path, members: set[str], evaluation_dataset_ids: list[str]) -> dict[str, Any]:
+    def initialize(self, seed_run: Path, members: set[str], evaluation_dataset_ids: list[str], *, round_policy=None) -> dict[str, Any]:
         if len(members) != 2 or not all(_id(member) for member in members):
             raise ValueError("pilot policy requires two trusted validator IDs")
         if not evaluation_dataset_ids or len(set(evaluation_dataset_ids)) != len(evaluation_dataset_ids) or not all(
@@ -151,15 +164,18 @@ class ActiveModelRegistry:
                 raise FileExistsError("active registry already exists")
             seed = {**model_identity(seed_run), "run": str(seed_run.resolve()), "generation": 0}
             state = {
+                **({"round_policy": round_policy.export()} if round_policy else {}),
                 "version": 1, "members": sorted(members), "evaluation_dataset_ids": evaluation_dataset_ids,
                 "seed": seed, "active": seed, "previous": None, "history": [],
             }
             self._write(state)
             return state
 
-    def evaluate_and_sign(self, run: Path, identity_path: Path, datasets: list[Path], contributions: list[Path], *, network_parent_id: str | None = None) -> dict[str, Any]:
+    def evaluate_and_sign(self, run: Path, identity_path: Path, datasets: list[Path], contributions: list[Path], *, network_parent_id: str | None = None,
+                          selected: dict[str, str] | None = None) -> dict[str, Any]:
         from .dataset import load_prepared_dataset
-        from .federation import _validation_loss, aggregate_contributions
+        from .federation import _validation_loss, aggregate_contributions, evaluate_individual
+        from .synchronization import DYNAMIC_POLICY, SyncPolicy
 
         with self.lock_path.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -174,7 +190,22 @@ class ActiveModelRegistry:
             _, metadata = read_checkpoint_metadata(run)
             round_manifest = json.loads((run / "round_manifest.json").read_text(encoding="utf-8"))
             contributors = round_manifest["contributors"]
-            if len(contributors) != 2 or {row["agent_id"] for row in contributors} != set(state["members"]):
+            policy = SyncPolicy.from_registry(state)
+            individual = None
+            if policy.rounds:
+                if (selected is None or not 2 <= len(selected) <= policy.rounds.max_contributors
+                        or len(contributors) != len(selected)
+                        or {row["agent_id"]: row["contribution_id"] for row in contributors} != selected):
+                    raise ValueError("candidate differs from the agreed round selection")
+                individual = {}
+                for bundle in contributions:
+                    contribution = json.loads((bundle / "manifest.json").read_text())
+                    agent = contribution["agent_id"]
+                    cid = selected[agent]
+                    individual[cid] = evaluate_individual(Path(active["run"]), bundle, active["model_id"],
+                                                          datasets, agent, cid, policy.rounds.max_update_norm,
+                                                          policy.rounds.min_improvement)
+            elif len(contributors) != 2 or {row["agent_id"] for row in contributors} != set(state["members"]):
                 raise ValueError("candidate round must contain both trusted contributors")
             if (
                 metadata["parent_checkpoint_ids"] != [active["checkpoint_id"]]
@@ -193,7 +224,8 @@ class ActiveModelRegistry:
                 rebuilt = Path(directory) / "candidate"
                 aggregate_contributions(
                     base_run=Path(active["run"]), contribution_dirs=contributions,
-                    trusted_agent_ids=set(state["members"]), evaluation_dataset_dir=datasets[0],
+                    trusted_agent_ids=set(selected) if policy.rounds else set(state["members"]), evaluation_dataset_dir=datasets[0],
+                    max_update_norm=policy.rounds.max_update_norm if policy.rounds else 10.0,
                     output_dir=rebuilt, max_regression=0, network_parent_id=network_parent_id,
                 )
                 rebuilt_manifest = json.loads((rebuilt / "round_manifest.json").read_text(encoding="utf-8"))
@@ -211,13 +243,14 @@ class ActiveModelRegistry:
             for index, dataset in enumerate(prepared):
                 before = _validation_loss(parent_model, dataset, tokenizer)
                 after = _validation_loss(model, dataset, tokenizer)
-                if (index == 0 and before - after < 1e-6) or (index > 0 and after > before):
+                if (index == 0 and before - after < (policy.rounds.min_improvement if policy.rounds else 1e-6)) or (index > 0 and after > before):
                     raise ValueError(f"evaluation dataset {index + 1} rejected the candidate: {before:.6f} -> {after:.6f}")
                 losses.append({"dataset_id": dataset.manifest["dataset_id"],
                                "parent_loss": before, "candidate_loss": after})
             manifest = {
                 **{key: value for key, value in candidate.items() if key != "checkpoint_id"},
-                "policy": "unanimous-pilot-v1", "generation": active["generation"] + 1,
+                **({"round_policy": policy.rounds.export()} if policy.rounds else {}),
+                "policy": DYNAMIC_POLICY if policy.rounds else "unanimous-pilot-v1", "generation": active["generation"] + 1,
                 "evaluation_dataset_ids": state["evaluation_dataset_ids"],
                 "aggregation": round_manifest["method"],
                 "contributors": sorted(
@@ -232,7 +265,7 @@ class ActiveModelRegistry:
                 raise ValueError("validator already signed a different candidate for this parent")
             votes[vote_key] = vote
             self._write(state)
-            return {"manifest": manifest, "approval": sign_approval(manifest, identity_path, losses)}
+            return {"manifest": manifest, "approval": sign_approval(manifest, identity_path, losses, individual)}
 
     def activate(self, run: Path, manifest: dict[str, Any], approvals: list[dict[str, Any]]) -> dict[str, Any]:
         with self.lock_path.open("a") as lock:
@@ -257,8 +290,7 @@ class ActiveModelRegistry:
             identity = model_identity(run, parent)
             _, metadata = read_checkpoint_metadata(run)
             if (
-                manifest.get("policy") != "unanimous-pilot-v1"
-                or manifest.get("generation") != active["generation"] + 1
+                manifest.get("generation") != active["generation"] + 1
                 or manifest.get("evaluation_dataset_ids") != state["evaluation_dataset_ids"]
                 or any(manifest.get(field) != value for field, value in identity.items() if field != "checkpoint_id")
                 or identity["architecture"] != active["architecture"]
@@ -266,13 +298,8 @@ class ActiveModelRegistry:
                 or metadata["parent_checkpoint_ids"] != [active["checkpoint_id"]]
             ):
                 raise ValueError("candidate does not match the active lineage and evaluation policy")
-            contributors = manifest.get("contributors", [])
-            if (manifest.get("aggregation") != "uniform-mean-model-delta-v1"
-                    or len(contributors) != 2
-                    or {row["agent_id"] for row in contributors} != set(state["members"])
-                    or any(not _id(row["contribution_id"]) for row in contributors)
-                    or len({row["contribution_id"] for row in contributors}) != 2):
-                raise ValueError("invalid candidate contribution lineage")
+            from .synchronization import SyncPolicy
+            SyncPolicy.from_registry(state).check_manifest(manifest, active)
             verify_approvals(manifest, approvals, set(state["members"]))
             selected = {**identity, "run": str(run.resolve()), "generation": manifest["generation"]}
             state["history"].append({"action": "activate", "from": parent, "model": selected,

@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import torch
 
+from .identity import agent_id_from_public_key
 from .checkpoint import load_checkpoint, read_checkpoint_metadata
 from .config import ModelConfig, TrainingConfig
 from .generations import ActiveModelRegistry
@@ -677,6 +678,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             return {
                 "status": "online",
                 "connected_nodes": count,
+                "connected_validators": data.get("connected_validators"),
+                "connected_contributors": data.get("connected_contributors"),
                 "checkpoint_id": checkpoint_id,
                 "updated_at_unix_seconds": updated,
             }
@@ -776,6 +779,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "history": [
                     {"action": event["action"], "generation": event["model"]["generation"],
                      "model_id": event["model"]["model_id"],
+                     "contributors": event.get("manifest", {}).get("contributors", []),
+                     "evaluations": [{"validator": agent_id_from_public_key(bytes.fromhex(vote["public_key"])),
+                                      "individual": vote.get("individual", {}), "aggregate": vote["losses"]}
+                                     for vote in event.get("approvals", [])],
                      "losses": [vote["losses"] for vote in event.get("approvals", [])]}
                     for event in state["history"]
                 ],

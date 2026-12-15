@@ -19,7 +19,7 @@ jobs:
   native-peer-exchange:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 100
+    timeout-minutes: 200
     permissions:
       contents: read
       actions: read
@@ -164,6 +164,15 @@ jobs:
       - name: Run three controlled local generation rounds
         run: .venv/bin/python scripts/ci/run_controlled_generations.py
 
+      - name: Verify dynamic contributor integration across native conductors
+        shell: bash
+        env:
+          SIDE: ${{ runner.os == 'Linux' && 'first' || 'second' }}
+          OMP_NUM_THREADS: 1
+        run: |
+          export VELVETEEN_E2E_NETWORK_SEED="${VELVETEEN_E2E_NETWORK_SEED}-dynamic"
+          .venv/bin/python scripts/ci/run_dynamic_contributors.py --side "$SIDE"
+
       - name: Save the resolved dependency report
         if: always()
         uses: actions/upload-artifact@v4
@@ -179,6 +188,7 @@ jobs:
           path: |
             artifacts/network-learning-lineage.json
             artifacts/network-sync-recovery.json
+            artifacts/dynamic-rounds.json
           if-no-files-found: error
 
   compare-learning-lineage:
@@ -208,5 +218,14 @@ jobs:
                       raise SystemExit("observer recovered different canonical weights")
               if result["bytes"] <= 0 or result["duration_seconds"] <= 0:
                   raise SystemExit("missing recovery transfer metrics")
-          print(json.dumps({"lineage": first, "recovery": recovery}, indent=2))
+          dynamic = [json.loads(p.with_name("dynamic-rounds.json").read_text()) for p in reports]
+          manifests = [entry["manifest"] for entry in dynamic[0]["generations"]]
+          if len(manifests) != 8 or manifests != [entry["manifest"] for entry in dynamic[1]["generations"]]:
+              raise SystemExit("native validators disagree on dynamic lineage or contribution sets")
+          for peer in dynamic:
+              if (peer["observer_final"] != manifests[-1]["model_id"]
+                      or peer["v4_with_contributor"] != manifests[3]["weight_hash"]
+                      or peer["v4_without_contributor"] == manifests[3]["weight_hash"]):
+                  raise SystemExit("missing observer convergence or third-party weight influence")
+          print(json.dumps({"lineage": first, "recovery": recovery, "dynamic": dynamic}, indent=2))
           PY

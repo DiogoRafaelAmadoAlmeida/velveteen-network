@@ -448,7 +448,17 @@ async function refreshLearning() {
   }
   if (data.parent_model_id) parts.push(`parent ${data.parent_model_id.slice(0, 19)}…`);
   if (loss) parts.push(`loss ${loss.parent_loss.toFixed(4)} → ${loss.candidate_loss.toFixed(4)}`);
-  if (Number.isInteger(worker?.contributions)) parts.push(`${worker.contributions}/2 contributions`);
+  if (worker?.participant_role) parts.push(worker.participant_role);
+  if (Number.isInteger(data.network?.connected_validators)) parts.push(`${data.network.connected_validators} validators online`);
+  if (Number.isInteger(data.network?.connected_contributors)) parts.push(`${data.network.connected_contributors} current-round contributors online`);
+  if (worker?.contribution_id) parts.push(`Published ${worker.contribution_id}`);
+  const entries = Object.entries(worker?.entries || {});
+  if (entries.length) {
+    parts.push(`${entries.length} discovered`);
+    for (const status of ["awaiting_evaluation", "accepted", "rejected", "excluded"]) {
+      parts.push(`${entries.filter(([, entry]) => entry.status === status).length} ${status.replaceAll("_", " ")}`);
+    }
+  }
   if (Number.isInteger(worker?.approvals)) parts.push(`${worker.approvals}/2 approvals`);
   if (data.history.at(-1)?.action === "rollback") parts.push("rolled back");
   parts.push(learningPaused ? "paused" : phase);
@@ -459,14 +469,25 @@ async function refreshLearning() {
   learningStatus.textContent = parts.join(" · ");
   const history = document.querySelector("#generation-history");
   const historyText = document.querySelector("#generation-history-text");
-  history.hidden = accepted.length === 0;
+  history.hidden = accepted.length === 0 && entries.length === 0;
   historyText.textContent = [
     `Local model ${data.model_id || "pending"}`,
     `Local checkpoint ${data.checkpoint_id || "pending"}`,
     `Verified network model ${sync?.model_id || "pending"}`,
+    ...entries.map(([id, entry]) => `${id} · ${entry.status.replaceAll("_", " ")} · ${entry.reason || (entry.losses || []).map(loss => loss.candidate_loss.toFixed(6)).join(", ")}`),
     ...accepted.map(event => {
       const value = event.losses?.[0]?.[0]?.candidate_loss;
-      return `Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`;
+      const details = [`Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`];
+      for (const update of event.contributors || []) {
+        details.push(`Incorporated ${update.contribution_id} from ${update.agent_id}`);
+      }
+      for (const vote of event.evaluations || []) {
+        details.push(`Validator ${vote.validator} · aggregate losses ${vote.aggregate.map(x => x.candidate_loss.toFixed(6)).join(", ")}`);
+        for (const [id, results] of Object.entries(vote.individual)) {
+          details.push(`${id} · ${results.map(x => x.parent_loss.toFixed(6) + " → " + x.candidate_loss.toFixed(6)).join(", ")}`);
+        }
+      }
+      return details.join("\n");
     }),
   ].join("\n");
 }

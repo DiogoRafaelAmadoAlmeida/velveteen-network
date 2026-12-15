@@ -551,6 +551,8 @@ def _write_network_status(
     connected_nodes: int,
     poll_interval: int,
     online: bool = True,
+    connected_validators: int | None = None,
+    connected_contributors: int | None = None,
 ) -> None:
     path = Path(status_file).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -559,6 +561,7 @@ def _write_network_status(
     now = int(time.time())
     payload = {
         "schema_version": 1,
+        "connected_validators": connected_validators, "connected_contributors": connected_contributors,
         "checkpoint_id": checkpoint_id,
         "connected_nodes": connected_nodes if online else 0,
         "updated_at_unix_seconds": now,
@@ -1099,6 +1102,16 @@ def run_peer_node(
         if not _is_sha256_id(base_checkpoint_id):
             raise ValueError("base checkpoint metadata contains an invalid checkpoint ID")
 
+    if synchronization and synchronization.policy.rounds:
+        # Validators fetch every registered author's updates. A contributor
+        # only needs to serve its own files to the two enrolled validators.
+        if learning and learning.validator:
+            trusted_agent_ids = set()
+            open_network = True
+        else:
+            trusted_agent_ids = set(synchronization.policy.members) - {own_agent_id}
+        max_update_norm = synchronization.policy.rounds.max_update_norm
+
     records = holochain.list_peer_profiles()
     if synchronization is not None:
         bindings = {binding["holochain_agent_pubkey"] for record in records if isinstance(record, dict)
@@ -1202,6 +1215,8 @@ def run_peer_node(
                 )
                 if synchronization is not None:
                     active = synchronization.tick(holochain)
+                    if learning and learning.dynamic and not learning.validator:
+                        synchronization.participant_role = "training contributor"
                     if active is None:
                         _write_network_status(network_status_file, checkpoint_id=base_checkpoint_id,
                                               connected_nodes=1 + len(connected), poll_interval=poll_interval)
@@ -1226,11 +1241,16 @@ def run_peer_node(
                     checkpoint_id=base_checkpoint_id,
                     connected_nodes=1 + len(connected),
                     poll_interval=poll_interval,
+                    connected_validators=(len((connected | {own_agent_id}) & synchronization.policy.members)
+                                          if synchronization else None),
+                    connected_contributors=(len((connected | {own_agent_id}) & learning.contributor_ids)
+                                            if learning and learning.dynamic else None),
                 )
                 if inbox is None:
                     raise RuntimeError("no verified checkpoint is available")
                 inbox.store.refresh()
-                if trusted_agent_ids or open_network:
+                if (trusted_agent_ids or open_network) and not (synchronization and synchronization.policy.rounds
+                                                               and not (learning and learning.validator)):
                     sync_result = sync_contributions(
                         base_run=base_run,
                         identity_path=identity_path,

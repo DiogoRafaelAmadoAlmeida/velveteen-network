@@ -27,6 +27,12 @@ def _parser() -> argparse.ArgumentParser:
     initialize.add_argument("--seed-run", type=Path, required=True)
     initialize.add_argument("--member", action="append", required=True)
     initialize.add_argument("--evaluation-dataset", type=Path, action="append", required=True)
+    initialize.add_argument("--dynamic-contributors", action="store_true", help="accept independently evaluated registered contributors")
+    initialize.add_argument("--round-seconds", type=int, default=120)
+    initialize.add_argument("--round-max-contributors", type=int, default=8)
+    initialize.add_argument("--round-min-improvement", type=float, default=1e-6)
+    initialize.add_argument("--round-max-update-norm", type=float, default=10.0)
+    initialize.add_argument("--round-max-age", type=int, default=86400)
     actions.add_parser("status")
     actions.add_parser("export-sync-policy")
     evaluate = actions.add_parser("evaluate")
@@ -193,6 +199,7 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--learning-dataset", type=Path, help="opt in to training and sharing updates automatically")
     run_peer.add_argument("--learning-evaluation", type=Path, action="append", default=[])
     run_peer.add_argument("--learning-root", type=Path, default=Path("artifacts/learning"))
+    run_peer.add_argument("--learning-storage-mib", type=int, default=512)
     run_peer.add_argument("--learning-steps", type=int, default=5)
     run_peer.add_argument("--learning-threads", type=int, default=2)
     run_peer.add_argument("--learning-rounds", type=int, default=3)
@@ -338,9 +345,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         registry = ActiveModelRegistry(args.registry)
         if args.generation_action == "init":
+            from .synchronization import RoundPolicy
+            policy = RoundPolicy(args.round_max_contributors, args.round_min_improvement, args.round_max_update_norm,
+                                 args.round_seconds, args.round_max_age) if args.dynamic_contributors else None
             result = registry.initialize(args.seed_run, set(args.member), [
                 load_prepared_dataset(path).manifest["dataset_id"] for path in args.evaluation_dataset
-            ])
+            ], round_policy=policy)
         elif args.generation_action == "status":
             result = registry.read()
         elif args.generation_action == "export-sync-policy":
@@ -523,8 +533,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     args.learning_evaluation, args.learning_root, args.learning_steps,
                                     args.learning_threads, args.learning_rounds, args.learning_cooldown,
                                     args.learning_training_timeout,
-                                    sync_policy=synchronization.policy if synchronization else None)
-                if set(args.trusted_agents) != learning.members - {learning.agent}:
+                                    sync_policy=synchronization.policy if synchronization else None, storage_mib=args.learning_storage_mib)
+                if not learning.dynamic and set(args.trusted_agents) != learning.members - {learning.agent}:
                     parser.error("peer allowlist must match the learning registry membership")
             run_peer_node(
                 identity_path=args.identity,

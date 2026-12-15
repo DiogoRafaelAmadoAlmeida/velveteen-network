@@ -1,0 +1,139 @@
+"""Close a contribution window with one signed inventory from each validator."""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+
+from cryptography.exceptions import InvalidSignature
+
+from .checkpoint_sync import _durable_json
+from .dataset import canonical_json
+from .federation import evaluate_individual
+from .generations import _id
+from .identity import agent_id_from_public_key, load_identity, public_key_bytes, verify_signature
+from .peer_transport import _bundle_manifest, _check_holochain_contribution
+
+DOMAIN = b"velveteen-round-inventory-v1\n"
+
+
+def read_inventories(rows, parent, profiles, members, policy):
+    inventories = {}
+    if len(rows) >= 128:
+        raise ValueError("round vote index saturated")
+    for record in rows:
+        try:
+            envelope = json.loads(record["envelope_json"])
+            body = envelope["inventory"]
+            public = bytes.fromhex(envelope["public_key"])
+            signer = agent_id_from_public_key(public)
+            if (signer not in members or record["author"] != profiles[signer]["holochain_agent_pubkey"]
+                    or body["parent"] != parent or body["policy"] != policy.export()):
+                continue
+            verify_signature(public, bytes.fromhex(envelope["signature"]), DOMAIN + canonical_json(body))
+            offers = body["accepted"]
+            if (not isinstance(offers, dict) or len(offers) > policy.max_contributors
+                    or any(not _id(a) or not _id(c) for a, c in offers.items())
+                    or len(set(offers.values())) != len(offers)):
+                continue
+        except (KeyError, TypeError, ValueError, InvalidSignature):
+            continue
+        if signer in inventories and inventories[signer] != offers:
+            raise ValueError("validator signed conflicting round inventories")
+        inventories[signer] = offers
+    return inventories
+
+
+def select_round(worker, client, shared: Path, root: Path, active, profiles):
+    """Only entries independently accepted by both signers can enter a candidate."""
+    policy = worker.policy.rounds
+    parent = active["model_id"]
+    ballot = root / "inventory.json"
+    journal = root / "evaluations.json"
+    audit = json.loads(journal.read_text()) if journal.exists() else {"opened": time.time(), "entries": {}}
+    entries = audit["entries"]
+    records = client.list_contributions(parent)
+    indexed = {}
+    for row in records:
+        entry = row["contribution"]
+        agent, cid = entry["agent_id"], entry["contribution_id"]
+        if not _id(cid) or not _id(agent):
+            continue
+        if agent not in profiles or row["holochain_agent_pubkey"] != profiles[agent]["holochain_agent_pubkey"]:
+            continue
+        indexed.setdefault(agent, {})[cid] = row
+    worker.contributor_ids = set(indexed)
+    if not ballot.exists():
+        for agent, updates in sorted(indexed.items()):
+            for cid, record in sorted(updates.items()):
+                result = entries.setdefault(cid, {"agent": agent, "status": "awaiting_evaluation"})
+                if len(updates) > 1:
+                    result.update(status="rejected", reason="multiple distinct updates from this identity for one parent")
+                    continue
+                if result["status"] in {"accepted", "rejected"}:
+                    continue
+                path = shared / cid[7:]
+                if not path.is_dir():
+                    continue
+                try:
+                    manifest = _bundle_manifest(path, verify_delta=False)
+                    _check_holochain_contribution(record, manifest, profiles[agent])
+                    created = datetime.fromisoformat(manifest["created_utc"])
+                    if created.tzinfo is None or not -300 <= time.time() - created.timestamp() <= policy.max_age_seconds:
+                        raise ValueError("signed contribution timestamp outside the allowed window")
+                    losses = evaluate_individual(Path(active["run"]), path, parent, worker.evaluation,
+                                                 agent, cid, policy.max_update_norm, policy.min_improvement)
+                    result.update(status="accepted", losses=losses)
+                except (ValueError, KeyError, TypeError, OverflowError, OSError, InvalidSignature) as exc:
+                    result.update(status="rejected", reason=str(exc)[:240])
+        _durable_json(journal, audit)
+    rows = client.call("list-generation-votes", parent_model_id=parent)
+    known = read_inventories(rows, parent, profiles, worker.members, policy)
+    if not ballot.exists() and worker.agent not in known:
+        accepted = {entry["agent"]: cid for cid, entry in entries.items() if entry["status"] == "accepted"}
+        # Open the collection period after a viable set is available. This gives
+        # peers a full interval even when bootstrap or weight transfer was slow.
+        if len(accepted) >= 2 and "ready" not in audit:
+            audit["ready"] = time.time()
+            _durable_json(journal, audit)
+        if len(accepted) < 2 or time.time() < audit.get("ready", time.time()) + policy.collection_seconds:
+            worker._status("collecting", contributions=len(entries), entries=entries)
+            return None
+        # One equal-weight update per identity. Prefer the pilot validators in
+        # a full round, then order external identities by their public ID.
+        order = sorted(accepted, key=lambda a: (a not in worker.members, a))
+        offers = {agent: accepted[agent] for agent in order[:policy.max_contributors]}
+        for agent in order[policy.max_contributors:]:
+            entries[accepted[agent]].update(status="excluded", reason="round contributor limit")
+        body = {"parent": parent, "policy": policy.export(), "accepted": offers}
+        key = load_identity(worker.identity)
+        _durable_json(ballot, {"inventory": body, "public_key": public_key_bytes(key).hex(),
+                               "signature": key.sign(DOMAIN + canonical_json(body)).hex()})
+    if ballot.exists():
+        envelope = json.loads(ballot.read_text())
+        if worker.agent in known and known[worker.agent] != envelope["inventory"]["accepted"]:
+            raise ValueError("saved inventory conflicts with published inventory")
+        if worker.agent not in known:
+            client.call("publish-generation-vote", vote={"parent_model_id": parent,
+                        "envelope_json": canonical_json(envelope).decode()})
+        known[worker.agent] = envelope["inventory"]["accepted"]
+    for agent, updates in indexed.items():
+        for cid in updates:
+            entries.setdefault(cid, {"agent": agent, "status": "excluded", "reason": "arrived after local round close"})
+    for result in entries.values():
+        if result["status"] == "awaiting_evaluation":
+            result.update(status="excluded", reason="artifact unavailable at local round close")
+    if set(known) != worker.members:
+        _durable_json(journal, audit)
+        worker._status("waiting_for_inventory", contributions=len(entries), entries=entries)
+        return None
+    left, right = known.values()
+    selected = {agent: cid for agent, cid in sorted(left.items()) if right.get(agent) == cid}
+    for cid, result in entries.items():
+        if result["status"] == "accepted" and cid not in selected.values():
+            result.update(status="excluded", reason="outside the intersection of signed validator inventories")
+    _durable_json(journal, audit)
+    worker._status("evaluating_candidate" if len(selected) >= 2 else "round_blocked",
+                   entries=entries, contributions=len(selected))
+    return selected if len(selected) >= 2 else None

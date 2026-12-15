@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,31 @@ from .dataset import canonical_json, sha256_bytes
 from .generations import MODEL_ID_VERSION, _id, verify_approval_signature, verify_approvals
 
 MAX_GENERATIONS = 256
+DYNAMIC_POLICY = "registered-contributors-unanimous-v1"
+MAX_ROUND_MEMBERS = 8
+
+
+@dataclass(frozen=True)
+class RoundPolicy:
+    max_contributors: int = 8
+    min_improvement: float = 1e-6
+    max_update_norm: float = 10.0
+    collection_seconds: int = 120
+    max_age_seconds: int = 86400
+
+    def __post_init__(self):
+        if (type(self.max_contributors) is not int or not 2 <= self.max_contributors <= MAX_ROUND_MEMBERS
+                or type(self.collection_seconds) is not int or not 15 <= self.collection_seconds <= 86400
+                or type(self.max_age_seconds) is not int or not self.collection_seconds <= self.max_age_seconds <= 604800
+                or any(type(x) not in (int, float) or not math.isfinite(x)
+                       for x in (self.min_improvement, self.max_update_norm))
+                or self.min_improvement < 1e-6 or self.max_update_norm <= 0):
+            raise ValueError("invalid dynamic contribution policy limits")
+
+    def export(self):
+        return vars(self).copy()
+
+
 IDENTITY_FIELDS = ("version", "architecture", "tokenizer_id", "weight_hash", "parent_model_id")
 
 
@@ -25,11 +51,14 @@ class SyncPolicy:
     members: frozenset[str]
     evaluation_datasets: tuple[str, ...]
 
+    rounds: RoundPolicy | None = None
+
     @classmethod
     def from_registry(cls, state: dict[str, Any]) -> SyncPolicy:
         seed = state["seed"]
         return cls.parse({
-            "schema": 1,
+            "schema": 2 if "round_policy" in state else 1,
+            **({"round_policy": state["round_policy"]} if "round_policy" in state else {}),
             "seed": {key: seed[key] for key in (*IDENTITY_FIELDS, "model_id", "generation")},
             "members": state["members"],
             "evaluation_dataset_ids": state["evaluation_dataset_ids"],
@@ -40,14 +69,15 @@ class SyncPolicy:
         seed = raw["seed"]
         members = raw["members"]
         datasets = raw["evaluation_dataset_ids"]
-        if (raw.get("schema") != 1 or seed["version"] != MODEL_ID_VERSION or seed["generation"] != 0
+        if (raw.get("schema") not in (1, 2) or (raw["schema"] == 2) != ("round_policy" in raw) or seed["version"] != MODEL_ID_VERSION or seed["generation"] != 0
                 or seed["parent_model_id"] is not None or not isinstance(seed["architecture"], dict)
                 or not _id(seed["tokenizer_id"]) or not _id(seed["weight_hash"]) or seed["model_id"] != _model_id(seed)
                 or not isinstance(members, list) or len(members) != 2 or not all(_id(x) for x in members)
                 or len(set(members)) != 2 or not isinstance(datasets, list) or not 1 <= len(datasets) <= 8
                 or not all(_id(x) for x in datasets) or len(set(datasets)) != len(datasets)):
             raise ValueError("invalid pinned synchronization policy")
-        return cls(seed, frozenset(members), tuple(datasets))
+        return cls(seed, frozenset(members), tuple(datasets),
+                   RoundPolicy(**raw["round_policy"]) if raw["schema"] == 2 else None)
 
     @classmethod
     def read(cls, path: Path) -> SyncPolicy:
@@ -58,12 +88,13 @@ class SyncPolicy:
         return cls.parse(json.loads(raw))
 
     def export(self) -> dict[str, Any]:
-        return {"schema": 1, "seed": self.seed, "members": sorted(self.members),
+        return {"schema": 2 if self.rounds else 1,
+                **({"round_policy": self.rounds.export()} if self.rounds else {}), "seed": self.seed, "members": sorted(self.members),
                 "evaluation_dataset_ids": list(self.evaluation_datasets)}
 
     def check_manifest(self, manifest: dict[str, Any], parent: dict[str, Any]) -> None:
         contributors = manifest["contributors"]
-        if (manifest["version"] != MODEL_ID_VERSION or manifest["policy"] != "unanimous-pilot-v1"
+        if (manifest["version"] != MODEL_ID_VERSION or manifest["policy"] != (DYNAMIC_POLICY if self.rounds else "unanimous-pilot-v1")
                 or type(manifest["generation"]) is not int or manifest["generation"] != parent["generation"] + 1
                 or manifest["parent_model_id"] != parent["model_id"]
                 or manifest["architecture"] != self.seed["architecture"]
@@ -71,9 +102,15 @@ class SyncPolicy:
                 or not _id(manifest["weight_hash"]) or manifest["model_id"] != _model_id(manifest)
                 or manifest["evaluation_dataset_ids"] != list(self.evaluation_datasets)
                 or manifest["aggregation"] != "uniform-mean-model-delta-v1"
-                or len(contributors) != 2 or {row["agent_id"] for row in contributors} != self.members
+                or not isinstance(contributors, list)
+                or not 2 <= len(contributors) <= (self.rounds.max_contributors if self.rounds else 2)
+                or not all(_id(row["agent_id"]) for row in contributors)
+                or len({row["agent_id"] for row in contributors}) != len(contributors)
+                or (not self.rounds and {row["agent_id"] for row in contributors} != self.members)
+                or (self.rounds and (manifest.get("round_policy") != self.rounds.export()
+                    or contributors != sorted(contributors, key=lambda row: row["agent_id"])))
                 or any(not _id(row["contribution_id"]) for row in contributors)
-                or len({row["contribution_id"] for row in contributors}) != 2):
+                or len({row["contribution_id"] for row in contributors}) != len(contributors)):
             raise ValueError("generation violates the pinned lineage or membership policy")
 
     def verify_chain(self, chain: list[dict[str, Any]]) -> dict[str, Any]:
@@ -88,12 +125,16 @@ class SyncPolicy:
         return parent
 
     def discover(self, client: Any, known: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        # Check each known edge for conflicting certificates too. DHT omissions cannot
-        # replace a previously verified child or roll the local participant backwards.
         self.verify_chain(known)
+        return self._walk(client, self.seed, known, MAX_GENERATIONS)
+
+    def discover_from(self, client, verified_parent):
+        """Check for a newer certificate immediately before a local publication."""
+        return self._walk(client, verified_parent, [], MAX_GENERATIONS)
+
+    def _walk(self, client, parent, known, limit):
         history = []
-        parent = self.seed
-        for depth in range(MAX_GENERATIONS + 1):
+        for depth in range(limit + 1):
             votes: dict[bytes, tuple[dict[str, Any], dict[str, Any]]] = {}
             rows = client.call("list-generation-votes", parent_model_id=parent["model_id"])
             if not isinstance(rows, list) or len(rows) >= 128:

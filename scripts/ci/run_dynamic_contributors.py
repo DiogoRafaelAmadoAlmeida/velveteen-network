@@ -1,0 +1,222 @@
+"""Exercise opt-in contribution rounds across independent Holochain conductors.
+
+Run once on each of two native hosts with the same private test network seed.
+The only prearranged inputs are the seed model, holdout and network settings.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import torch
+
+from run_native_peer_exchange import (
+    REPO_ROOT, issue_token, join_peer, sandbox_command, start_sandbox_process,
+    stop_sandbox_conductor, wait_for_port,
+)
+from velveteen.dataset import load_prepared_dataset, prepare_dataset
+from velveteen.federation import aggregate_contributions
+from velveteen.generations import ActiveModelRegistry, model_identity
+from velveteen.holochain_bridge import HolochainClient
+from velveteen.identity import create_identity
+from velveteen.peer_transport import _profile_map
+from velveteen.server import ModelRuntime
+from velveteen.synchronization import RoundPolicy, SyncPolicy
+
+
+def wait(description, predicate, timeout=1800):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(2)
+    raise TimeoutError(description)
+
+
+def dataset(root, label):
+    path = root / label
+    source = path.with_suffix(".txt")
+    source.write_text("\n\n".join(
+        f"{label} lesson {i}. A beacon signals a route through the harbour. "
+        f"The keeper lights the beacon when the ships come home. "
+        f"Ships follow the light towards shelter, and the keeper records the arrival in book {i}."
+        for i in range(12)))
+    prepare_dataset(source, path, f"Original harbour lesson fixture: {label}", "CC0-1.0")
+    return path
+
+
+class Node:
+    def __init__(self, path, port, seed):
+        self.path = path
+        (path / "conductors").mkdir(parents=True)
+        self.log = (path / "service.log").open("a")
+        self.registry = ActiveModelRegistry(path / "active.json")
+        self.key = path / "agent"
+        self.token = path / "token"
+        self.agent = create_identity(self.key)["agent_id"]
+        self.args = ["--admin-url", f"ws://127.0.0.1:{port}", "--app-url", f"ws://127.0.0.1:{port+1}",
+                     "--app-token-file", str(self.token)]
+        self.service = None
+        self.conductor = start_sandbox_process(sandbox_command(path, network_seed=seed, admin=port, app=port+1),
+                                               path, self.log)
+        try:
+            wait_for_port(self.conductor, port)
+            issue_token(self.token, admin=port, app=port+1)
+            join_peer(self.key, self.token, admin=port, app=port+1)
+        except BaseException:
+            self.close()
+            raise
+        self.client = HolochainClient(admin_url=self.args[1], app_url=self.args[3], token_file=self.token)
+        self.training = dataset(path, path.name + "-lessons")
+
+    def start(self, policy, limit, evaluation=None):
+        target = self.path / "policy.json"
+        target.write_text(json.dumps(policy.export()))
+        cmd = [sys.executable, "-m", "velveteen", "peer", "run", *self.args, "--identity", str(self.key),
+               "--active-registry", str(self.registry.path), "--sync-policy", str(target),
+               "--sync-dir", str(self.path / "cache"), "--shared-dir", str(self.path / "shared"),
+               "--incoming-dir", str(self.path / "incoming"), "--network-status-file", str(self.path / "network.json"),
+               "--learning-root", str(self.path / "rounds"), "--learning-dataset", str(self.training),
+               "--learning-threads", "1", "--learning-cooldown", "15", "--learning-rounds", str(limit),
+               "--poll-interval", "15"]
+        if evaluation:
+            cmd.extend(["--learning-evaluation", str(evaluation)])
+        self.service = subprocess.Popen(cmd, cwd=REPO_ROOT, stdout=self.log, stderr=subprocess.STDOUT,
+                                        start_new_session=True)
+
+    def state(self, generation):
+        if self.service is not None and self.service.poll() is not None:
+            raise RuntimeError(f"{self.path.name} peer exited. See {self.log.name}")
+        if self.registry.path.exists():
+            state = self.registry.read()
+            if state["active"]["generation"] >= generation:
+                return state
+        return None
+
+    def stop(self):
+        if self.service and self.service.poll() is None:
+            os.killpg(self.service.pid, signal.SIGINT)
+            try:
+                self.service.wait(timeout=45)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.service.pid, signal.SIGKILL)
+                self.service.wait()
+        self.service = None
+
+    def close(self):
+        self.stop()
+        stop_sandbox_conductor(self.conductor, self.path)
+        self.log.close()
+
+
+def run(root, port, side, seed, output):
+    nodes = []
+    def add(name, offset):
+        node = Node(root / (side + "-" + name), port + offset, seed)
+        nodes.append(node)
+        return node
+
+    try:
+        validator = add("validator", 0)
+        def two_members():
+            peers = _profile_map(validator.client.list_peer_profiles())
+            return set(peers) if len(peers) == 2 and validator.agent in peers else None
+        members = wait("both validator enrollments", two_members, 600)
+        holdout = dataset(root, "evaluation")
+        state = validator.registry.initialize(REPO_ROOT / "artifacts/seed-run", members,
+                    [load_prepared_dataset(holdout).manifest["dataset_id"]], round_policy=RoundPolicy(collection_seconds=60))
+        policy = SyncPolicy.from_registry(state)
+        validator.start(policy, 3, holdout)
+        wait("three approved learning rounds", lambda: validator.state(3))
+        print("Three automatically approved rounds", flush=True)
+        # Both validators wait at the same signed parent; the new nodes have no
+        # registry, seed checkpoint, local generation history or update bundles.
+        def join_contributor(generation):
+            node = add("contributor", 2)
+            assert not node.registry.path.exists()
+            node.start(policy, 0)
+            active = wait("new contributor synchronized", lambda: node.state(generation))["active"]
+            assert active["model_id"] == validator.registry.read()["active"]["model_id"]
+            runtime = ModelRuntime.load(Path(active["run"]))
+            runtime.generate("The beacon", max_new_tokens=1, temperature=1, top_k=1, top_p=1, seed=17)
+            wait("automatic publication after join", lambda: (node.path / "rounds" /
+                 active["model_id"][7:] / "published").exists())
+            return node
+
+        def advance(limit, external_count):
+            parent = validator.registry.read()["active"]["model_id"]
+            wait("both validators discover the new participants before the test releases the next round", lambda: len({
+                row["contribution"]["agent_id"] for row in validator.client.list_contributions(parent)
+            } - members) >= external_count)
+            validator.stop()
+            validator.start(policy, limit, holdout)
+            return wait(f"autonomous learning through generation {limit}", lambda: validator.state(limit))
+
+        contributor = join_contributor(3) if side == "first" else None
+        state = advance(4, 1)
+        v4 = state["history"][3]
+        ids = {row["agent_id"]: row["contribution_id"] for row in v4["manifest"]["contributors"]}
+        assert len(ids) == 3 and members <= ids.keys(), ids
+        third, = set(ids) - members
+        if contributor:
+            observed = wait("external participant activates V4", lambda: contributor.state(4))
+            assert third == contributor.agent and observed["active"]["weight_hash"] == v4["model"]["weight_hash"]
+        counter = root / "without-third"
+        base = state["history"][2]["model"]
+        aggregate_contributions(base_run=Path(base["run"]), contribution_dirs=[
+            validator.path / "shared" / ids[agent][7:] for agent in sorted(members)], trusted_agent_ids=members,
+            evaluation_dataset_dir=holdout, output_dir=counter, max_regression=0, network_parent_id=base["model_id"])
+        without = model_identity(counter, base["model_id"])["weight_hash"]
+        assert without != v4["model"]["weight_hash"]
+        print("V4 includes the third participant and has different weights from the counterfactual", flush=True)
+        if side == "second":
+            contributor = join_contributor(4)
+        state = advance(5, 2)
+        assert len(state["history"][4]["manifest"]["contributors"]) == 4
+        wait("contributor activates V5", lambda: contributor.state(5))
+        if side == "second":
+            contributor.stop()
+        # The fourth node misses two activations while the first external participant
+        # trains in every round. No participant IDs or trust files are changed.
+        state = advance(7, 1)
+        if side == "second":
+            contributor.start(policy, 0)
+        observed = wait("contributor catches up to V7", lambda: contributor.state(7))
+        assert observed["active"]["model_id"] == state["active"]["model_id"]
+        state = advance(8, 2)
+        observed = wait("all participants converge at V8", lambda: contributor.state(8))
+        assert observed["active"]["weight_hash"] == state["active"]["weight_hash"]
+        history = state["history"]
+        for index in ([3, 4, 5, 6, 7] if side == "first" else [4, 7]):
+            assert contributor.agent in {r["agent_id"] for r in history[index]["manifest"]["contributors"]}, index
+        report = {"platform": platform.platform(), "validator": validator.agent, "contributor": contributor.agent,
+                  "third_contributor": third, "v4_without_contributor": without, "v4_with_contributor": v4["model"]["weight_hash"],
+                  "observer_final": observed["active"]["model_id"],
+                  "generations": [{"manifest": e["manifest"], "approvals": e["approvals"]} for e in history]}
+        output.parent.mkdir(exist_ok=True, parents=True)
+        output.write_text(json.dumps(report, indent=2))
+        print("Verified external update influence and activation through V8", flush=True)
+    finally:
+        for node in reversed(nodes):
+            node.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--side", choices=["first", "second"], required=True)
+    parser.add_argument("--port", type=int, default=19080)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/dynamic-rounds.json"))
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    directory = Path(tempfile.mkdtemp(prefix="velveteen-rounds-" + args.side + "-"))
+    print(f"Disposable network resources: {directory}", flush=True)
+    run(directory, args.port, args.side, os.environ["VELVETEEN_E2E_NETWORK_SEED"], args.output)
