@@ -29,6 +29,27 @@ def _id(value: Any) -> bool:
     )
 
 
+def signing_record(identity: Path, parent: str, kind: str, value=None):
+    """Keep immutable choices beside the enrolled key across model-cache rebuilds."""
+    from .checkpoint_sync import _durable_json, _sync_directory
+    if not _id(parent) or kind not in {"inventory", "approval"}:
+        raise ValueError("invalid signing journal record")
+    directory = identity.resolve().with_name(identity.resolve().name + ".round-journal")
+    directory.mkdir(exist_ok=True, mode=0o700)
+    _sync_directory(directory.parent)
+    record = directory / (parent[7:] + "." + kind + ".json")
+    with (directory / "journal.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if record.exists():
+            existing = json.loads(record.read_text())
+            if value is not None and value != existing:
+                raise ValueError(f"validator already recorded a different {kind} for this parent")
+            return existing
+        if value is not None:
+            _durable_json(record, value)
+        return value
+
+
 def model_identity(run: Path, parent: str | None = None) -> dict[str, Any]:
     """Verify local artifacts and hash canonical weights separately from runtime metadata."""
     if parent is not None and not _id(parent):
@@ -168,6 +189,8 @@ class ActiveModelRegistry:
                 "version": 1, "members": sorted(members), "evaluation_dataset_ids": evaluation_dataset_ids,
                 "seed": seed, "active": seed, "previous": None, "history": [],
             }
+            from .synchronization import SyncPolicy
+            SyncPolicy.from_registry(state)
             self._write(state)
             return state
 
@@ -263,6 +286,8 @@ class ActiveModelRegistry:
             votes = state.setdefault("votes", {})
             if vote_key in votes and votes[vote_key] != vote:
                 raise ValueError("validator already signed a different candidate for this parent")
+            if policy.rounds:
+                signing_record(identity_path, active["model_id"], "approval", vote)
             votes[vote_key] = vote
             self._write(state)
             return {"manifest": manifest, "approval": sign_approval(manifest, identity_path, losses, individual)}

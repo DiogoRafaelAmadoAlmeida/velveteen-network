@@ -1,0 +1,113 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import torch
+from safetensors.torch import load_file, save_file
+
+from velveteen.checkpoint import save_checkpoint
+from velveteen.config import ModelConfig, TrainingConfig
+from velveteen.dataset import canonical_json, prepare_dataset, sha256_bytes
+from velveteen.federation import create_contribution, evaluate_individual
+from velveteen.generations import model_identity, signing_record
+from velveteen.identity import create_identity, load_identity
+from velveteen.model import VelveteenLM
+from velveteen.rounds import read_inventories, select_round
+from velveteen.synchronization import RoundPolicy
+from velveteen.tokenizer import ByteBPETokenizer
+
+
+def test_independent_gate_rejects_signed_harm_and_invalid_artifacts(tmp_path):
+    torch.set_num_threads(1)
+    torch.manual_seed(51)
+    tokenizer = ByteBPETokenizer.train(["Languages"], vocab_size=280)
+    config = ModelConfig(vocab_size=tokenizer.vocab_size, context_length=16, d_model=16, n_layers=1, n_heads=2)
+    model = VelveteenLM(config)
+    base = tmp_path / "seed"
+    tokenizer.save(base / "tokenizer.json")
+    data_id = "sha256:" + "1" * 64
+    save_checkpoint(base, model, torch.optim.AdamW(model.parameters()), torch.Generator(), 0, config, {},
+                    tokenizer.tokenizer_id, data_id, data_id, {}, [])
+    parent = model_identity(base)["model_id"]
+    key = tmp_path / "external"
+    agent = create_identity(key)["agent_id"]
+    datasets = []
+    for label in ("lessons", "holdout"):
+        source = tmp_path / (label + ".txt")
+        source.write_text("\n\n".join(f"{label} {i} " + "The beacon guides the keeper home. " * 7 for i in range(12)))
+        target = tmp_path / label
+        prepare_dataset(source, target, label, "CC0-1.0")
+        datasets.append(target)
+    bundle = tmp_path / "update"
+    cid = create_contribution(base_run=base, dataset_dir=datasets[0], identity_path=key, output_dir=bundle,
+                              training_config=TrainingConfig(steps=5, batch_size=2, num_threads=1, eval_batches=1),
+                              agent_name="test", network_parent_id=parent)["contribution_id"]
+
+    def evaluate(cid=cid, **overrides):
+        args = dict(base_run=base, bundle=bundle, parent=parent, datasets=datasets[1:], agent=agent,
+                    contribution=cid, max_norm=10, minimum=1e-6)
+        return evaluate_individual(**(args | overrides))
+
+    loss, = evaluate()
+    assert loss["candidate_loss"] < loss["parent_loss"]
+    for args, reason in (({"parent": data_id}, "parent"), ({"max_norm": 1e-8}, "norm"),
+                         ({"minimum": 8}, "holdout"), ({"agent": data_id}, "identity"),
+                         ({"datasets": datasets[:1]}, "overlaps")):
+        with pytest.raises(ValueError, match=reason):
+            evaluate(**args)
+    weights = bundle / "update.safetensors"
+    manifest_file = bundle / "manifest.json"
+    manifest = json.loads(manifest_file.read_text())
+    for name in ("contribution_id", "signature"):
+        manifest.pop(name)
+    tensors = {k: -v for k, v in load_file(str(weights)).items()}
+
+    def sign_modified():
+        save_file(tensors, str(weights))
+        manifest.update(delta_bytes=weights.stat().st_size, delta_sha256=sha256_bytes(weights.read_bytes()))
+        signature = load_identity(key).sign(canonical_json(manifest)).hex()
+        cid = "sha256:" + sha256_bytes(canonical_json({"manifest": manifest, "signature": signature}))
+        manifest_file.write_bytes(canonical_json({**manifest, "signature": signature, "contribution_id": cid}))
+        return cid
+
+    with pytest.raises(ValueError, match="individual holdout"):
+        evaluate(sign_modified())
+    next(iter(tensors.values())).flatten()[0] = float("nan")
+    bad = sign_modified()
+    with pytest.raises(ValueError, match="non-finite"):
+        evaluate(bad)
+    weights.write_bytes(weights.read_bytes() + b"bad")
+    with pytest.raises(ValueError, match="size|byte"):
+        evaluate(bad)
+
+
+def test_duplicate_ids_and_late_files_stay_out_of_inventory(tmp_path):
+    key = tmp_path / "validator"
+    agent = create_identity(key)["agent_id"]
+    policy = RoundPolicy(collection_seconds=15)
+    parent = "sha256:" + "a" * 64
+    other = "sha256:" + "e" * 64
+    profiles = {agent: {"holochain_agent_pubkey": "A"}, other: {"holochain_agent_pubkey": "B"}}
+    records = [{"holochain_agent_pubkey": "B", "contribution": {
+        "agent_id": other, "contribution_id": "sha256:" + digit * 64}} for digit in "12"]
+    client = SimpleNamespace(list_contributions=lambda parent: records, call=lambda *args, **kwargs: [])
+    worker = SimpleNamespace(policy=SimpleNamespace(rounds=policy), agent=agent, identity=key, members=set(profiles),
+                             transfer_errors={}, _status=lambda *args, **kwargs: None)
+    root = tmp_path / "round"
+    root.mkdir()
+    select_round(worker, client, tmp_path, root, {"model_id": parent}, profiles)
+    audit = json.loads((root / "evaluations.json").read_text())
+    assert len(audit["entries"]) == 2
+    assert all(r["status"] == "rejected" and "multiple" in r["reason"] for r in audit["entries"].values())
+    ballot = {"inventory": {"accepted": {}, "parent": parent, "policy": policy.export()}}
+    signing_record(key, parent, "inventory", ballot)
+    records.append({"holochain_agent_pubkey": "A", "contribution": {"agent_id": agent, "contribution_id": parent}})
+    select_round(worker, client, tmp_path, root, {"model_id": parent}, profiles)
+    assert json.loads((root / "evaluations.json").read_text())["entries"][parent]["reason"] == "arrived after local round close"
+    # Both registry and weight-cache loss leave the key-adjacent signing decision intact.
+    assert signing_record(key, parent, "inventory") == ballot
+    with pytest.raises(ValueError, match="different inventory"):
+        signing_record(key, parent, "inventory", {"different": True})
+    assert not read_inventories([{"author": "B", "envelope_json": json.dumps(ballot)}],
+                                parent, profiles, set(profiles), policy)

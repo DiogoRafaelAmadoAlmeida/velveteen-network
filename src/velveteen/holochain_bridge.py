@@ -161,6 +161,9 @@ class HolochainClient:
             **payload,
         })
 
+    def generation_page(self, parents: list[str], *, follow: bool):
+        return self.call("generation-page", parents=parents, follow=follow)
+
     def list_peer_profiles(self) -> list[dict[str, Any]]:
         # A restarted conductor can take time to reach peers for the DHT link read.
         for attempt in range(3):

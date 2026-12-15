@@ -199,6 +199,7 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--learning-dataset", type=Path, help="opt in to training and sharing updates automatically")
     run_peer.add_argument("--learning-evaluation", type=Path, action="append", default=[])
     run_peer.add_argument("--learning-root", type=Path, default=Path("artifacts/learning"))
+    run_peer.add_argument("--learning-memory-mib", type=int, default=1024, help="estimated tensor working-set limit")
     run_peer.add_argument("--learning-storage-mib", type=int, default=512)
     run_peer.add_argument("--learning-steps", type=int, default=5)
     run_peer.add_argument("--learning-threads", type=int, default=2)
@@ -533,7 +534,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     args.learning_evaluation, args.learning_root, args.learning_steps,
                                     args.learning_threads, args.learning_rounds, args.learning_cooldown,
                                     args.learning_training_timeout,
-                                    sync_policy=synchronization.policy if synchronization else None, storage_mib=args.learning_storage_mib)
+                                    sync_policy=synchronization.policy if synchronization else None, storage_mib=args.learning_storage_mib,
+                                    memory_mib=args.learning_memory_mib, retention=args.sync_retain)
                 if not learning.dynamic and set(args.trusted_agents) != learning.members - {learning.agent}:
                     parser.error("peer allowlist must match the learning registry membership")
             run_peer_node(

@@ -11,7 +11,7 @@ from cryptography.exceptions import InvalidSignature
 from .checkpoint_sync import _durable_json
 from .dataset import canonical_json
 from .federation import evaluate_individual
-from .generations import _id
+from .generations import _id, signing_record
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes, verify_signature
 from .peer_transport import _bundle_manifest, _check_holochain_contribution
 
@@ -50,6 +50,9 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
     policy = worker.policy.rounds
     parent = active["model_id"]
     ballot = root / "inventory.json"
+    recorded = signing_record(worker.identity, parent, "inventory")
+    if recorded is not None and not ballot.exists():
+        _durable_json(ballot, recorded)
     journal = root / "evaluations.json"
     audit = json.loads(journal.read_text()) if journal.exists() else {"opened": time.time(), "entries": {}}
     entries = audit["entries"]
@@ -75,6 +78,8 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
                     continue
                 path = shared / cid[7:]
                 if not path.is_dir():
+                    if cid in worker.transfer_errors:
+                        result["reason"] = worker.transfer_errors[cid]
                     continue
                 try:
                     manifest = _bundle_manifest(path, verify_delta=False)
@@ -84,20 +89,27 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
                         raise ValueError("signed contribution timestamp outside the allowed window")
                     losses = evaluate_individual(Path(active["run"]), path, parent, worker.evaluation,
                                                  agent, cid, policy.max_update_norm, policy.min_improvement)
-                    result.update(status="accepted", losses=losses)
+                    result.update(status="accepted", losses=losses, created=created.timestamp())
                 except (ValueError, KeyError, TypeError, OverflowError, OSError, InvalidSignature) as exc:
                     result.update(status="rejected", reason=str(exc)[:240])
         _durable_json(journal, audit)
     rows = client.call("list-generation-votes", parent_model_id=parent)
     known = read_inventories(rows, parent, profiles, worker.members, policy)
     if not ballot.exists() and worker.agent not in known:
+        for entry in entries.values():
+            if entry["status"] == "accepted" and time.time() - entry.get("created", audit["opened"]) > policy.max_age_seconds:
+                entry.update(status="rejected", reason="contribution expired before the round closed")
         accepted = {entry["agent"]: cid for cid, entry in entries.items() if entry["status"] == "accepted"}
         # Open the collection period after a viable set is available. This gives
         # peers a full interval even when bootstrap or weight transfer was slow.
         if len(accepted) >= 2 and "ready" not in audit:
             audit["ready"] = time.time()
             _durable_json(journal, audit)
-        if len(accepted) < 2 or time.time() < audit.get("ready", time.time()) + policy.collection_seconds:
+        # Allow one additional, bounded transfer interval for announced bundles.
+        # An offline author cannot hold an otherwise viable round indefinitely.
+        waiting_for_files = any(row["status"] == "awaiting_evaluation" for row in entries.values())
+        delay = policy.collection_seconds + (min(180, policy.collection_seconds) if waiting_for_files else 0)
+        if len(accepted) < 2 or time.time() < audit.get("ready", time.time()) + delay:
             worker._status("collecting", contributions=len(entries), entries=entries)
             return None
         # One equal-weight update per identity. Prefer the pilot validators in
@@ -108,8 +120,9 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
             entries[accepted[agent]].update(status="excluded", reason="round contributor limit")
         body = {"parent": parent, "policy": policy.export(), "accepted": offers}
         key = load_identity(worker.identity)
-        _durable_json(ballot, {"inventory": body, "public_key": public_key_bytes(key).hex(),
-                               "signature": key.sign(DOMAIN + canonical_json(body)).hex()})
+        envelope = {"inventory": body, "public_key": public_key_bytes(key).hex(),
+                    "signature": key.sign(DOMAIN + canonical_json(body)).hex()}
+        _durable_json(ballot, signing_record(worker.identity, parent, "inventory", envelope))
     if ballot.exists():
         envelope = json.loads(ballot.read_text())
         if worker.agent in known and known[worker.agent] != envelope["inventory"]["accepted"]:
@@ -123,7 +136,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
             entries.setdefault(cid, {"agent": agent, "status": "excluded", "reason": "arrived after local round close"})
     for result in entries.values():
         if result["status"] == "awaiting_evaluation":
-            result.update(status="excluded", reason="artifact unavailable at local round close")
+            result.update(status="excluded", reason=result.get("reason", "artifact unavailable at local round close"))
     if set(known) != worker.members:
         _durable_json(journal, audit)
         worker._status("waiting_for_inventory", contributions=len(entries), entries=entries)

@@ -778,7 +778,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "parent_model_id": state["active"].get("parent_model_id"),
                 "history": [
                     {"action": event["action"], "generation": event["model"]["generation"],
-                     "model_id": event["model"]["model_id"],
+                     "model_id": event["model"]["model_id"], "parent_model_id": event["model"].get("parent_model_id"),
+                     "weight_hash": event["model"].get("weight_hash"),
                      "contributors": event.get("manifest", {}).get("contributors", []),
                      "evaluations": [{"validator": agent_id_from_public_key(bytes.fromhex(vote["public_key"])),
                                       "individual": vote.get("individual", {}), "aggregate": vote["losses"]}

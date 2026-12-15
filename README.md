@@ -258,7 +258,7 @@ The hosted workflow has demonstrated three consecutive autonomous rounds and liv
 
 ## Resilient checkpoint synchronization preview
 
-Use the synchronization hApp to run a consumer or checkpoint provider without replaying historical training. Approval stays with the two validator identities pinned in the network policy. A registered peer may serve or download approved checkpoints. Participation alone confers no vote or eligibility for inclusion in an autonomous training round.
+Use the synchronization hApp to run a consumer or checkpoint provider without replaying historical training. Approval stays with the two validator identities pinned in the network policy. A registered peer may serve or download approved checkpoints. The original schema 1 policy accepts training updates from the two validators. Fresh networks can enable registered contributors with the schema 2 policy below.
 
 ### Prepare a parallel pilot
 
@@ -381,11 +381,11 @@ Renew the token in Terminal 2 and repeat the dashboard command. In Terminal 3, a
 
 After model files are lost or corrupted, rerun the same peer command with the original trust policy and both enrolled identities intact. Use **Recover model state** or **Retry synchronization** to request an immediate poll. The synchronizer uses available verified local files and resumes partial downloads. If no provider can serve the latest verified model, it retries on later polls. Keep a private backup of the signing key and conductor state and a public backup of the pinned policy. For an update, stop services first, preserve the old checkout and verify the replacement hApp and policy before restarting. In-place upgrades of the working physical pilot have yet to be verified.
 
-The defaults are 128 MiB per checkpoint, 512 MiB of download cache, three advertised generations, and 2 MiB/s per sender or receiver. Tune these with `--sync-max-mib`, `--sync-storage-mib`, `--sync-retain` and `--sync-rate-kib`. Set `--sync-upload-workers` to 1–4 to limit simultaneous replies. Workers share the configured upload bandwidth. Downloads use one outstanding chunk request at a time. The current preview checks up to 256 generations. Replica availability depends on reachable peers. Test infrastructure, policy rotation and scale-out validation remain research work.
+The defaults are 128 MiB per checkpoint, 512 MiB of download cache, three advertised generations, and 2 MiB/s per sender or receiver. Tune these with `--sync-max-mib`, `--sync-storage-mib`, `--sync-retain` and `--sync-rate-kib`. Set `--sync-upload-workers` to 1–4 to limit simultaneous replies. Workers share the configured upload bandwidth. Downloads use one outstanding chunk request at a time. Schema 1 supports up to 256 generations. Schema 2 follows signed parent links in pages and can continue beyond that depth. Replica availability depends on reachable peers. Test infrastructure, policy rotation and scale-out validation remain research work.
 
 ### Publish a contribution after synchronization
 
-A registered non-voting participant can opt in to one bounded training round from its synchronized model. This command checks the approval chain before training and again before publication. It publishes the signed contribution under the approved network model ID. The current two-validator aggregation policy only includes its two configured members' updates. Keep the peer service running with the same shared directory to serve the new bundle.
+A registered non-voting participant can opt in to one bounded training round from its synchronized model. This command checks the approval chain before training and again before publication. It publishes the signed contribution under the approved network model ID. Schema 1 aggregates only its two configured members’ updates. Schema 2 independently evaluates eligible registered contributions. Keep the peer service running with the same shared directory to serve the new bundle.
 
     cd ~/velveteen-sync
     . .venv/bin/activate
@@ -394,3 +394,41 @@ A registered non-voting participant can opt in to one bounded training round fro
       --registry artifacts/sync-active.json --sync-policy sync-policy.json \
       --dataset data/processed/my-data --steps 5 \
       --output "artifacts/contributions/$(date +%Y%m%d-%H%M%S)" --shared-dir artifacts/sync-shared
+
+### Automatic integration of registered contributors
+
+A **validator** independently evaluates updates and signs approvals. Both pinned validators must approve the same candidate. A **contributor** trains locally and serves its signed update. A **checkpoint replica** can download and serve approved weights without training. One process can fulfill multiple roles.
+
+For a new schema 2 network, follow the synchronization setup above in a separate checkout with a new shared sandbox network seed. Register each signing key with its own Holochain identity. For the two validators, use the following initialization command in place of the schema 1 initialization. Set the same two public signing IDs and use identical seed weights and holdout data on both machines.
+
+    velveteen generation --registry artifacts/sync-active.json init \
+      --seed-run artifacts/seed-run --member "${LOCAL_AGENT:?Set your public validator ID}" \
+      --member "${PEER_AGENT:?Set the other public validator ID}" \
+      --evaluation-dataset data/processed/holdout --dynamic-contributors \
+      --round-seconds 120 --round-max-contributors 8 --round-max-age 86400 \
+      --round-max-update-norm 10 --round-min-improvement 0.000001
+    velveteen generation --registry artifacts/sync-active.json export-sync-policy > sync-policy.json
+
+Both validators compare the exported file digests and distribute the verified public policy. Start the validator peer command above with `--learning-rounds 0` for continuing rounds. Preserve the signing key, its adjacent `.round-journal` directory and the original conductor across restarts. An existing registry pins its policy for its entire lineage. Keep the existing installation when setting up a separate schema 2 network.
+
+A new contributor follows the enrollment and dashboard steps under **Resilient checkpoint synchronization preview** with the same hApp, network seed and verified policy. Leave its sync registry and model cache empty. Prepare a local dataset using Step 04 of your platform guide, then run this in Terminal 3. The dataset path below assumes the output directory from the guide is `data/processed/my-data`; substitute the directory you actually prepared.
+
+    cd ~/velveteen-sync
+    . .venv/bin/activate
+    velveteen peer run --admin-url ws://127.0.0.1:8896 --app-url ws://127.0.0.1:8897 \
+      --app-token-file artifacts/sync.token --identity artifacts/agents/sync.ed25519 \
+      --active-registry artifacts/sync-active.json --sync-policy sync-policy.json \
+      --sync-dir artifacts/sync-cache --shared-dir artifacts/sync-shared \
+      --incoming-dir artifacts/sync-incoming --network-status-file artifacts/sync-network.json \
+      --learning-dataset data/processed/my-data --learning-root artifacts/sync-learning \
+      --learning-steps 5 --learning-threads 1 --learning-rounds 0 --learning-cooldown 60
+
+The peer verifies the lineage, installs the latest approved checkpoint, trains and publishes once per parent. It serves the update while online. A validator that already has the bundle can serve the other validator if the author leaves. After approval, the peer verifies the new weights and repeats. Use the same command after restarting. Both validators must return before a new generation can activate.
+
+On the dashboard, **published** means the network has the signed update reference. **Accepted** means a validator verified the bundle and measured a sufficient improvement on its holdout. **Incorporated** means both validators signed a generation that lists that contribution ID. Expand generation history for the parent, canonical weights, incorporated IDs and per-validator results. The connected contributor count measures reachable identities seen submitting to the local current round. It can lag by a poll. Pause or resume learning on the dashboard. Ctrl+C stops the peer service.
+
+Each validator starts its collection window after two distinct updates qualify. If announced bundles are pending, it waits up to one additional interval, capped at 180 seconds. It signs at most one inventory per parent. Within capacity, its own pair of validators has priority, then public signing IDs sort lexicographically. Only the exact intersection enters aggregation, with one equal-weight delta per identity. Conflicting submissions from one identity are excluded before the inventory closes. Late and unavailable updates observed during the round receive local reasons. Once both inventories are sealed, a split with fewer than two shared entries requires operator investigation. A candidate that fails the final holdout gate cannot activate.
+
+The primary holdout must improve by the configured minimum for each individual update and the final candidate. Additional pinned holdouts must show no regression. Use independently sourced evaluation material and keep it separate from training. Distinct dataset IDs alone cannot detect copied passages. A lower pilot loss measures performance on those samples only. It cannot establish general intelligence, prevent all poisoning or ensure one signing identity per person.
+
+Start on a consumer CPU with one learning thread. `--learning-steps`, `--learning-cooldown` (seconds), and `--learning-training-timeout` bound training work. `--learning-memory-mib` caps the estimated tensor working set. Framework overhead and process memory vary. `--learning-storage-mib` limits local round storage. Completed payloads age out with `--sync-retain`; signed history, decisions, the active checkpoint and rollback checkpoint are retained. The checkpoint transfer rate and cache limits are listed above. Keep signing keys, validator journals and conductor backups outside disposable model storage.

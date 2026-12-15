@@ -19,7 +19,7 @@ jobs:
   native-peer-exchange:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 200
+    timeout-minutes: 260
     permissions:
       contents: read
       actions: read
@@ -173,6 +173,9 @@ jobs:
           export VELVETEEN_E2E_NETWORK_SEED="${VELVETEEN_E2E_NETWORK_SEED}-dynamic"
           .venv/bin/python scripts/ci/run_dynamic_contributors.py --side "$SIDE"
 
+      - name: Join at synthetic V100 and train real V101
+        run: .venv/bin/python scripts/ci/run_deep_lineage.py
+
       - name: Save the resolved dependency report
         if: always()
         uses: actions/upload-artifact@v4
@@ -189,6 +192,7 @@ jobs:
             artifacts/network-learning-lineage.json
             artifacts/network-sync-recovery.json
             artifacts/dynamic-rounds.json
+            artifacts/deep-lineage.json
           if-no-files-found: error
 
   compare-learning-lineage:

@@ -198,6 +198,33 @@ async function main() {
   if (input.operation === "publish-generation-vote") {
     return await callZome(cellId, "publish_generation_vote", input.vote);
   }
+  if (input.operation === "generation-page") {
+    const parents = input.parents;
+    if (!Array.isArray(parents) || !parents.length || parents.length > 12 ||
+        !parents.every(id => /^sha256:[0-9a-f]{64}$/.test(id))) {
+      throw new Error("Invalid generation page");
+    }
+    const page = {};
+    let parent = parents[0];
+    for (let i = 0; i < 12 && parent && !Object.hasOwn(page, parent); i++) {
+      const votes = await callZome(cellId, "get_generation_votes", parent);
+      page[parent] = votes.map(([author, vote]) => ({ author: hashToBase64(author), ...vote }));
+      if (parents.length > 1 || !input.follow) {
+        parent = parents[i + 1];
+      } else {
+        // Only a retrieval hint. The Python verifier checks every edge and both signatures.
+        const children = new Set();
+        for (const [, vote] of votes) {
+          try {
+            const id = JSON.parse(vote.envelope_json)?.manifest?.model_id;
+            if (/^sha256:[0-9a-f]{64}$/.test(id)) children.add(id);
+          } catch {}
+        }
+        parent = children.size === 1 ? [...children][0] : undefined;
+      }
+    }
+    return page;
+  }
   if (input.operation === "list-generation-votes") {
     const votes = await callZome(cellId, "get_generation_votes", input.parent_model_id);
     return votes.map(([author, vote]) => ({ author: hashToBase64(author), ...vote }));

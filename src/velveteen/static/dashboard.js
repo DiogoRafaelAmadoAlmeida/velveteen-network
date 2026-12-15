@@ -478,6 +478,8 @@ async function refreshLearning() {
     ...accepted.map(event => {
       const value = event.losses?.[0]?.[0]?.candidate_loss;
       const details = [`Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`];
+      if (event.parent_model_id) details.push(`Parent ${event.parent_model_id}`);
+      if (event.weight_hash) details.push(`Canonical weights ${event.weight_hash}`);
       for (const update of event.contributors || []) {
         details.push(`Incorporated ${update.contribution_id} from ${update.agent_id}`);
       }

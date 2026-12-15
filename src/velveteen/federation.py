@@ -528,7 +528,7 @@ def evaluate_individual(base_run: Path, bundle: Path, parent: str, datasets: lis
     results = []
     for index, data in enumerate(holdouts):
         after = _validation_loss(model, data, tokenizer)
-        if before[index] - after < (minimum if index == 0 else 0):
+        if not math.isfinite(before[index]) or not math.isfinite(after) or before[index] - after < (minimum if index == 0 else 0):
             raise ValueError(f"individual holdout {index + 1} rejected update: {before[index]:.7f} -> {after:.7f}")
         results.append({"dataset_id": data.manifest["dataset_id"], "parent_loss": before[index],
                         "candidate_loss": after})

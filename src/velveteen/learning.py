@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import fcntl
 import json
+import shutil
 import time
 from pathlib import Path
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 
+from .checkpoint import resolve_checkpoint
 from .config import TrainingConfig
 from .dataset import canonical_json, load_prepared_dataset
 from .federation import aggregate_contributions, create_contribution
@@ -22,6 +24,7 @@ class Learning:
         self, registry: Path, identity: Path, dataset: Path, evaluation: list[Path],
         root: Path, steps: int, threads: int, rounds: int, cooldown: int,
         training_timeout: int = 300, *, sync_policy: Any = None, storage_mib: int = 512,
+        memory_mib: int = 1024, retention: int = 3,
     ) -> None:
         if not (1 <= steps <= 100 and 1 <= threads <= 4 and 0 <= rounds <= 1000000 and cooldown >= 15):
             raise ValueError("learning requires 1–100 steps, 1–4 threads, 0–1000000 target generations (0 for continuous operation), and at least 15 seconds cooldown")
@@ -34,7 +37,12 @@ class Learning:
         self.dynamic = bool(sync_policy and sync_policy.rounds)
         if not 16 <= storage_mib <= 8192:
             raise ValueError("learning storage must be 16–8192 MiB")
+        if not 64 <= memory_mib <= 16384:
+            raise ValueError("learning memory budget must be 64–16384 MiB")
+        self.memory = memory_mib * 1024**2
+        self.retention = max(2, retention)
         self.storage = storage_mib * 1024**2
+        self.transfer_errors = {}
         self.round_entries = {}
         self.parent = None
         self.contributor_ids = set()
@@ -73,7 +81,7 @@ class Learning:
         temporary.write_bytes(canonical_json({"status": status, "at": time.time(), **fields}))
         temporary.replace(path)
 
-    def tick(self, client: Any, shared: Path) -> None:
+    def tick(self, client: Any, shared: Path, incoming: Path | None = None) -> None:
         if time.monotonic() < self.retry_after:
             return
         self.root.mkdir(parents=True, exist_ok=True)
@@ -83,7 +91,7 @@ class Learning:
             except BlockingIOError:
                 return
             try:
-                self._tick(client, shared)
+                self._tick(client, shared, incoming)
                 self.failures = 0
             except Exception as exc:
                 self.failures += 1
@@ -91,11 +99,43 @@ class Learning:
                 self._status("error", message=str(exc)[:300])
                 raise
 
-    def _tick(self, client: Any, shared: Path) -> None:
+    def _prune_rounds(self, state, shared, incoming):
+        """Prune only owned payloads for certified old parents. Retain all signed metadata."""
+        history = [e for e in state["history"] if e["action"] in {"activate", "synchronize"}]
+        protected = {e["model"]["model_id"] for e in history[-self.retention:]}
+        protected.update(e["model_id"] for e in (state["active"], state["previous"]) if e)
+        old = {e["manifest"]["parent_model_id"] for e in history
+               if e["model"]["model_id"] not in protected}
+        for parent in old:
+            directory = self.root / parent[7:]
+            if not directory.is_dir() or directory.is_symlink() or (directory / "pruned").exists():
+                continue
+            for name in ("local-update", "candidate"):
+                path = directory / name
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+            (directory / "pruned").touch()
+        # Incoming and advertised copies can also include previously rejected, signed updates.
+        for store in (shared, incoming):
+            if store is None or not store.is_dir() or store.is_symlink():
+                continue
+            for path in store.iterdir():
+                if len(path.name) != 64 or not path.is_dir() or path.is_symlink():
+                    continue
+                try:
+                    manifest = _bundle_manifest(path, verify_delta=False)
+                except (ValueError, KeyError, OSError):
+                    continue
+                if manifest["contribution_id"][7:] == path.name and manifest["parent_checkpoint_id"] in old:
+                    shutil.rmtree(path)
+
+    def _tick(self, client: Any, shared: Path, incoming: Path | None) -> None:
         state = self.registry.read()
         active = state["active"]
         parent = active["model_id"]
         if self.parent != parent:
+            if self.dynamic:
+                self._prune_rounds(state, shared, incoming)
             self.parent = parent
             self.round_entries = {}
             self.contributor_ids.clear()
@@ -113,18 +153,23 @@ class Learning:
         if usage >= self.storage:
             raise ValueError("learning storage limit reached; archive old artifacts before resuming")
         base = Path(active["run"])
+        weights = (resolve_checkpoint(base) / "model.safetensors").stat().st_size
+        slots = self.policy.rounds.max_contributors if self.dynamic and self.validator else 2
+        if weights * (16 + slots) > self.memory:
+            raise ValueError("model exceeds the configured estimated tensor memory budget")
         root = self.root / parent[7:]
         root.mkdir(parents=True, exist_ok=True)
         local = root / "local-update"
-        if not local.exists():
+        published = root / "published"
+        if not local.exists() and not published.exists():
             author = client.local_agent_pubkey()
             entries = client.list_contributions(parent)
             if any(row.get("holochain_agent_pubkey") == author
                    and row.get("contribution", {}).get("agent_id") == self.agent for row in entries):
-                if not self.validator:
-                    self._status("published", message="Publication already exists for the current parent.")
-                    return
-                raise ValueError("this node already published an update for this parent; restore its saved learning directory")
+                if not self.dynamic:
+                    raise ValueError("restore the local update for this validator and parent")
+                published.touch()
+        if not local.exists() and not published.exists():
             self._status("training")
             create_contribution(
                 base_run=base, dataset_dir=self.dataset, identity_path=self.identity,
@@ -133,7 +178,6 @@ class Learning:
                 training_config=TrainingConfig(steps=self.steps, num_threads=self.threads, batch_size=2,
                                                eval_interval=self.steps, eval_batches=1),
             )
-        published = root / "published"
         if not published.exists():
             if self.registry.path.with_suffix(".paused").exists() or self.registry.read()["active"] != active:
                 return
@@ -150,7 +194,8 @@ class Learning:
             published.touch()
         if not self.validator:
             self.contributor_ids.add(self.agent)
-            self._status("published", contribution_id=_bundle_manifest(local, verify_delta=False)["contribution_id"])
+            self._status("published", contribution_id=_bundle_manifest(local, verify_delta=False)["contribution_id"]
+                         if local.exists() else None)
             return
         peer = next(iter(self.members - {self.agent}))
         profiles = _profile_map(client.list_peer_profiles())

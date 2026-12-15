@@ -76,8 +76,15 @@ class SyncPolicy:
                 or len(set(members)) != 2 or not isinstance(datasets, list) or not 1 <= len(datasets) <= 8
                 or not all(_id(x) for x in datasets) or len(set(datasets)) != len(datasets)):
             raise ValueError("invalid pinned synchronization policy")
-        return cls(seed, frozenset(members), tuple(datasets),
-                   RoundPolicy(**raw["round_policy"]) if raw["schema"] == 2 else None)
+        rounds = None
+        if raw["schema"] == 2:
+            settings = raw["round_policy"]
+            if not isinstance(settings, dict) or set(settings) != set(RoundPolicy().export()):
+                raise ValueError("incomplete round policy")
+            rounds = RoundPolicy(**settings)
+            if (rounds.max_contributors + 1) * len(datasets) > 48:
+                raise ValueError("round evidence would exceed the Holochain approval envelope")
+        return cls(seed, frozenset(members), tuple(datasets), rounds)
 
     @classmethod
     def read(cls, path: Path) -> SyncPolicy:
@@ -114,7 +121,7 @@ class SyncPolicy:
             raise ValueError("generation violates the pinned lineage or membership policy")
 
     def verify_chain(self, chain: list[dict[str, Any]]) -> dict[str, Any]:
-        if len(chain) > MAX_GENERATIONS:
+        if not self.rounds and len(chain) > MAX_GENERATIONS:
             raise ValueError("generation history exceeds the supported depth")
         parent = self.seed
         for record in chain:
@@ -126,17 +133,26 @@ class SyncPolicy:
 
     def discover(self, client: Any, known: list[dict[str, Any]]) -> list[dict[str, Any]]:
         self.verify_chain(known)
-        return self._walk(client, self.seed, known, MAX_GENERATIONS)
+        return self._walk(client, self.seed, known, None if self.rounds else MAX_GENERATIONS)
 
     def discover_from(self, client, verified_parent):
         """Check for a newer certificate immediately before a local publication."""
-        return self._walk(client, verified_parent, [], MAX_GENERATIONS)
+        return self._walk(client, verified_parent, [], None if self.rounds else MAX_GENERATIONS)
 
     def _walk(self, client, parent, known, limit):
         history = []
-        for depth in range(limit + 1):
+        page = {}
+        while limit is None or len(history) <= limit:
+            depth = len(history)
             votes: dict[bytes, tuple[dict[str, Any], dict[str, Any]]] = {}
-            rows = client.call("list-generation-votes", parent_model_id=parent["model_id"])
+            parent_id = parent["model_id"]
+            if self.rounds and hasattr(client, "generation_page"):
+                if parent_id not in page:
+                    ids = [parent_id] + [e["manifest"]["model_id"] for e in known[depth:depth+11]]
+                    page = client.generation_page(ids, follow=len(ids) == 1)
+                rows = page.pop(parent_id)
+            else:
+                rows = client.call("list-generation-votes", parent_model_id=parent_id)
             if not isinstance(rows, list) or len(rows) >= 128:
                 raise ValueError("generation vote index is saturated or malformed; complete conflict checks are unavailable")
             for row in rows:

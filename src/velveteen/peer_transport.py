@@ -684,6 +684,8 @@ class PeerTransferInbox:
         self.model_config = ModelConfig.from_dict(self.base_metadata["model_config"])
         self._lock = threading.RLock()
         self._pending_requests: dict[str, float] = {}
+        self.errors = {}
+        self.attempts = {}
         self._acknowledged: set[tuple[str, str]] = set()
         self._serve_slots = threading.BoundedSemaphore(2)
         self._serving_transfers: set[tuple[str, str]] = set()
@@ -699,6 +701,7 @@ class PeerTransferInbox:
             if now - previous < 180:
                 return False
             self._pending_requests[contribution_id] = now
+            self.attempts[contribution_id] = self.attempts.get(contribution_id, 0) + 1
             return True
 
     def handle_event(self, event: dict[str, Any]) -> None:
@@ -893,6 +896,9 @@ class PeerTransferInbox:
             ):
                 self._complete_if_ready(staging, contribution_id, source_agent)
         except Exception as exc:
+            cid = signal.get("contribution_id")
+            if isinstance(cid, str) and cid in self._pending_requests:
+                self.errors[cid] = str(exc)[:240]
             print(f"Rejected Holochain transfer signal: {str(exc)[:300]}", flush=True)
 
     def _complete_if_ready(self, staging: Path, contribution_id: str, source_agent: str) -> None:
@@ -923,16 +929,15 @@ class PeerTransferInbox:
             if manifest["parent_checkpoint_id"] != self.network_parent_id:
                 raise ValueError("contribution was trained from a different base checkpoint")
             records = self.holochain.list_contributions(manifest["parent_checkpoint_id"])
-            record = next((item for item in records
-                           if isinstance(item, dict)
-                           and isinstance(item.get("contribution"), dict)
-                           and item["contribution"].get("contribution_id") == contribution_id), None)
-            if record is None:
-                raise ValueError("contribution metadata has not reached this Holochain DHT yet")
-            contributor_profile = next((item for item in _profile_map(self.holochain.list_peer_profiles()).values()
-                                         if item["agent_id"] == manifest["agent_id"]), None)
+            contributor_profile = _profile_map(self.holochain.list_peer_profiles()).get(manifest["agent_id"])
             if contributor_profile is None:
                 raise ValueError("contributor has no valid Holochain peer profile")
+            record = next((item for item in self.holochain.list_contributions(self.network_parent_id)
+                           if item.get("holochain_agent_pubkey") == contributor_profile["holochain_agent_pubkey"]
+                           and item.get("contribution", {}).get("agent_id") == manifest["agent_id"]
+                           and item["contribution"].get("contribution_id") == contribution_id), None)
+            if record is None:
+                raise ValueError("the bound author's contribution metadata is not available yet")
             _check_holochain_contribution(record, manifest, contributor_profile)
             load_and_verify_contribution(
                 completed,
@@ -967,6 +972,7 @@ def sync_contributions(
     max_update_norm: float = 10.0,
     open_network: bool = False,
     inbox: PeerTransferInbox | None = None,
+    replica_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     del max_update_norm  # Incoming artifacts are validated by PeerTransferInbox after assembly.
     if open_network and trusted_agent_ids:
@@ -1036,7 +1042,10 @@ def sync_contributions(
             skipped.append(contribution_id)
             continue
         try:
-            holochain.request_contribution_transfer(remote_agent_pubkey, contribution_id)
+            targets = [remote_agent_pubkey] + [profiles[agent]["holochain_agent_pubkey"]
+                      for agent in sorted(replica_ids or ()) if agent in profiles and agent not in (own_agent_id, agent_id)]
+            attempt = inbox.attempts[contribution_id] if inbox and replica_ids else 1
+            holochain.request_contribution_transfer(targets[(attempt - 1) % len(targets)], contribution_id)
             requested.append(contribution_id)
         except Exception as exc:
             rejected.append({"contribution_id": contribution_id, "reason": str(exc)[:400]})
@@ -1214,9 +1223,9 @@ def run_peer_node(
                     holochain=holochain,
                 )
                 if synchronization is not None:
-                    active = synchronization.tick(holochain)
                     if learning and learning.dynamic and not learning.validator:
                         synchronization.participant_role = "training contributor"
+                    active = synchronization.tick(holochain)
                     if active is None:
                         _write_network_status(network_status_file, checkpoint_id=base_checkpoint_id,
                                               connected_nodes=1 + len(connected), poll_interval=poll_interval)
@@ -1224,7 +1233,8 @@ def run_peer_node(
                         continue
                 else:
                     active = registry.read()["active"] if registry is not None else None
-                if active and active["checkpoint_id"] != base_checkpoint_id:
+                if active and (active["checkpoint_id"] != base_checkpoint_id or inbox is None
+                               or ((learning or synchronization) and inbox.network_parent_id != active["model_id"])):
                     next_base = Path(active["run"])
                     if read_checkpoint_metadata(next_base)[1]["checkpoint_id"] != active["checkpoint_id"]:
                         raise ValueError("peer checkpoint does not match the active registry")
@@ -1260,12 +1270,14 @@ def run_peer_node(
                         max_update_norm=max_update_norm,
                         open_network=open_network,
                         inbox=inbox,
+                        replica_ids=synchronization.policy.members if synchronization and synchronization.policy.rounds else None,
                     )
                     if sync_result["requested"] or sync_result["rejected"] or sync_result["limited"]:
                         print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
 
                 if learning is not None:
-                    learning.tick(holochain, inbox.store.root)
+                    learning.transfer_errors = dict(inbox.errors)
+                    learning.tick(holochain, inbox.store.root, Path(incoming_dir))
 
             except Exception as exc:
                 if synchronization is not None:
