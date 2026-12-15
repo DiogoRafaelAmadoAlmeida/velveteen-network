@@ -1,22 +1,27 @@
-# Agent notes
+# Velveteen Network project instructions
 
-## Project intent
+## Resume an existing checkout
 
-Velveteen is a from-scratch, CPU-first decentralized language-model research project. Preserve the requirements in the root brief: initialize weights randomly, use no imported model weights, avoid hosted model APIs and llama.cpp/Ollama, track dataset provenance, keep neural computation outside Holochain, and do not claim global consensus or machine unlearning from rollback.
+1. Run `git rev-parse --show-toplevel`, `git remote get-url origin`, `git status --short --branch` and `git log -1 --oneline`. The upstream is [DiogoRafaelAmadoAlmeida/velveteen-network](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network). Respect the current branch and any uncommitted work.
+2. Read [the current handoff](PROGRESS.md#session-handoff) first. Use its file map to open the relevant sections of [ARCHITECTURE.md](ARCHITECTURE.md), [README.md](README.md) and the affected tests before implementation. Earlier progress entries are dated research history. A new chat does not require the previous conversation or a full repository scan.
+3. Reuse the checkout and existing environment. Do not reset, clean, clone, reinstall, regenerate identities, rebuild bundles or restart services just to resume. Keep experiments isolated from existing conductors, network seeds, ports, data and signing keys.
 
-## Working rules
+## Preserve local work and privacy
 
-- Read PROGRESS.md and ARCHITECTURE.md before continuing implementation.
-- Implement the smallest functional milestone and record measured outcomes in PROGRESS.md.
-- Use only source material whose license and provenance have been recorded. Never use private conversations without explicit authorization.
-- Keep model and optimizer artifacts in Safetensors; metadata belongs in JSON. Do not deserialize remote pickle files or execute remote code.
-- Check every incoming update for architecture/tokenizer compatibility, hashes, signatures, finite values, size, and resource limits. Integrity is not a safety guarantee.
-- Preserve branches and immutable checkpoint identifiers; never silently replace a published checkpoint.
-- Treat Holochain as agent-centric authored data and validation, not a global model-state consensus service.
-- Mark experimental and planned capabilities accurately. Do not invent metrics, tests, or training history.
-- Run the requested tests and record exact results. Avoid unrelated file edits.
-- Update PROGRESS.md at each meaningful milestone with status, decisions, actual metrics, issues, and next actions.
+- Git excludes the working models and live node state. Preserve `artifacts/`, `data/processed/`, `work/`, the Holochain sandbox and its markers, and any externally configured storage. Keep checkpoint files, tokenizer, optimizer and RNG state, registries, learning history, signed bundles, policies, configuration, local pause state and rollback targets together.
+- Preserve the original Holochain installation, Ed25519 identity and adjacent `.round-journal` across restarts. A token renewal must not create another identity. Never discard an existing signing decision or overwrite a published checkpoint. Verify current service state before any requested operational change.
+- Keep the dashboard and API on loopback. Never publish credentials, key material, app tokens, private data, machine-specific paths, raw logs or runtime databases. Check the staged diff and add only intended files. Public evidence may include reviewed measurements and public signatures from disposable test identities.
 
-## Current boundary
+## Research and protocol invariants
 
-Phase 1 is complete as a local proof of concept. Phase 2 includes a Holochain metadata hApp, an initial loopback-only API/dashboard, local signed-delta contribution/aggregation, Holochain peer discovery, Ed25519/Holochain identity proof binding, and direct HTTPS contribution transport. A production corpus and a multi-node conductor demonstration remain future work. Keep neural computation and large artifacts outside Holochain.
+- **Velveteen** is the decentralized language model (DLM). **Velveteen Network** is the project. Build the decoder and tokenizer from scratch, initialize new model lineages randomly and train the tokenizer on the training split only. Resume verified Velveteen checkpoints when continuing a lineage. Do not import pretrained weights or depend on hosted model APIs, Ollama or llama.cpp.
+- Keep training and inference local and CPU-first, suitable for a 16 GB laptop. Preserve opt-in participation, resource caps, pause, resume, graceful shutdown and recovery. Record dataset provenance and licensing. Never train on private conversations without explicit permission.
+- Use Holochain for identity binding, discovery, signed provenance and peer transfers. Keep neural computation on participant devices and large payloads off the DHT. Avoid a mandatory central training or file server. Holochain records authored claims and does not provide global model consensus.
+- Use Safetensors for tensors and JSON for metadata. Never execute remote artifacts or deserialize remote pickle files. Check author binding, signatures, hashes, size, parent, architecture, tokenizer, age, replay, finite values and norm bounds. Evaluate individual updates and the aggregate against separate pinned holdouts. Record exclusions. A signature alone cannot establish quality or safety.
+- Keep submission, approval and replication separate. Preserve deterministic ordering, one equally weighted update per eligible identity and two independent validator approvals over the same generation. Never bypass these gates during recovery. Preserve pinned policies and older lineages. Document any necessary migration and test rollback. Local rollback does not erase learned information elsewhere.
+
+## Delivery
+
+- Implement focused changes, preserve unrelated work and keep Linux and macOS instructions aligned in `docs/index.html`, `docs/macos.html` and the README. Preserve the platform-specific dependency markers and hApp compatibility when changing installation instructions.
+- Run relevant tests and record observed outcomes, limitations, decisions and next actions in the handoff. Distinguish syntax checks, local execution, hosted native runs and physical-device tests. Label synthetic history separately from trained generations. Keep failing assertions meaningful.
+- Use the established Git and GitHub CLI workflow to commit and push completed, verified work to the existing repository. Monitor applicable Actions and Pages deployments. Keep documentation portable and omit host-specific absolute paths.

@@ -2,6 +2,48 @@
 
 Updated: 2026-12-15
 
+## Session handoff
+
+**Start here.** Automatic integration of registered contributors passed the controlled acceptance trials. The standard publishing pilot, the two-validator learning pilot and the opt-in synchronization network are separate configurations. The test results do not identify the mode, generation or health of a running personal node. This handoff changes documentation only. No migration or service restart is needed to resume development.
+
+### Checkout and local state
+
+- [Public upstream](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network) · branch `main` tracking `origin/main`. Both were at `6b0f398eb7923a13c099189523ee885c5271939d` immediately before this documentation handoff. The last tested application change was `94fbccb07b139058332fefc46dbc1a41dcda45ce`. Run `git rev-parse HEAD` for the current tip, including this handoff and any newer changes.
+- **Uncommitted work at intake** — none. There were no staged, modified or untracked non-ignored files. Always check `git status --short --branch` again. The ignored runtime state is valuable and cannot be recovered from a fresh clone.
+- Preserve `artifacts/seed-run/` (trained seed), `artifacts/rounds/` (candidate history), `artifacts/peer-node/` (conductor, credentials, signing identity, contributions and transfer stores), `data/processed/`, `work/`, `.hc`, `.hc_live_*` and the existing environment. Preserve any configured registries, policy files, synchronization caches and key-adjacent signing journals wherever stored. Candidate directories are not proof of approved generations.
+- Use [AGENTS.md](AGENTS.md) for standing rules. For a live-node task, first identify the existing configuration and check service health without exposing secrets. Use the matching [restart instructions](README.md#check-or-restart-a-synchronization-participant) only for a synchronization node. The [standard pilot](README.md#first-install-and-restart) has a different setup. Do not initialize a replacement network as a startup check.
+
+### What works and where to look
+
+| Area | Completed work and entry points |
+| --- | --- |
+| Model | CPU-first decoder, independently trained byte-level BPE, dataset provenance, resumable training and Safetensors checkpoints. See `src/velveteen/{model,tokenizer,dataset,training,checkpoint}.py`. |
+| Network | Ed25519 identities bound to Holochain profiles, DHT discovery, signed updates and resumable peer transfers. See `peer_transport.py`, `holochain_bridge.py`, `holochain/client/bridge.mjs` and `holochain/dna/zomes/`. The three hApps are in `holochain/happ/`. |
+| Learning | Opt-in training, independent evaluation, deterministic aggregation, approvals, activation, replication, rollback and catch-up. See `learning.py`, `rounds.py`, `federation.py`, `generations.py`, `synchronization.py` and `checkpoint_sync.py` under `src/velveteen/`. |
+| Interface | `src/velveteen/cli.py`, `server.py` and `static/dashboard.js` cover peer operation, the loopback API, training and pause controls, synchronization status, roles and generation history. Maintain both platform guides in `docs/`. |
+| Verification | Start with `tests/test_dynamic_rounds.py`, `tests/test_contributor_recovery.py` and `tests/test_checkpoint_sync.py`. Hosted trials use `.github/workflows/native-platform-peer-exchange.yml` and `scripts/ci/`. Reviewed evidence lives in `evidence/`. |
+
+### Architectural decisions
+
+The standard dashboard publishes signed updates for review. In the [opt-in schema 2 network](README.md#automatic-integration-of-registered-contributors), non-voters may train on the latest verified parent. Replicas may serve approved weights without training. Both pinned validators independently check each eligible update and the uniformly weighted aggregate against separate holdouts. Only a contribution listed in a doubly approved generation is incorporated. Connected participants verify and activate the checkpoint, then use it as the next parent when learning is enabled.
+
+New schema 2 policies reconcile differing inventories using only previously offered IDs. Existing signed policies retain their original semantics. Keep the two-approval threshold, immutable parent links and durable signing journals. See [the round rules](ARCHITECTURE.md#registered-contributor-rounds-trust-policy-schema-2) and [checkpoint recovery](ARCHITECTURE.md#checkpoint-synchronization-preview). Holochain carries metadata and peer traffic. Training stays on participant devices.
+
+### Latest verified results
+
+- Local Linux application suite at the previous delivery passed **29 Python tests** with one Apple Silicon-only skip and **2 Node.js tests**. Dashboard JavaScript syntax passed. Both onboarding pages passed HTML, navigation and shell syntax checks. [Pages deployed](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49656372211) and both live guides matched the published files.
+- The [three final hosted pairs](#final-acceptance-on-the-revised-policy) passed all jobs on Linux x86_64, macOS 15 ARM64 and macOS 26 ARM64. Each trained V1–V9. A non-voter changed V4 weights, a fourth node caught up after two missed generations and six invalid submissions were excluded. Separate depth trials used **100 synthetic ancestors and one trained V101**. These trials used disposable identities.
+- For a quick read-only verification from the repository root, use `.venv/bin/python scripts/ci/verify_contributor_evidence.py evidence/compact-v9-first.json evidence/compact-v9-second.json`. See [all verification commands](README.md#verify-recorded-learning-results). Replaying training or starting conductors is unnecessary for a routine handoff.
+- During this documentation handoff, the signed compact V9 pair, the local V101 report and all three archived hosted V9 pairs passed verification again. Local document links and commit references resolved. The application suite and live trials above are the previous delivery’s results. No training, installation or deployment was performed for this handoff.
+
+### Open issues and proposed priorities
+
+1. **Operational reliability.** Hosted trials leave long-running operation on participant-owned devices and forced relay fallback unverified. First prepare a repeatable, isolated two-device test with disconnects, stale tokens, intermittent providers and storage limits. Measure catch-up times, missed rounds and resource use. Keep the personal pilot intact.
+2. **Learning quality.** The small controlled lessons establish update influence, not broad language quality. Prepare a larger licensed corpus and independent holdouts, then compare collaborative and single-node training under the same token and compute budget.
+3. **Public participation.** Both validators must be available to approve a new generation. Registration alone cannot prevent Sybil identities, poisoning or privacy leakage. Evaluate adversarial behavior, rate limits and reliable bootstrap and relay infrastructure before wider enrollment.
+
+These are proposed objectives. No new experiment, rollout or migration is in progress as part of this handoff. The sections below preserve earlier measurements and decisions. Older status lists and plans are historical where superseded by this summary.
+
 ## Automatic integration of decentralized contributions
 
 ### Final acceptance on the revised policy
