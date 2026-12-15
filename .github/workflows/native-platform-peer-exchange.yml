@@ -11,7 +11,10 @@ jobs:
   native-peer-exchange:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -122,6 +125,30 @@ jobs:
             https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz \
             | tar -xz
           test -f artifacts/seed-run/latest.json
+
+      - name: Wait for both native conductors' runners
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          deadline=$((SECONDS + 45 * 60))
+          while (( SECONDS < deadline )); do
+            if jobs=$(gh api "$endpoint"); then
+              if jq -e 'any(.jobs[]; .conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")' <<<"$jobs" >/dev/null; then
+                echo "A native job ended before both platforms were ready." >&2
+                exit 1
+              fi
+              if jq -e '[.jobs[] | select(.name == "Linux x86_64" or .name == "macOS Apple Silicon ARM64")
+                         | select(any(.steps[]?; .name == "Prepare the shared pilot checkpoint" and .conclusion == "success"))]
+                         | length == 2' <<<"$jobs" >/dev/null; then
+                exit 0
+              fi
+            fi
+            sleep 15
+          done
+          echo "Both native runners must finish setup within 45 minutes for a live exchange." >&2
+          exit 1
 
       - name: Train, synchronize, interrupt transfer, and recover over Holochain
         run: .venv/bin/python scripts/ci/run_native_peer_exchange.py

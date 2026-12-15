@@ -70,6 +70,7 @@
 
 ## Resilient checkpoint synchronization
 
-- Verify lineage and synchronize complete checkpoints through the opt-in Holochain hApp.
-- Validate independent Linux and macOS recovery with a non-voting observer. Preserve the existing pilot during physical rollout.
+- [x] Verify lineage and synchronize complete checkpoints through the opt-in Holochain hApp.
+- [x] Validate independent Linux and Apple Silicon recovery with non-voting observers on native CI.
+- [ ] Enroll the participant-owned Linux and Mac pair in parallel and verify recovery after a physical restart.
 - Follow up with signed policy rotation, broader provider discovery, recovery drills and measurements under sustained peer churn.

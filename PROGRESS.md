@@ -21,6 +21,10 @@ On the participant's Linux host a separate three-conductor exercise used signed 
 
 The upload worker limit now accepts 1–4 concurrent replies with one shared bandwidth budget. The Linux suite passed 19 tests with one Apple Silicon-only skip, including two simultaneous chunk requests under the same rate limit.
 
+With two upload workers enabled in the staged Linux installation, a non-voting replica joined a three-conductor fixture network after generation 3. After stopping the original provider's peer service, a validator with empty model storage downloaded all 1,746,130 bytes from the replica in 26.859 seconds. It matched model ID `sha256:ba54e8e99f2737a21dce0c044cfa840b36ba8a3a99fbec6cb36bad55d63dc542` and served an inference request. The test stopped all three disposable conductors afterward.
+
+The physical setup guide now includes the hApp digest, separate validator and consumer commands, a two-host status check and the full token renewal command. All 14 synchronization command blocks passed Bash and Zsh syntax checks on Linux and all 12 Velveteen invocations parsed with the project CLI. The hApp digest was verified locally. An Actions scheduling delay exposed a timing dependency between the two native jobs. The workflow now waits for both setups before starting its bounded peer exchange. Local fixtures exercised queued, ready and failed runner states.
+
 A parallel Linux checkout was staged with the locked Python 3.12 dependencies and the pinned Node bridge. The dependency check and both Node tests passed. Activation on the participant-owned pair needs their pinned validator policy, network settings and access to the Mac. The hosted runs used disposable enrollments. Production provider availability, key rotation and operation through extended network partitions remain open.
 
 
