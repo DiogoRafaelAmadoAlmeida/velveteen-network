@@ -4,6 +4,14 @@ Updated: 2026-12-15
 
 ## Automatic integration of decentralized contributions
 
+### Nine trained generations on independent Linux conductors
+
+Both [first](evidence/compact-v9-first.json) and [second](evidence/compact-v9-second.json) acceptance harnesses exited successfully. These were independent Holochain conductors on one Linux x86_64 host, using a compact randomly initialized Velveteen decoder and the original signed schema 2 policy. The trial began before the new partial-overlap option. The two validators trained through V3. The first non-voter joined empty at V3, served inference and contributed to V4–V9. The next joined at V4, contributed to V5, missed V6 and V7 and contributed again to V8 and V9 with its original identity.
+
+At V9 each validator accepted four genuine updates. Both rejected a harmful update (holdout loss 5.1036127 to 5.1586527), two distinct submissions from one author and an expired update. They excluded wrong-parent and corrupt bytes at the transfer boundary. Both votes passed verification. After a temporary provider failure, the last peer automatically recovered. Reloading all four checkpoints from disk returned the same model ID `sha256:035c3a9832c6d8ebf0ba2eb12efd08d5492b96dfab78101f4733fe6fbc5bdd58` and weight hash `sha256:1d179993d1819307f12f553f387e20006b92014622bfb2712843fa44e04c1f35`. The two harnesses shut down the disposable conductors. The separate V101 test still uses 100 synthetic ancestors.
+
+Both installation guides now distinguish standard publication, opt-in automatic incorporation and the earlier two-node pilot. Strict HTML5 parsing, internal and README navigation, 14 Bash and 14 Zsh command syntax checks passed. [GitHub Pages](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49656372211) deployed both guides. The live pages returned HTTP 200 and matched the tested files byte for byte.
+
 ### Independent reproduction of contribution effects
 
 The eight-generation compact Linux trial recorded update counts of 2, 2, 2, 3, 4, 3, 3 and 4. Both validators recorded a loss change from 5.387222 to 5.317881 for the third participant alone at V4 and to 5.317822 for the aggregate. With fresh disposable keys and the public training fixtures, the CPU replay reproduced every approved canonical weight hash and all four signed V8 update file digests. The measured V4 counterfactual matched the live validators’ result. Removing the returning contributor alone changed the V8 hash from `edafa21f…` to `d32aa97e…`. The [public record](evidence/compact-replay-linux.json) includes the four signed V8 manifests. Run `python scripts/ci/replay_compact_trial.py` to reconstruct both comparisons. This is a reproduction on the same Linux machine, separate from the live network tests.

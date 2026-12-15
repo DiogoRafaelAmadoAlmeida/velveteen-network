@@ -442,6 +442,9 @@ Start on a consumer CPU with one learning thread. `--learning-steps`, `--learnin
 From the checkout with the virtual environment active, verify the public Linux reports with the following command.
 
     python scripts/ci/verify_contributor_evidence.py evidence/dynamic-v4-linux.json evidence/late-join-v4-linux.json evidence/dynamic-v101-linux.json
+    python scripts/ci/verify_contributor_evidence.py evidence/compact-v9-first.json evidence/compact-v9-second.json
+
+The paired reports cover nine genuinely trained generations on independent conductors on one Linux host. The first non-voter joined at V3 and contributed to V4–V9. The second contributed to V5, missed V6 and V7, and returned for V8 and V9. Both validators excluded six invalid submissions while incorporating four legitimate V9 updates. All four active checkpoints had identical canonical weights. The separate V101 depth trial uses 100 synthetic ancestors and one genuinely trained generation.
 
 To reproduce the compact Linux trial, run the following command with the pinned CPU dependencies. It retrains V1–V8 from the public fixture lessons with fresh disposable keys. It checks every approved weight hash, the four original V8 signatures and delta file digests, and the change in weights when omitting the new V4 participant or the returning V8 participant. It needs no conductor, private test keys or downloaded model weights. Exact numerical reproduction on other CPU architectures has not been established.
 
