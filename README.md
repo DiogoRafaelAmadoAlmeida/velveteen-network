@@ -147,7 +147,7 @@ Start the peer service on each participating machine. The open-membership option
 
     velveteen peer run --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token --identity artifacts/agents/my-agent.ed25519 --base-run artifacts/seed-run --shared-dir artifacts/peer-shared --incoming-dir artifacts/peer-incoming --open-network
 
-The peer service listens to local Holochain app signals, polls the DHT for compatible contributions, requests missing bundles from their authors, and responds to requests for bundles saved on its own machine. Each received bundle is checked against its signed manifest, Holochain author and metadata, hashes, base checkpoint, model configuration, tensor bounds, and update-norm limit before it is saved. A validated local copy can be served to another peer. Downloading never adopts the update; aggregation still requires explicit agent IDs and local evaluation.
+The peer service listens to local Holochain app signals, polls the DHT for compatible contributions, requests missing bundles from their authors, and responds to requests for bundles saved on its own machine. Each received bundle is checked against its signed manifest, Holochain author and metadata, hashes, base checkpoint, model configuration, tensor bounds, and update-norm limit before it is saved. A validated local copy can be served to another peer. The basic peer command only downloads updates. Registered-contributor rounds can evaluate and incorporate them automatically under the separate [schema 2 policy](#automatic-integration-of-registered-contributors).
 
 Contribute from the dashboard or the CLI. The dashboard stores the update locally and publishes its public provenance/metadata; online peer services request and transfer the bundle directly over Holochain:
 
@@ -425,10 +425,25 @@ A new contributor follows the enrollment and dashboard steps under **Resilient c
 
 The peer verifies the lineage, installs the latest approved checkpoint, trains and publishes once per parent. It serves the update while online. A validator that already has the bundle can serve the other validator if the author leaves. After approval, the peer verifies the new weights and repeats. Use the same command after restarting. Both validators must return before a new generation can activate.
 
-On the dashboard, **published** means the network has the signed update reference. **Accepted** means a validator verified the bundle and measured a sufficient improvement on its holdout. **Incorporated** means both validators signed a generation that lists that contribution ID. Expand generation history for the parent, canonical weights, incorporated IDs and per-validator results. The connected contributor count measures reachable identities seen submitting to the local current round. It can lag by a poll. Pause or resume learning on the dashboard. Ctrl+C stops the peer service.
+On the dashboard, **published** means the network has the signed update reference. **Accepted** means a validator verified the bundle and measured a sufficient improvement on its holdout. **Incorporated** means both validators signed a generation that lists that contribution ID. Expand generation history for the parent, canonical weights, incorporated IDs and per-validator results. The connected contributor count measures reachable identities seen submitting to the local current round. It can lag by a poll. A validator also shows its recent local rejection and exclusion reasons under the relevant generation. The full local record remains in each parent’s `evaluations.json`. Pause stops training at the next optimizer-step boundary. Resume restarts an unfinished local update. Ctrl+C stops the peer service.
 
 Each validator starts its collection window after two distinct updates qualify. If announced bundles are pending, it waits up to one additional interval, capped at 180 seconds. It signs at most one inventory per parent. Within capacity, its own pair of validators has priority, then public signing IDs sort lexicographically. Only the exact intersection enters aggregation, with one equal-weight delta per identity. Conflicting submissions from one identity are excluded before the inventory closes. Late and unavailable updates observed during the round receive local reasons. If fewer than two entries overlap, validators reconcile the IDs already named by either signer. They independently verify delayed files and sign a second inventory. Only the exact intersection of the reconciliation inventories can proceed. A persistent split or insufficient qualifying data keeps the parent active. A candidate that fails the final holdout gate cannot activate.
 
 The primary holdout must improve by the configured minimum for each individual update and the final candidate. Additional pinned holdouts must show no regression. Use independently sourced evaluation material and keep it separate from training. Distinct dataset IDs alone cannot detect copied passages. A lower pilot loss measures performance on those samples only. It cannot establish general intelligence, prevent all poisoning or ensure one signing identity per person.
 
 Start on a consumer CPU with one learning thread. `--learning-steps`, `--learning-cooldown` (seconds), and `--learning-training-timeout` bound training work. `--learning-memory-mib` caps the estimated tensor working set. Framework overhead and process memory vary. `--learning-storage-mib` limits local round storage. Completed payloads age out with `--sync-retain`; signed history, decisions, the active checkpoint and rollback checkpoint are retained. The checkpoint transfer rate and cache limits are listed above. Keep signing keys, validator journals and conductor backups outside disposable model storage.
+
+### Verify recorded learning results
+
+From the checkout with the virtual environment active, verify the two public Linux experiments with the following command.
+
+    python scripts/ci/verify_contributor_evidence.py evidence/dynamic-v4-linux.json evidence/dynamic-v101-linux.json
+
+The verifier checks both Ed25519 approvals, the measurements for each contribution and the aggregate, and the model ID derived from the canonical weight hash and parent. The public reports identify disposable test signers. A live network must verify its own pinned validator IDs. The weight comparison and the activation observations are recorded by the test harness. Reproducing the numerical comparison requires the corresponding model and signed update files.
+
+For a new paired workflow run, download both `learning-lineage-*` artifacts into separate directories under `lineage`. Run the following checks from the checkout.
+
+    python scripts/ci/verify_contributor_evidence.py lineage/*/dynamic-rounds.json
+    python scripts/ci/verify_contributor_evidence.py lineage/*/deep-lineage.json
+
+The first command checks nine genuinely trained generations, including contributor recovery and the invalid submissions. The second checks a separate experiment that uses 100 synthetic ancestors followed by one genuinely trained generation, V101.

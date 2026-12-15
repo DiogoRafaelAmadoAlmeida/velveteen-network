@@ -451,7 +451,9 @@ async function refreshLearning() {
   if (worker?.participant_role) parts.push(worker.participant_role);
   if (Number.isInteger(data.network?.connected_validators)) parts.push(`${data.network.connected_validators} validators online`);
   if (Number.isInteger(data.network?.connected_contributors)) parts.push(`${data.network.connected_contributors} current-round contributors online`);
-  if (worker?.contribution_id) parts.push(`Published ${worker.contribution_id}`);
+  if (worker?.contribution_id) {
+    parts.push(`${worker.status === "published" ? "Published" : "Recorded update"} ${worker.contribution_id}`);
+  }
   const entries = Object.entries(worker?.entries || {});
   if (entries.length) {
     parts.push(`${entries.length} discovered`);
@@ -482,6 +484,9 @@ async function refreshLearning() {
       if (event.weight_hash) details.push(`Canonical weights ${event.weight_hash}`);
       for (const update of event.contributors || []) {
         details.push(`Incorporated ${update.contribution_id} from ${update.agent_id}`);
+      }
+      for (const decision of worker?.recent_decisions?.[event.parent_model_id] || []) {
+        details.push(`Local validator ${decision.status} ${decision.contribution_id} from ${decision.agent} · ${decision.reason}`);
       }
       for (const vote of event.evaluations || []) {
         details.push(`Validator ${vote.validator} · aggregate losses ${vote.aggregate.map(x => x.candidate_loss.toFixed(6)).join(", ")}`);

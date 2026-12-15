@@ -20,7 +20,7 @@ from safetensors import SafetensorError
 
 from .checkpoint import file_sha256, read_checkpoint_metadata
 from .dataset import canonical_json, sha256_bytes
-from .generations import ActiveModelRegistry, _id, model_identity
+from .generations import ActiveModelRegistry, _id, model_identity, signing_record
 from .synchronization import IDENTITY_FIELDS, SyncPolicy
 
 CHUNK_BYTES = 256 * 1024
@@ -524,14 +524,27 @@ def contribute_current(client: Any, registry: ActiveModelRegistry, policy: SyncP
     active = current()
     run = Path(active["run"])
     parent = active["model_id"]
-    create_contribution(base_run=run, dataset_dir=dataset, identity_path=identity, output_dir=output,
-                        network_parent_id=parent, agent_name="Velveteen contributor",
-                        training_config=TrainingConfig(steps=steps, num_threads=1, batch_size=2, eval_batches=1),
-                        training_deadline=time.monotonic() + 300)
+    saved = signing_record(identity, parent, "submission") if policy.rounds else None
+    if saved:
+        from .peer_transport import _bundle_manifest
+        if not output.is_dir() or _bundle_manifest(output, verify_delta=True)["contribution_id"] != saved:
+            raise ValueError("this identity has a signed update for this parent; retry with the original output directory")
+        cid = saved
+    else:
+        contribution = create_contribution(
+            base_run=run, dataset_dir=dataset, identity_path=identity, output_dir=output,
+            network_parent_id=parent, agent_name="Velveteen contributor",
+            training_config=TrainingConfig(steps=steps, num_threads=1, batch_size=2, eval_batches=1),
+            training_deadline=time.monotonic() + 300,
+        )
+        cid = contribution["contribution_id"]
     # Serialize local activation with this last parent check and publication.
     with registry.lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         if current() != active:
             raise ValueError("the approved model changed while the contribution trained")
+        if policy.rounds:
+            signing_record(identity, parent, "submission", cid)
         return publish_contribution_bundle(bundle_dir=output, base_run=run, identity_path=identity,
-                                           share_dir=shared, holochain=client, network_parent_id=parent)
+                                           share_dir=shared, holochain=client, network_parent_id=parent,
+                                           max_update_norm=policy.rounds.max_update_norm if policy.rounds else 10.0)

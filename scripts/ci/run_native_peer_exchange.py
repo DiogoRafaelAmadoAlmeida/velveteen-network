@@ -594,7 +594,7 @@ def main() -> int:
     torch_version = check_runtime()
     network_seed = os.environ.get("VELVETEEN_E2E_NETWORK_SEED", "").strip()
     if not network_seed:
-        raise RuntimeError("VELVETEEN_E2E_NETWORK_SEED must be shared by the Linux and macOS jobs")
+        raise RuntimeError("VELVETEEN_E2E_NETWORK_SEED must be shared by both native jobs")
 
     work = Path(tempfile.mkdtemp(prefix="velveteen-native-peer-e2e-"))
     (work / "agents").mkdir()
@@ -751,7 +751,7 @@ def main() -> int:
             raise TimeoutError("the other platform did not acknowledge the locally published contribution within 15 minutes")
 
         print(json.dumps({
-            "status": "linux_macos_holochain_exchange_verified",
+            "status": "native_holochain_exchange_verified",
             "local_platform": platform.platform(),
             "local_agent_id": registration["agent_id"],
             "remote_agent_id": received["agent_id"],

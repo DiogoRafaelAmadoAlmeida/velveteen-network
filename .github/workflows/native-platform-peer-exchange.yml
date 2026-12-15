@@ -5,12 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       macos_runner:
-        description: Native Apple Silicon runner image
+        description: Second host (Apple Silicon by default, Ubuntu for a separate Linux pair)
         type: choice
         default: macos-15
         options:
           - macos-15
           - macos-26
+          - ubuntu-24.04
 
 permissions:
   contents: read
@@ -29,7 +30,9 @@ jobs:
         include:
           - platform: Linux x86_64
             runner: ubuntu-24.04
-          - platform: macOS Apple Silicon ARM64
+            side: first
+          - platform: ${{ inputs.macos_runner == 'ubuntu-24.04' && 'Second Linux x86_64' || 'macOS Apple Silicon ARM64' }}
+            side: second
             runner: ${{ inputs.macos_runner || 'macos-15' }}
     env:
       VELVETEEN_E2E_NETWORK_SEED: velveteen-ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -147,7 +150,7 @@ jobs:
                 echo "A native job ended before both platforms were ready." >&2
                 exit 1
               fi
-              if jq -e '[.jobs[] | select(.name == "Linux x86_64" or .name == "macOS Apple Silicon ARM64")
+              if jq -e '[.jobs[] | select(.name == "Linux x86_64" or .name == "macOS Apple Silicon ARM64" or .name == "Second Linux x86_64")
                          | select(any(.steps[]?; .name == "Prepare the shared pilot checkpoint" and .conclusion == "success"))]
                          | length == 2' <<<"$jobs" >/dev/null; then
                 exit 0
@@ -161,7 +164,7 @@ jobs:
       - name: Verify dynamic contributor integration across native conductors
         shell: bash
         env:
-          SIDE: ${{ runner.os == 'Linux' && 'first' || 'second' }}
+          SIDE: ${{ matrix.side }}
           OMP_NUM_THREADS: 1
         run: |
           export VELVETEEN_E2E_NETWORK_SEED="${VELVETEEN_E2E_NETWORK_SEED}-dynamic"
@@ -180,7 +183,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dependency-report-${{ matrix.runner }}
+          name: dependency-report-${{ matrix.runner }}-${{ matrix.side }}
           path: artifacts/platform-dependency-report.json
           if-no-files-found: ignore
 
@@ -188,7 +191,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: learning-lineage-${{ matrix.runner }}
+          name: learning-lineage-${{ matrix.runner }}-${{ matrix.side }}
           path: |
             artifacts/network-learning-lineage.json
             artifacts/network-sync-recovery.json
@@ -200,10 +203,20 @@ jobs:
     runs-on: ubuntu-24.04
     needs: native-peer-exchange
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
           pattern: learning-lineage-*
           path: lineage
+      - name: Check signed generation evidence and rejection reasons
+        run: |
+          python -m pip install -r requirements.lock
+          python -m pip install -e .
+          python scripts/ci/verify_contributor_evidence.py lineage/*/dynamic-rounds.json
+          python scripts/ci/verify_contributor_evidence.py lineage/*/deep-lineage.json
       - name: Compare exact model identities and weights
         run: |
           python3 - <<'PY'
@@ -223,36 +236,5 @@ jobs:
                       raise SystemExit("observer recovered different canonical weights")
               if result["bytes"] <= 0 or result["duration_seconds"] <= 0:
                   raise SystemExit("missing recovery transfer metrics")
-          dynamic = [json.loads(p.with_name("dynamic-rounds.json").read_text()) for p in reports]
-          manifests = [entry["manifest"] for entry in dynamic[0]["generations"]]
-          if len(manifests) != 8 or manifests != [entry["manifest"] for entry in dynamic[1]["generations"]]:
-              raise SystemExit("native validators disagree on dynamic lineage or contribution sets")
-          if dynamic[0]["phase_f_approved"] != dynamic[1]["phase_f_approved"]:
-              raise SystemExit("different V9 certificates after bad submissions")
-          reasons = {"stale": "different base checkpoint", "expired": "timestamp", "harmful": "holdout",
-                     "corrupt": "hash", "duplicate": "multiple distinct"}
-          if {kind for origin in dynamic for kind in origin["faults"]} != set(reasons):
-              raise SystemExit("missing negative test cases")
-          weights = {str(m["generation"]): m["weight_hash"] for m in manifests + [dynamic[0]["phase_f_approved"]]}
-          if dynamic[0]["v4_without_contributor"] != dynamic[1]["v4_without_contributor"]:
-              raise SystemExit("counterfactual weight hashes differ")
-          for origin in dynamic:
-              observed = origin["contributor_activated_weights"]
-              required = {"5", "7", "8", "9"}
-              if origin["contributor"] == origin["third_contributor"]:
-                  required.add("4")
-              if not required <= observed.keys() or any(weights[k] != v for k, v in observed.items()):
-                  raise SystemExit("missing contributor activation or different weights")
-              for kind, ids in origin["faults"].items():
-                  for peer in dynamic:
-                      for cid in ids:
-                          if (reasons[kind] not in peer["excluded"].get(cid, {}).get("reason", "").lower()
-                                  or cid in {r["contribution_id"] for r in peer["phase_f_approved"]["contributors"]}):
-                              raise SystemExit(f"{kind} fixture was incorporated or lacks a rejection record")
-          for peer in dynamic:
-              if (peer["observer_final"] != manifests[-1]["model_id"]
-                      or peer["v4_with_contributor"] != manifests[3]["weight_hash"]
-                      or peer["v4_without_contributor"] == manifests[3]["weight_hash"]):
-                  raise SystemExit("missing observer convergence or third-party weight influence")
-          print(json.dumps({"lineage": first, "recovery": recovery, "dynamic": dynamic}, indent=2))
+          print(json.dumps({"lineage": first, "recovery": recovery}, indent=2))
           PY

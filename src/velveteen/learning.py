@@ -1,4 +1,4 @@
-"""Bounded two-member learning driven by the Holochain peer loop."""
+"""Opt-in learning and independent validation driven by the Holochain peer loop."""
 from __future__ import annotations
 
 import fcntl
@@ -17,6 +17,14 @@ from .federation import aggregate_contributions, create_contribution
 from .generations import ActiveModelRegistry, model_identity, signing_record, verify_approval_signature, verify_approvals
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .peer_transport import _bundle_manifest, _profile_map, publish_contribution_bundle
+
+
+class _PauseMarker:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def is_set(self) -> bool:
+        return self.path.exists()
 
 
 class Learning:
@@ -44,6 +52,7 @@ class Learning:
         self.storage = storage_mib * 1024**2
         self.transfer_errors = {}
         self.round_entries = {}
+        self.recent_decisions = {}
         self.parent = None
         self.registry = ActiveModelRegistry(registry)
         self.identity = identity
@@ -74,6 +83,7 @@ class Learning:
         if "entries" in fields:
             self.round_entries = fields.pop("entries")
         fields.update(entries=self.round_entries, parent_model_id=self.parent,
+                      recent_decisions=self.recent_decisions,
                       participant_role="validator" if self.validator else "training contributor")
         path = self.registry.path.with_suffix(".learning-status.json")
         temporary = path.with_suffix(".tmp")
@@ -92,6 +102,8 @@ class Learning:
             try:
                 self._tick(client, shared, incoming)
                 self.failures = 0
+            except InterruptedError:
+                self._status("paused" if self.registry.path.with_suffix(".paused").exists() else "interrupted")
             except Exception as exc:
                 self.failures += 1
                 self.retry_after = time.monotonic() + min(300, 15 * 2 ** min(self.failures - 1, 5))
@@ -130,6 +142,31 @@ class Learning:
                 if manifest["contribution_id"][7:] == path.name and manifest["parent_checkpoint_id"] in old:
                     shutil.rmtree(path)
 
+    def _recent_decisions(self, state):
+        """Retain local exclusions for the dashboard across restarts and parent changes."""
+        recent = {}
+        for event in state["history"][-self.retention:]:
+            if event["action"] not in {"activate", "synchronize"}:
+                continue
+            parent = event["manifest"]["parent_model_id"]
+            path = self.root / parent[7:] / "evaluations.json"
+            try:
+                entries = json.loads(path.read_text())["entries"]
+            except (OSError, ValueError, KeyError):
+                continue
+            incorporated = {(r["agent_id"], r["contribution_id"]) for r in event["manifest"]["contributors"]}
+            excluded = []
+            for key, row in entries.items():
+                cid = row.get("contribution_id", key)
+                if (row["agent"], cid) in incorporated:
+                    continue
+                excluded.append({"contribution_id": cid, "agent": row["agent"],
+                                 "status": "rejected" if row["status"] == "rejected" else "excluded",
+                                 "reason": row.get("reason", "outside the approved contribution set")})
+            if excluded:
+                recent[parent] = excluded
+        return recent
+
     def _tick(self, client: Any, shared: Path, incoming: Path | None) -> None:
         state = self.registry.read()
         active = state["active"]
@@ -137,6 +174,8 @@ class Learning:
         if self.parent != parent:
             if self.dynamic:
                 self._prune_rounds(state, shared, incoming)
+                if self.validator:
+                    self.recent_decisions = self._recent_decisions(state)
             self.parent = parent
             self.round_entries = {}
         # A local rollback intentionally stops automatic progress from the earlier model.
@@ -147,7 +186,9 @@ class Learning:
         if self.registry.path.stat().st_mtime + self.cooldown > time.time() and state["history"]:
             self._status("cooldown", next_round_at=self.registry.path.stat().st_mtime + self.cooldown)
             return
-        if (self.root / parent[7:] / "rejected").exists():
+        rejection = self.root / parent[7:] / "rejected"
+        if rejection.exists():
+            self._status("candidate_rejected", message=rejection.read_text()[:300])
             return
         usage = sum(path.stat().st_size for path in self.root.rglob("*") if path.is_file())
         if usage >= self.storage:
@@ -183,6 +224,7 @@ class Learning:
             create_contribution(
                 base_run=base, dataset_dir=self.dataset, identity_path=self.identity,
                 output_dir=local, network_parent_id=parent,
+                cancel=_PauseMarker(self.registry.path.with_suffix(".paused")),
                 training_deadline=time.monotonic() + self.training_timeout, agent_name="Velveteen continuous learning",
                 training_config=TrainingConfig(steps=self.steps, num_threads=self.threads, batch_size=2,
                                                eval_interval=self.steps, eval_batches=1),
