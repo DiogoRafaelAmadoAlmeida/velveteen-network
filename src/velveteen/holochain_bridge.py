@@ -6,6 +6,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -161,7 +162,15 @@ class HolochainClient:
         })
 
     def list_peer_profiles(self) -> list[dict[str, Any]]:
-        records = self.call("list-peer-profiles")
+        # A restarted conductor can take time to reach peers for the DHT link read.
+        for attempt in range(3):
+            try:
+                records = self.call("list-peer-profiles")
+                break
+            except RuntimeError as exc:
+                if attempt == 2 or "iroh connect timed out" not in str(exc):
+                    raise
+                time.sleep(2 ** attempt)
         if not isinstance(records, list):
             raise RuntimeError("Holochain returned an invalid peer profile list")
         return records

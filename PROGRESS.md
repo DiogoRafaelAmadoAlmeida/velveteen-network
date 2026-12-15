@@ -29,6 +29,8 @@ The physical setup guide now includes the hApp digest, separate validator and co
 
 [Run on a4b6fa4](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49612528547) received no Apple Silicon runner. GitHub cancelled that job before its first step due to hosted capacity, and Linux timed out waiting for a peer. Manual workflow dispatch now offers the standard macOS 26 ARM64 image as an alternative to macOS 15. Both choices retain the ARM64 runtime assertion and all integration checks.
 
+[The first macOS 26 exchange](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49617635505) reached both native runners. Linux encountered an Iroh connection timeout during the profile lookup after its conductor restart. The client now retries this read up to twice with backoff and still requires the signed profile to match its enrolled identity. Authentication and malformed-result errors propagate immediately. The Linux suite passed 20 tests with one Apple Silicon-only skip, including transient retry, exhaustion and invalid-token checks. The JavaScript serialization suite passed.
+
 A parallel Linux checkout was staged with the locked Python 3.12 dependencies and the pinned Node bridge. The dependency check and both Node tests passed. Activation on the participant-owned pair needs their pinned validator policy, network settings and access to the Mac. The hosted runs used disposable enrollments. Production provider availability, key rotation and operation through extended network partitions remain open.
 
 
