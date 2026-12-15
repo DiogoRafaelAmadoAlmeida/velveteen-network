@@ -4,6 +4,20 @@ Updated: 2026-12-15
 
 ## Resilient checkpoint synchronization
 
+[Native macOS 26 ARM64 and Linux x86_64 on 5d7f546](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49618695994) passed, including the exact lineage comparison. Both validators served inference after each activation. Each observer caught up after missing two generations, resumed an interrupted transfer, recovered from empty model storage with its original identities, and published a signed contribution for the restored parent. Full recovery transferred 5,174,145 bytes on each platform in 70.794 seconds on Linux and 70.515 seconds on macOS. Both reused 263,899 bytes on resume and fetched 4,910,246 more. Linux passed 20 Python tests with one platform skip. macOS passed all 21 with a PyTorch warning that the hosted virtual GPU lacks Metal 2.0. Training and inference used the CPU.
+
+| Generation | Approved network model ID on both validators |
+| --- | --- |
+| 1 | `sha256:6935fa9eaf5de22d97b4d9fae5ca467fbd06c2adabe61a2ccbe0a9de4951eb16` |
+| 2 | `sha256:cf94bf893888052015f6115342ce91142a446cde342855a5087d094935298c8a` |
+| 3 | `sha256:9166bd5c574bdde1e052445de046f6cdbab9acf0b6f57c0273cfa58fcab24677` |
+
+Both recovered observers matched the generation 3 canonical weights hash `sha256:fde91c832dd94b7ac91e8095db9744025f6f81779b9d999749efdccd2132f6ec`. The two contributions discovered after recovery were `sha256:0011d4111560dc74f6ec2a915d39e94d56fa3c10def4a302079a82ca63b89e86` and `sha256:038c2b75aa0f4dac66f73cf048a966f2bb80a682c2e0d115d140e4cf92cd6362`.
+
+[Native macOS 15 ARM64 and Linux x86_64 on the same commit](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49618674221) also passed the full exchange, observer publication and exact lineage comparison. Each independent pairing used its own isolated network. In the macOS 15 pairing the approved model IDs, in order, were `sha256:226d3621c587b01422e2297362428957d0e3b8173d1edaf9e076e747184b0d10`, `sha256:5a7b490d4ccfde8ea3f7a6911404200b919b8104a6bc2c25ad3f62464b381934` and `sha256:2f42536197fdc6f08371b74c74375db85432e2de886ec79b607e93810557ce66`. Both peers reproduced the canonical weights `sha256:f5a6031c4bfe5e3a25beb808be41eccd71cf502c3abf6463e252fc8646a0a5ad`. Full recovery transferred 5,174,144 bytes in 20.947 seconds on Linux and 5,174,141 bytes in 66.642 seconds on macOS. Interrupted transfer on both reused 263,895 bytes and fetched 4,910,246 more. The Linux suite passed 20 tests with one platform skip and macOS passed all 21.
+
+[Earlier macOS 15 ARM64 and Linux readiness run on 91c87d2](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49615333003) also passed the full exchange and lineage comparison. Empty-state recovery took 24.364 seconds for 5,174,145 bytes on Linux and 54.984 seconds for 5,174,142 bytes on macOS.
+
 [Native acceptance run on commit df70066](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49401448670) passed with independent Linux x86_64 and native macOS ARM64 conductors. The validators activated the three generations below and both served inference after each activation. Each non-voting observer joined at generation 1, went offline for two generations, resumed an interrupted checkpoint transfer, and recovered again after removal of its disposable registry and model cache. After recovery, each trained a signed contribution on generation 3 and a validator discovered it on Holochain. Both observers reproduced the canonical weights hash `sha256:37f70b3fd39cce8bb6a3250a21f4ef92cb818cd3ceb09b89aef86a76948fcce4`.
 
 | Generation | Approved network model ID |
