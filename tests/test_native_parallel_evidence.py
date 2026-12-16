@@ -56,3 +56,23 @@ def test_native_trial_requires_the_final_quorum():
     audit["rounds"][-1]["record"]["certificate"]["signatures"].pop()
     with pytest.raises(ValueError, match="committee quorum unavailable"):
         verify(report, pin=PIN)
+
+
+def test_smaller_cohort_replays_with_its_own_trust_anchor():
+    # Independently calculated from the operator's pre-delegation registry.
+    original = "sha256:58ea20d5204238888335f01ca2271207450d5246cbb602129e9828f37e0a79ca"
+    report = load(TRIAL.with_name("control-four.json"))
+    with pytest.raises(ValueError, match="different original policy pin"):
+        verify(report, pin=PIN)
+    summary = verify(report, pin=original)
+    assert not summary["partial"] and summary["externally_pinned"]
+    assert (summary["conductors"], summary["measured_actors"], summary["initial_trainers"]) == (11, 10, 4)
+    assert (summary["reported_persistent_stops"], summary["approved_inputs"]) == (5, 36_864)
+    assert [r["incorporated"] for r in summary["rounds"]] == [4, 3, 5]
+    assert [r["overlap"]["peak_workers"] for r in summary["rounds"]] == [2, 1, 4]
+    assert [r["overlap"]["peak_groups"] for r in summary["rounds"]] == [1, 1, 2]
+    assert summary["rounds"][-1]["weight_hash"] == (
+        "sha256:48c22fe43182f8b05abc6a48e4dbbc46da9a635fd84efca15d9303de4e1f30e9")
+    assert summary["rounds"][1]["reassignment_seconds"] == pytest.approx(6.19402)
+    assert summary["inputs_per_hour_during_rounds"] == pytest.approx(156117.125)
+    assert all(loss["improvement"] > 0 for r in summary["rounds"] for loss in r["holdouts"])

@@ -26,6 +26,39 @@ Each trainer received 199,154–298,731 artifact bytes and made 223–671 mailbo
 
 V2 deliberately stopped one worker after one of twelve optimizer steps. Seven originals completed, then the standby took the unchanged work ID and published 8.75 seconds after the 120-second lease expired. The abandoned step was wasted. The eight incorporated IDs were unique. One previous worker had two accepted updates, eight had three each and the newcomer had one. There were no duplicate incorporations or rejected published leaves in the verified report. These figures cannot measure the rejection rate of unobserved offers or long-term scheduling fairness.
 
+## Comparing cohorts
+
+The [smaller trial](evidence/parallel-v1/control-four.json) and its [verified measurements](evidence/parallel-v1/control-metrics.json) provide a second observation on the same laptop. The initial populations of 10 and 15 conductors grew by one. Both networks used the same random initialization, public sources, per-update budget, reviewer structure, deliberate single interruption, lease duration and numerical thresholds. Each started with fresh disposable identities. The smaller run used the embedded participant path at `6213f36` after setup began at `3747c9f`. Optional standalone entry point work was in progress in this checkout. Only the larger run included a manual hold during setup. The smaller launcher ran at reduced CPU priority with `nice -n 10`.
+
+| Observed measurement | Four then five trainers | Nine then ten trainers |
+| --- | ---: | ---: |
+| Peak experiment conductors | 11 | 16 |
+| Approved updates by generation | 4, 3, 5 | 9, 8, 10 |
+| Overlapping workers by generation | 2, 1, 4 | 8, 6, 9 |
+| Overlapping groups by generation | 1, 1, 2 | 3, 3, 4 |
+| Approved input positions | 36,864 | 82,944 |
+| Setup through completion, s | 1,316.43 | 1,671.72 |
+| First round entry through last installation, s | 850.07 | 835.48 |
+| Approved updates/h during rounds | 50.82 | 116.34 |
+| Approved positions/h during rounds | 156,117 | 357,396 |
+| Approved updates/h including setup | 32.82 | 58.14 |
+| Approved positions/h including setup | 100,811 | 178,618 |
+| Expiry to replacement publication, s | 6.19 | 8.75 |
+| Mailbox reads per approved update | 597.9 | 370.0 |
+| Artifact bytes received per approved update | 660,923 | 594,588 |
+| Reported durable stops | 5 | 10 |
+
+During the rounds the larger cohort delivered **2.29 times** the approved positions per hour. Including setup the ratio was **1.77**. In the smaller run, V1 and V2 took 476.33 and 458.89 seconds with delayed views and SQLite lock messages. In V2 the original workers had no measured optimizer overlap. In V3 two groups overlapped for 0.753 s. All ten reporting actors installed identical V3 weights. Both final losses, 5.492930 and 5.506431, were below their initial values. No stage changed.
+
+These are individual measurements under different contention and propagation conditions. Adding processes on the same four hardware threads added no physical compute. Training work per generation changed with the cohort. There was no randomized order, replication, fixed-work strong-scaling study or independent-host weak-scaling study. The rate ratios describe the two completed trials only. Hosted runs with a different machine, policy pin or startup profile are separate observations. Failed attempts must remain visible alongside successful runs.
+
+Recheck the smaller run against its operator's original digest.
+
+```sh
+python scripts/ci/verify_parallel.py evidence/parallel-v1/control-four.json \
+  --pin sha256:58ea20d5204238888335f01ca2271207450d5246cbb602129e9828f37e0a79ca
+```
+
 ## Parallel training with finite review capacity · synthetic
 
 [Paired event results](evidence/parallel-v1/simulation.json) cover 9 offered populations, 3 independent disconnection probabilities and 3 policies. These **81 simulations** generated zero real model updates and contacted no services. Run the scripts from the activated environment with fresh output paths.
