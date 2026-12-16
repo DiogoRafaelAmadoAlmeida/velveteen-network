@@ -582,6 +582,7 @@ def aggregate_contributions(
     max_regression: float = 0.02,
     seed: int = 17,
     network_parent_id: str | None = None,
+    experimental_fanout: int | None = None,
 ) -> dict[str, Any]:
     output = output_dir.expanduser()
     if output.exists() or output.is_symlink():
@@ -622,28 +623,49 @@ def aggregate_contributions(
         name: tensor.detach().cpu().clone()
         for name, tensor in base_model.state_dict().items()
     }
-    verified = [
-        load_and_verify_contribution(
-            path,
-            expected_parent_id=network_parent_id or parent_checkpoint_id,
-            expected_model_config_hash=model_config_hash,
-            expected_architecture_version=model_config.architecture_version,
-            expected_tokenizer_id=tokenizer.tokenizer_id,
-            expected_context_length=model_config.context_length,
-            base_state=base_state,
-            max_update_norm=max_update_norm,
-        )
-        for path in contribution_dirs
-    ]
-    agent_ids = [item.manifest["agent_id"] for item in verified]
-    if len(set(agent_ids)) != len(agent_ids):
+    # Read only bounded ordering hints. The signature and exact order are checked again
+    # when each Safetensors file is loaded. Never retain all contributors' tensors.
+    ordered = []
+    for path in contribution_dirs:
+        path = path.expanduser()
+        if path.is_symlink() or not path.is_dir():
+            raise ValueError("contribution path must be a real directory")
+        manifest = json.loads(_read_bundle_file(path, "manifest.json", MAX_MANIFEST_BYTES).read_text())
+        if (not isinstance(manifest, dict) or not _sha256_id(manifest.get("agent_id"))
+                or not _sha256_id(manifest.get("contribution_id"))):
+            raise ValueError("invalid contribution ordering fields")
+        ordered.append((manifest["agent_id"], manifest["contribution_id"], path))
+    if len({a for a, _, _ in ordered}) != len(ordered):
         raise ValueError("each aggregation round must contain one contribution per agent")
-    contribution_ids = [item.manifest["contribution_id"] for item in verified]
-    if len(set(contribution_ids)) != len(contribution_ids):
+    if len({c for _, c, _ in ordered}) != len(ordered):
         raise ValueError("duplicate contribution bundles are not allowed")
-    untrusted = sorted(set(agent_ids) - trusted_agent_ids)
-    if untrusted:
-        raise ValueError("contribution agent IDs are not on the --trusted-agent allowlist: " + ", ".join(untrusted))
+    verified = []
+
+    def leaves():
+        for agent, cid, path in sorted(ordered):
+            item = load_and_verify_contribution(
+                path, expected_parent_id=network_parent_id or parent_checkpoint_id,
+                expected_model_config_hash=model_config_hash,
+                expected_architecture_version=model_config.architecture_version,
+                expected_tokenizer_id=tokenizer.tokenizer_id,
+                expected_context_length=model_config.context_length, base_state=base_state,
+                max_update_norm=max_update_norm)
+            if (item.manifest["agent_id"], item.manifest["contribution_id"]) != (agent, cid):
+                raise ValueError("contribution changed during verification")
+            if agent not in trusted_agent_ids:
+                raise ValueError("contribution agent IDs are not on the --trusted-agent allowlist: " + agent)
+            verified.append(VerifiedContribution(item.path, item.manifest, {}))
+            yield item
+
+    tree = None
+    if experimental_fanout is None:
+        totals = {k: torch.zeros_like(v, dtype=torch.float64) for k,v in base_state.items()}
+        for item in leaves():
+            for name, value in item.updates.items():
+                totals[name].add_(value.to(torch.float64))
+    else:
+        from .reduction import reduce_updates
+        totals, tree = reduce_updates(leaves(), fanout=experimental_fanout)
 
     evaluation_dataset = load_prepared_dataset(evaluation_dataset_dir)
     parent_validation_loss = _validation_loss(base_model, evaluation_dataset, tokenizer)
@@ -652,10 +674,7 @@ def aggregate_contributions(
     candidate_state: dict[str, torch.Tensor] = {}
     mean_delta_squares = 0.0
     for name, parent_tensor in base_state.items():
-        delta_sum = torch.zeros_like(parent_tensor, dtype=torch.float64)
-        for item in verified:
-            delta_sum.add_(item.updates[name].to(torch.float64))
-        mean_delta = delta_sum / len(verified)
+        mean_delta = totals.pop(name) / len(verified)
         mean_delta_squares += float(mean_delta.square().sum().item())
         candidate_tensor = parent_tensor.to(torch.float64) + mean_delta
         if not torch.isfinite(candidate_tensor).all():
@@ -689,7 +708,8 @@ def aggregate_contributions(
     result_step = int(parent_metadata["step"]) + max(item.manifest["local_steps"] for item in verified)
     round_core = {
         "schema_version": 1,
-        "method": "uniform-mean-model-delta-v1",
+        "method": "uniform-mean-model-delta-v1" if tree is None else "experimental-counted-tree-v1",
+        **({"reduction": tree} if tree else {}),
         "parent_checkpoint_id": parent_checkpoint_id,
         "model_config_sha256": model_config_hash,
         "tokenizer_id": tokenizer.tokenizer_id,
@@ -760,7 +780,7 @@ def aggregate_contributions(
         "round_id": round_id,
         "checkpoint_id": checkpoint_id,
         "parent_checkpoint_id": parent_checkpoint_id,
-        "contributors": agent_ids,
+        "contributors": [item.manifest["agent_id"] for item in verified],
         "parent_validation_loss": parent_validation_loss,
         "candidate_validation_loss": candidate_validation_loss,
         "relative_validation_change": relative_change,

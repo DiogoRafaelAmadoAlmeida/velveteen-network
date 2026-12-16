@@ -12,6 +12,8 @@ Enrollment phase after `84b6e95` — schema 4 now verifies a joint transition fr
 
 Synchronization and workload phase after `c0e1fc1` — repeated discovery audits the recent tip and a rotating earlier page after full verification in this process. A rotating set of at most 16 profiles receives presence probes. Adaptive steps freeze before acquisition. Linux regression 85 passed, one native Mac skip in 23.26 s, including the experimental review and reduction work. The Node client test and dashboard syntax passed. The local synthetic V10,000 run queried 10,001 parents initially and 25 on repeat. No hosted or production scale conclusion follows.
 
+Experimental aggregation and review phase after `c1b8852` — flat reduction now verifies and streams deltas in stable signing-ID order. Counted float64 trees and 3-of-4 rotating review panels remain experimental. Tests cover 37 unequal leaves at four fanouts, tampering, duplicate leaves, wrong parent, quorum loss, repeated votes and double signing. No committee or tree result can replace either live validator.
+
 ## Previous continuous education handoff
 
 Continuous decentralized education is implemented in [9e8d5da](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/9e8d5da34072543a653667cc5438f548d5dc1795) on `main`, following `adb842e`. See [operator setup](CONTINUOUS_EDUCATION.md), [design](ARCHITECTURE.md#continuous-education-and-trust-policy-schema-3), [measured language results](LANGUAGE_DEVELOPMENT.md#approved-network-trial) and [public evidence](evidence/continuous-education-v1/). The original pilot remains a separate network. No production migration, replacement checkpoint or login service was installed.
