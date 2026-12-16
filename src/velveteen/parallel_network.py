@@ -229,17 +229,34 @@ class Channel:
         parent = reduction.parent
         row, cert, sources = self.await_certificate(parent, *slot(level, index))
         reduction.verify_node(row, cert, level, index)
-        for agent, vote in sorted(sources.items(), key=lambda entry: (entry[0] == self.agent, entry[0])):
-            try:
-                if agent == self.agent:
-                    path = self.transfer.served[vote["reference"]["id"]]["paths"]["payload.safetensors"]
-                else:
-                    path = self.transfer.fetch(self.client, self.bindings[agent], vote["reference"])
-                values = load_file(str(path), device="cpu")
-                if tensor_digest(values) == row["tensors"]:
-                    return row, cert, values
-            except (ValueError, KeyError, OSError, RuntimeError, SafetensorError):
-                continue
+        # A certificate can propagate before the signal route or payload is ready.
+        # Keep the verified commitment fixed and retry only unavailable providers.
+        pending = sorted(sources, key=lambda a: (a == self.agent, a))
+        deadline = time.monotonic() + min(180, self.timeout)
+        for attempt in range(3):
+            retry = []
+            for agent in pending:
+                try:
+                    ref = sources[agent]["reference"]
+                    if agent == self.agent:
+                        path = self.transfer.served[ref["id"]]["paths"]["payload.safetensors"]
+                    else:
+                        path = self.transfer.fetch(self.client, self.bindings[agent], ref)
+                    values = load_file(str(path), device="cpu")
+                    if tensor_digest(values) == row["tensors"]:
+                        return row, cert, values
+                except (TimeoutError, FileNotFoundError):
+                    retry.append(agent)
+                except RuntimeError as err:
+                    if any(term in str(err).lower() for term in ("timeout", "timed out", "unresponsive")):
+                        retry.append(agent)
+                except (ValueError, KeyError, TypeError, OSError, SafetensorError):
+                    continue
+            delay = 2 ** attempt
+            if not retry or attempt == 2 or time.monotonic() + delay >= deadline:
+                break
+            time.sleep(delay)
+            pending = retry
         raise RuntimeError("no matching certified reduction provider")
 
     def review(self, active, book, grants, evaluation, report):

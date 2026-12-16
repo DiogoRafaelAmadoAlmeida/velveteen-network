@@ -3,6 +3,7 @@ import time
 
 from . import enrollment as en, scheduling
 from .education import progress
+from .generations import _id
 from .parallel_network import wait_for
 
 
@@ -82,27 +83,42 @@ def allocation(channel, parent):
 def replace_expired(channel, parent, book, grants):
     """Both handover voters must see matching exclusions. Missing quorum halts the revision."""
     deadline = book["spec"]["start"] + book["spec"]["lease_seconds"]
-    if channel.agent in channel.auth.panel(parent, "reduce", "replacement"):
+    # A restarting voter may already have signed a nonempty receipt set. Once
+    # the lease has closed, only recover a quorum over the original observations.
+    # A new empty scan would be a different decision in that same signing slot.
+    if (channel.agent in channel.auth.panel(parent, "reduce", "replacement")
+            and time.time() < deadline):
         channel.resolve(book["assignments"])
         completed = {}
+        observed_window = False
         time.sleep(max(0, book["spec"]["start"] - time.time()))
         while int(time.time()) < deadline:
             for a in book["assignments"].keys() - completed.keys():
                 row = channel.messages("submission", parent["model_id"], a).get(a)
-                if row and int(time.time()) < deadline:
+                observed_at = int(time.time())
+                if observed_at >= deadline:
+                    break
+                if row:
                     signed = row[1]["manifest"]
                     task = book["assignments"][a]
                     if signed["agent_id"] != a:
                         raise ValueError("mismatched assignment sender")
-                    scheduling.claim(book, a, task["id"], task["attempt"], int(time.time()))
+                    scheduling.claim(book, a, task["id"], task["attempt"], observed_at)
                     scheduling.verify_assignment(book, parent, channel.network.education, grants[a], signed)
                     completed[a] = en.digest(row[1])
+            else:
+                # Require at least one full scan while the lease was open.
+                observed_window = True
             time.sleep(1)
-        updated = scheduling.reassign(book, deadline, list(completed), book["reserve"])
-        channel.decide(parent, "reduce", "replacement", {"window": book["window"], "events": updated["events"],
-                                                          "received": completed})
+        if observed_window:
+            updated = scheduling.reassign(book, deadline, list(completed), book["reserve"])
+            channel.decide(parent, "reduce", "replacement", {"window": book["window"], "events": updated["events"],
+                                                              "received": completed})
     decision, cert, _ = channel.await_certificate(parent, "reduce", "replacement")
-    if decision["window"] != book["window"] or int(time.time()) < deadline:
+    if (not isinstance(decision, dict) or set(decision) != {"window", "events", "received"}
+            or decision["window"] != book["window"] or int(time.time()) < deadline
+            or not isinstance(decision["received"], dict)
+            or not all(_id(value) for value in decision["received"].values())):
         raise ValueError("invalid lease handover")
     updated = scheduling.restore(book["spec"], decision["events"])
     expected = scheduling.reassign(book, deadline, list(decision["received"]), book["reserve"])

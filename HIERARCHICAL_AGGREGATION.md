@@ -10,6 +10,8 @@ For G groups the tree adds ceiling(log base 3 of G) combination levels, zero for
 
 The optional audit actor has no vote. After finality it fetches all approved leaves over Holochain to compare the flat reference weight hash. This costs linear work and bandwidth, separate from the approval path. The default flat routine allows 16 inputs for a local comparison. This audit limit and the single-page lab issuer bound the current rehearsal. Neither changes historical two-to-eight eligibility.
 
+The [provider recovery tests](tests/test_parallel_recovery.py) hold the original certificate and tensor commitment fixed. After a temporary timeout, a reader tries other certified providers before retrying unavailable sources. There are at most three passes, with one and two seconds of backoff and a bounded retry window. Per-request transfer timeouts still apply. A malformed reference, corrupted sum or invalid certificate never substitutes for the requested child. These fault injections use scripted responses and real Safetensors files.
+
 ### Combining disjoint prefix pages
 
 The [prefix verifier](src/velveteen/prefix_reduction.py) checks a signed layout and separately signed result for each branch. Each of up to 16 direct children must match its declared prefix, reserved offsets and approved input commitment. The parent can stream child tensors without fetching remote identities. This signature domain cannot authorize a schema 5 trial checkpoint. The experiment still needs Holochain orchestration of the layouts, independent holders and an explicit activation policy.
