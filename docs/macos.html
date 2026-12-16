@@ -239,7 +239,7 @@
           <a class="button" href="index.html#install-linux">Linux install guide</a>
           <a class="button primary" href="#install-macos">macOS install guide</a>
         </div>
-        <p>Choose your network before step 02. For the original pilot, follow all six steps. Invited educational participants should complete step 01, then go to <a href="#education">Continuous education</a>. Returning users should reuse their existing installation and saved identities.</p>
+        <p>Choose your network before step 02. For the original pilot, follow all six steps. Invited educational participants should complete step 01, then go to <a href="#education">Continuous education</a>. Returning users should reuse their existing installation and saved identities. See <a href="#research">private protocol trials</a> for separate research setups.</p>
         <div class="steps">
           <article id="install-macos" class="step platform-guide">
             <span class="step-number">01 · INSTALL · macOS</span>
@@ -270,6 +270,8 @@ npm ls --prefix holochain/client @holochain/client</pre>
             <pre>. .venv/bin/activate
 holochain --version
 hc --version</pre>
+            <p>For an optional <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md">owner-authorized device rehearsal</a>, check the local tools, synchronization hApp, free space and an unused path. This command creates no files and joins no network.</p>
+            <pre>python scripts/physical_preflight.py --expect macos-arm64 --destination work/physical-rehearsal</pre>
             <p>Use this Holochain shell in Terminal 1. The conductor, dashboard, and peer service must run in three separate Terminals. Activate the Python environment in Terminals 2 and 3 with <code>. .venv/bin/activate</code>.</p>
           </article>
           <article class="step"><span class="step-number">02 · GET THE SHARED BASE</span><h3>Use the same checkpoint</h3><p>Every update must start from the same checkpoint. In Terminal 2, open the repository folder (the folder containing README.md) and download the shared seed checkpoint. It is a small research fixture, not a capable chatbot.</p><pre>mkdir -p artifacts
@@ -363,15 +365,29 @@ python -m velveteen peer run --help
 python scripts/enroll.py --help</pre>
             <p>Look for client 0.21.0, seven stages and <code>--education-cache</code>. No GPU, external model account or new login service is required.</p>
           </article>
-          <article class="step"><span class="step-number">02 · CHECK THE NETWORK</span><h3>Use the educational app</h3>
-            <p>Use the packaged <code>velveteen_sync.happ</code>, a separate sandbox, unused ports, the existing educational network seed and the trusted original policy pin. On schema 4, bind your identity, discover both validator endorsements through Holochain, synchronize with training off, then request and verify a grant. Keep the live pilot and its files intact. Validators verify the 5,263,360-parameter starting model. Later participants can inherit the latest approved checkpoint and curriculum over Holochain. Only approved external texts are downloaded for lessons over HTTPS.</p>
-            <p>Run the conductor, peer service and dashboard with the same enrolled identity and app settings. The peer checks the approved lessons and two independent evaluation datasets. If the conductor reports several apps, use the enabled ID for this network.</p>
+          <article class="step"><span class="step-number">02 · JOIN THE RIGHT NETWORK</span><h3>Bind your local identity</h3>
+            <p>Use the installation’s trusted <code>NETWORK_SEED</code> and original schema 3 policy digest <code>PIN</code>. If either is missing, pause here. Follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md#first-installation-only">first installation commands</a> with <code>velveteen_sync.happ</code> in a separate sandbox. Keep the pilot files and ports intact.</p>
+            <p>Check the enabled app ID on your local admin port. Create a key only for a new identity, then run <code>velveteen peer join</code> and prepare the two evaluation sets. Keep your key, signing journal and app token private. Returning participants should <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md#restart-and-troubleshooting">restart the existing sandbox</a>.</p>
           </article>
-          <article class="step wide"><span class="step-number">03 · TRAIN FROM THE DASHBOARD</span><h3>Start once, stop when you choose</h3>
-            <p>Open the educational dashboard at <a href="http://127.0.0.1:8020">127.0.0.1:8020</a>. Select <strong>Connect Holochain</strong> if disconnected, review the sharing consent, check the box and click <strong>Train Velveteen now</strong> once. Leave the peer and conductor running. Closing the tab is safe. Training resumes after a service restart only if you left it enabled.</p>
-            <p>Expand <strong>Training activity and retention</strong> to compare local work with signed contributions incorporated into approved generations. Waiting for two validators or cooling down is normal. Click <strong>Stop training now</strong> at any time and wait for confirmation. Inference and checkpoint sync remain available. Your ordinary chats stay private. Signed updates and public metadata can reveal information about their training source.</p>
+          <article class="step"><span class="step-number">03 · SYNCHRONIZE</span><h3>Verify the inherited model</h3>
+            <p>On schema 4, <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/DYNAMIC_ENROLLMENT.md#new-participant">discover the policy</a> through Holochain and verify both original validators’ signatures. On schema 3, use the existing policy and reserved identity. <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md#start-the-services">Start the peer and dashboard</a> with training off.</p>
+            <p>After the first approval, a reachable provider can supply the latest observed checkpoint through Holochain. Check the generation, model ID, curriculum stage and approved inputs. At generation zero you need the verified local educational seed. New schema 4 participants can now <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/DYNAMIC_ENROLLMENT.md#new-participant">request and verify a grant</a> for the current parent.</p>
+          </article>
+          <article class="step"><span class="step-number">04 · START TRAINING</span><h3>Give consent once</h3>
+            <p>Open <a href="http://127.0.0.1:8020">127.0.0.1:8020</a>. Select <strong>Connect Holochain</strong> if disconnected, review the disclosure, check the sharing box and click <strong>Train Velveteen now</strong>. Leave the conductor and peer running. You can close the browser.</p>
+            <p>The peer takes an assignment, reuses verified material or retrieves an <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md">approved text</a> over HTTPS, trains locally and publishes a signed update through Holochain. Ordinary chats stay private. Signed updates and public metadata can reveal information about their source.</p>
+          </article>
+          <article class="step wide"><span class="step-number">05 · CHECK PROGRESS AND STOP</span><h3>Track what the network approved</h3>
+            <p><strong>Nodes connected</strong> counts this machine while the peer reports an active connection, plus reachable peers in its sample. If it shows zero, check the conductor, peer service, enabled app and local ports. Under <strong>Training activity and retention</strong>, compare local submissions with updates incorporated into a generation approved by both validators. Waiting for validation or cooling down is normal.</p>
+            <p>Choose <strong>Stop training now</strong> and wait for <strong>Training stopped</strong>. This choice survives a restart. Inference and checkpoint synchronization remain available. When you resume, the peer can continue a compatible saved lesson or take a new assignment if the approved model has advanced. <strong>Disconnect Holochain</strong> is a separate control.</p>
           </article>
         </div>
+      </section>
+      <section id="research">
+        <h2 class="section-title">Private protocol trials</h2>
+        <p>These opt-in experiments leave the pilot and educational services unchanged. Use disposable identities, a new network seed and isolated local storage. Never use a live validator key for a trial.</p>
+        <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PARALLEL_TRAINING.md">schema 5 training trial</a> uses the synchronization hApp on one host. Both original validators must sign the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PROTOCOL_TRANSITIONS.md">committee transition</a>. Groups train against one approved model, reviewers check counted sums, and a final quorum certifies the successor. This trial has a bounded collection window and no production migration.</p>
+        <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SHARDED_DISCOVERY.md">paged discovery and admission trial</a> uses its own <code>velveteen_sharded_v1.happ</code> and versioned DNA. Keep its credentials and registry separate. See the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/GROWTH_REPORT.md">evidence and limits</a> and the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md">independent-device procedure</a>. Validation on participant-owned computers remains open.</p>
       </section>
       <section id="language-lab">
         <h2 class="section-title">Language development lab</h2>

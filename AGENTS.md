@@ -6,6 +6,14 @@ Holochain is the exclusive application-level communication and coordination tech
 
 Do not add direct peer HTTP, HTTPS, WebSocket, TCP, gRPC, a centralized service, a file drop or another side channel. Preserve native Holochain bootstrap, relays, transport and local conductor communication. Keep the local dashboard and API on loopback. HTTPS acquisition from approved external educational sources remains allowed. If Holochain constrains scalability, document the bottleneck and investigate remedies inside Holochain first. An alternative peer technology requires the user's explicit approval.
 
+The boundary above is permanent and applies equally to tests with real participants and future protocol versions. Keep the application transport tests in `tests/test_holochain_boundary.py` and the local conductor endpoint checks in `holochain/client/endpoint.test.mjs`. Native Kitsune bootstrap and relay configuration must never carry application data outside Holochain. Keep load tests on controlled infrastructure.
+
+### Experimental protocol boundaries
+
+- Keep the sharded discovery DNA separate from the installed hApps. Check the original hashes. A bounded page, a missing link, a lease or an availability offer alone cannot authorize a checkpoint.
+- Preserve schemas 1–4 with their pinned historical validators, limits and aggregation rules. A schema 5 transition requires both original signatures at an untouched boundary and an explicit policy pin. Use disposable identities and a separate registry. A delegated signer cannot also approve the legacy successor. Preserve every journal across retries, rollback and restart.
+- For schema 5, require parent-specific signed assignments, independent leaf evaluation, disjoint certified child ranges, counted sums, explicit losses and curriculum evidence, root verification and final quorum. Never infer consensus from Holochain visibility. A history summary alone cannot enable voting. The experimental launcher has no authority over the pilot. See [protocol transitions](PROTOCOL_TRANSITIONS.md).
+
 ## Resume an existing checkout
 
 1. Run `git rev-parse --show-toplevel`, `git remote get-url origin`, `git status --short --branch` and `git log -1 --oneline`. The upstream is [DiogoRafaelAmadoAlmeida/velveteen-network](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network). Respect the current branch and any uncommitted work.

@@ -32,19 +32,25 @@ def _id(value: Any) -> bool:
 def signing_record(identity: Path, parent: str, kind: str, value=None, *, endorsements=()):
     """Keep immutable choices beside the enrolled key across model-cache rebuilds."""
     from .checkpoint_sync import _durable_json, _sync_directory
-    if not _id(parent) or kind not in {"inventory", "reconciliation", "approval", "submission", "transition", "review"}:
+    if not _id(parent) or kind not in {
+        "inventory", "reconciliation", "approval", "submission", "transition", "review", "authority", "committee"
+    }:
         raise ValueError("invalid signing journal record")
     directory = identity.resolve().with_name(identity.resolve().name + ".round-journal")
     directory.mkdir(exist_ok=True, mode=0o700)
     _sync_directory(directory.parent)
-    record = directory / (parent[7:] + "." + kind + ".json")
+    # A schema 5 delegation spends the original validator's successor decision.
+    # Reserve the *same* slot as a legacy approval so even older software sees
+    # an incompatible decision. Its signature has a distinct signing domain.
+    phase = "approval" if kind == "authority" else kind
+    record = directory / (parent[7:] + "." + phase + ".json")
     with (directory / "journal.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if value is not None and kind == "transition" and not record.exists():
-            if any((directory / (parent[7:] + "." + phase + ".json")).exists()
-                   for phase in ("approval", "inventory", "submission", "reconciliation")):
+        if value is not None and kind in {"transition", "authority"} and not record.exists():
+            if any((directory / (parent[7:] + "." + other + ".json")).exists()
+                   for other in ("approval", "inventory", "submission", "reconciliation")):
                 raise ValueError("transition requires an untouched round boundary")
-        if value is not None and kind == "approval":
+        if value is not None and phase == "approval":
             change = directory / (parent[7:] + ".transition.json")
             if change.exists() and json.loads(change.read_text()) not in endorsements:
                 raise ValueError("approval conflicts with the journaled policy transition")

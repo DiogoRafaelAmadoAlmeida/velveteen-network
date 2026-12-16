@@ -8,6 +8,9 @@ The open-ended training milestone is **partially implemented** on `main`, contin
 
 ### Isolated protocol work
 
+- The original validators can delegate at a clean parent under a separately pinned [schema 5 charter](PROTOCOL_TRANSITIONS.md). Work, intermediate and final decisions use separate domains and immutable signing slots. Historical gates are unchanged. Nine authority tests cover transitions, conflicts, outages, restart, rotation and archive proofs. Replaying 10,000 synthetic decisions took 78.03 s. The signed read-only summary occupied 3,577 bytes and verified in 6.49 ms. No model was trained by this benchmark.
+- Linux and Apple Silicon onboarding, loopback checks and device preflight passed 25 local tests. The Linux preflight passed 11 checks. Native hardware results must be recorded separately. Both guides passed shell syntax and link checks. Repeat with `python -m pytest tests/test_authority.py tests/test_physical_preflight.py tests/test_holochain_boundary.py tests/test_education_onboarding.py`.
+
 - Added bounded prefix discovery in a separate Holochain DNA, keyed membership with replicated grant verification, deterministic parallel scheduling and lease handover. The original bundle hashes still verify. The focused discovery and enrollment suite passed 22 tests. The combined scheduling, education, protocol and discovery check passed 52 tests with one loopback case deselected in the sandbox. The loopback consent test subsequently passed on the host.
 - [Finite queue simulations](NETWORK_BENCHMARKS.md) cover 81 cases through one million offered workers. [Lease replays](WORKLOAD_BALANCING.md) used 64 simulated workers, three dropout rates, 128 parents per condition and 5,984 tasks per arm. The modeled gains and idle queues do not establish native throughput. Run `python -m pytest tests/test_sharded_discovery.py tests/test_scheduling.py tests/test_parallel_benchmark.py` to recheck these boundaries.
 

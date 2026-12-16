@@ -6,6 +6,18 @@ Holochain is the exclusive application-level communication and coordination tech
 
 Do not add direct peer HTTP, HTTPS, WebSocket, TCP, gRPC, a centralized service, a file drop or another side channel. Preserve native Holochain bootstrap, relays, transport and local conductor communication. Keep the local dashboard and API on loopback. HTTPS acquisition from approved external educational sources remains allowed. If Holochain constrains scalability, document the bottleneck and investigate remedies inside Holochain first. An alternative peer technology requires the user's explicit approval.
 
+The rule covers experimental versions, tests involving actual peers and governance decisions. Static transport checks, loopback-only conductor URL validation and scoped signing grants guard this boundary. A deployment review must also inspect zome capabilities, process boundaries, native traffic and host permissions. A passing source scan alone cannot establish what ran on a remote computer.
+
+## Experimental schema 5
+
+The [transition](PROTOCOL_TRANSITIONS.md) fixes the original policy, parent, educational digest, validation rules, eligible reviewers, panel schedule and thresholds. Both original validators must reserve the same durable decision slot as a legacy successor. They cannot retroactively replace historical rules. This consumes a real signing decision, so only use disposable keys and an isolated registry. Schemas 1–4 retain their original two approvals. The historical controlled rounds keep their two-to-eight rule and canonical flat reduction.
+
+The [sharded index](SHARDED_DISCOVERY.md) uses a separate DNA and bounds link targets per page. The current [parallel trial](PARALLEL_TRAINING.md) instead uses the original synchronization hApp's keyed profile reads and small Holochain mailboxes. These are independently testable capabilities. Do not infer a production migration or an unbounded multi-page scheduling service. A bootstrap or relay administrator has no application vote.
+
+In the trial, one admission issuer accepts signed offers before costly training. Two reviewers certify an allocation, then workers use the existing consent control, reader cache, optimizer and publication checks. An expiry decision commits the exact received offer digests. Both reviewers must independently agree before a reserve can take over. Each panel checks its own inputs and durably signs one decision per height and slot. The next level pulls certified sums and recomputes its node. Final voters verify the root, reconstruct the candidate on the same parent and independently run both loss gates and curriculum retention. The registry replays quorum certificates and compares the local weight identity before atomic installation.
+
+The decision boundary is explicit. Two-of-two work panels assume honest computation and can stall on one unavailable member. Three-of-four finality tolerates one faulty final voter when intermediate certificates and other availability requirements hold. There is no timeout election. A rotating schedule in a fixed pool cannot supply more capacity by itself. Full historical replay remains required for signers. Authenticated history summaries support read-only inspection. See [measurements](NETWORK_BENCHMARKS.md) and [physical validation](PHYSICAL_NETWORK_TESTING.md).
+
 ## Design goals
 
 Velveteen starts as a local-first model trained from random initialization. The first machine is CPU-only, so the first configuration is small and makes no performance claims. The dimensions are configuration data, not baked into the implementation.

@@ -314,6 +314,6 @@ def test_index_operator_examples_parse_and_never_target_packaged_paths():
         subprocess.run(["bash", "-n"], input=block, text=True, check=True)
         for line in block.splitlines():
             if line.startswith("python scripts/enroll.py "):
-                example = line.replace("${G:?}", "0")
+                example = line.replace("${G:?}", "0").replace("$G", "0")
                 seen.add(parser().parse_args(shlex.split(example)[2:]).command)
     assert seen == {"bind-sharded", "request", "pending", "grant", "verify"}

@@ -12,7 +12,7 @@ The first implementation is a CPU-first research prototype. It contains an indep
 
 **Experimental enrollment on an existing lineage.** [Schema 4](DYNAMIC_ENROLLMENT.md) lets a new key discover a transition signed by both original validators and request a time-limited contribution grant from a delegated issuer. All participant communication uses Holochain, including policy discovery and grants. Native networking, loopback controls and [approved external HTTPS readers](INTERNET_EDUCATION.md) remain available. No existing network has been migrated.
 
-Nine previously unknown contributors verified grants under the same signed policy in a [12-conductor admission drill](NETWORK_BENCHMARKS.md#admission-measurements). The [acceptance report](GROWTH_REPORT.md) separates the two compact five-peer V3 training trials, [reader comparison](LANGUAGE_DEVELOPMENT.md#controlled-reader-comparison), [committee experiment](DISTRIBUTED_VALIDATION.md), [counted aggregation](HIERARCHICAL_AGGREGATION.md) and [simulated demand](NETWORK_BENCHMARKS.md). Run `python scripts/ci/verify_growth.py` in the activated environment to replay the public certificates. The [scalability audit](SCALABILITY.md) records remaining limits, including global profile reads and two required validators.
+Nine previously unknown contributors verified grants under the same signed policy in a [12-conductor admission drill](NETWORK_BENCHMARKS.md#admission-measurements). The [acceptance report](GROWTH_REPORT.md) separates the two compact five-peer V3 training trials, [reader comparison](LANGUAGE_DEVELOPMENT.md#controlled-reader-comparison), [committee experiment](DISTRIBUTED_VALIDATION.md), [counted aggregation](HIERARCHICAL_AGGREGATION.md) and [simulated demand](NETWORK_BENCHMARKS.md). Run `python scripts/ci/verify_growth.py` in the activated environment to replay the public certificates. The [scalability audit](SCALABILITY.md) records remaining limits. The standard learner still depends on global profile reads and both validators.
 
 For the educational network, complete step 01 on [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos), then follow the [enrollment and service commands](CONTINUOUS_EDUCATION.md). Both platforms use Python 3.12 with the platform lock, Git, curl, Node.js 20+, npm, client 0.21.0 and Holochain 0.7.2. Verify the enabled ID with `node holochain/client/check-apps.mjs 8906` for the educational example or substitute your actual admin port. Do not mix the original pilot seed with the educational registry.
 
@@ -23,6 +23,36 @@ The [four-conductor trial](LANGUAGE_DEVELOPMENT.md#approved-network-trial) incor
 The [automatic contributor pilot](#automatic-integration-of-registered-contributors) lets registered non-voting participants join an existing lineage, train locally and affect approved weights. Both validators must evaluate each selected update and approve the same aggregate. The standard publishing setup keeps updates separate for review. Choose the synchronization hApp and a verified schema 2 policy to opt into automatic learning. See the [signed trial reports and replay instructions](#verify-recorded-learning-results).
 
 The local Phase 1 proof of concept, browser dashboard/API, signed contributions, and Holochain peer-transfer implementation are available. With explicit consent, the dashboard trains a signed update locally, publishes provenance and hashes to the Holochain DHT, and saves the bundle for online peers to request over Holochain remote calls. `velveteen peer join` binds a local Ed25519 signing identity to the local Holochain agent. A public onboarding page and downloadable seed checkpoint are available, but this remains a technical research pilot rather than a one-click install: participants must set up a Holochain conductor and the matching hApp, use compatible Holochain bootstrap and relay settings, and run the local peer service. The clean CI exchange passed between hosted Linux and native macOS agents; participant-owned machines remain to be validated. The tiny seeded model is an experiment and will not perform like a modern chatbot. See PROGRESS.md for measured results and remaining work.
+
+## Choose the right network
+
+| Goal | Start here | How approval works |
+| --- | --- | --- |
+| Join the original transfer pilot | Follow all six steps for [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join). Reuse your sandbox and identity on restart. | The original app transfers individually signed updates for review. |
+| Train on an existing educational network | Complete step 01, then use [educational setup](CONTINUOUS_EDUCATION.md) with `velveteen_sync.happ` in a separate sandbox. Schema 3 requires a reserved ID. On schema 4 follow [new participant enrollment](DYNAMIC_ENROLLMENT.md#new-participant). | Both original validators must approve each generation. A contribution grant gives no voting rights. |
+| Rehearse parallel learning privately | The [schema 5 trial](PARALLEL_TRAINING.md) uses the synchronization hApp, a fresh network seed, disposable keys and isolated registries on one host. | Both original validators sign a [committee charter](PROTOCOL_TRANSITIONS.md). Work panels validate groups, intermediate panels check counted sums, and a final quorum certifies activation. |
+| Test paged admission privately | [Sharded discovery](SHARDED_DISCOVERY.md) uses the separate `velveteen_sharded_v1.happ` and versioned DNA. | The signed policy sets the registrar threshold. This experiment runs separately from the schema 5 training harness. |
+
+The private trials are opt-in. Neither changes a deployed network. Never use live keys to rehearse a transition. All participant communication goes through Holochain. Keep the dashboard and local conductor interfaces on loopback. The bridge accepts `ws://` URLs with an explicit port on `127.0.0.1`, `localhost` or `[::1]`. Preserve Holochain’s native bootstrap, relay and transport settings.
+
+### Verify an educational installation
+
+On each authorized machine, activate the Python environment in the Holochain shell and run the matching read-only check from the repository root. Choose an unused path under `work/`. The check verifies the local runtime and packaged synchronization hApp without joining a network or creating a sandbox.
+
+    # Linux x86_64
+    python scripts/physical_preflight.py --expect linux-x86_64 --destination work/physical-rehearsal
+
+    # Native Apple Silicon
+    python scripts/physical_preflight.py --expect macos-arm64 --destination work/physical-rehearsal
+
+For an established schema 4 network, bind the new identity and discover both endorsements using the installation’s trusted original schema 3 policy digest (`PIN`). Start the services with training off. After the first approved generation, the peer can retrieve the latest observed checkpoint, signed stage and assignment cursors through Holochain. At generation zero it needs a verified local seed. With the [example paths](CONTINUOUS_EDUCATION.md#start-the-services), check the selected model after synchronization.
+
+    E=artifacts/education
+    python scripts/verify_device.py --policy "$E/policy.json" --registry "$E/active.json" --pin "${PIN:?}" --minimum 1
+
+Raise `--minimum` to the earliest expected generation. Compare the canonical model ID, weight hash and education digest on devices at the same height. A local check cannot prove the DHT has no newer generation. Request and verify the grant for that parent before enabling training. In the [local dashboard](http://127.0.0.1:8020), **Nodes connected** includes this computer when its peer reports an active connection, plus reachable peers in its sample. A zero calls for checking the conductor, peer heartbeat and configured ports.
+
+See the [independent-device procedure](PHYSICAL_NETWORK_TESTING.md) for disconnect, recovery and persistent Stop checks. Local conductors and hosted runners provide separate evidence. Participant-owned hardware and separate internet connections still need independent validation.
 
 ## Quick start
 

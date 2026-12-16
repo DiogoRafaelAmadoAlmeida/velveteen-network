@@ -54,7 +54,8 @@ def run(root, bundle, port, bootstrap):
         (path / "conductors").mkdir(parents=True)
         cmd = sandbox_command(path, network_seed=network, admin=admin, app=admin + 1)
         # Reuse the sandbox helper while forcing the private test bootstrap and hApp.
-        cmd[cmd.index(str(LEARNING_HAPP)):] = [str(bundle), "network", "--bootstrap", uri, "quic", uri + "relay/"]
+        # Iroh itself appends the relay path. Supplying it here would dial /relay/relay.
+        cmd[cmd.index(str(LEARNING_HAPP)):] = [str(bundle), "network", "--bootstrap", uri, "quic", uri]
         stream = stack.enter_context((path / "service.log").open("x"))
         process = start_sandbox_process(cmd, path, stream)
         stack.callback(stop_sandbox_conductor, process, path)

@@ -1,0 +1,16 @@
+{
+  "description": "Synthetic committee metadata, no training or network",
+  "environment": "Linux x86_64, Python 3.12.16, one process at nice 15, shared CPU host",
+  "synthetic_depth": 10000,
+  "real_training": false,
+  "conductor_count": 0,
+  "fixture_seconds": 43.30188031005673,
+  "archive_bytes": 17109106,
+  "replay_seconds": 78.03144027409144,
+  "summary_bytes": 3577,
+  "summary_verify_seconds": 0.006485674995929003,
+  "summary_read_only": true,
+  "inclusion_generation": 5000,
+  "sibling_hashes": 13,
+  "archive_proof_seconds": 4.7940643220208585
+}
