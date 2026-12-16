@@ -80,24 +80,46 @@ def progress(model):
     return model.get("education", {"stage": 0, "cursors": {}, "tokens": 0})
 
 
-def dashboard_progress(state):
-    """Derive milestones from signed input counts even while local training is stopped."""
+def dashboard_progress(state, *, with_series=False):
+    """Summarize installed generations, including when local learning is stopped."""
+    from collections import deque
     active = state["active"]
     current = progress(active)
     stage = current["stage"]
-    passed = []
-    losses = []
+    passed, losses = [], []
+    series = deque(maxlen=100)
+    committee = state.get("version") == 5
+    extra = {}
+    if committee:
+        extra.update(protocol=5, rolled_back=bool(state.get("rolled_back")), verified_height=len(state["history"]),
+                     incorporated_total=0, aggregation_level=None, completed_groups=None)
     for event in state["history"]:
-        if event["action"] not in {"activate", "synchronize"} or event["model"]["generation"] > active["generation"]:
+        if committee and event["action"] == "committee":
+            model = event["manifest"]
+            if model["generation"] > active["generation"]:
+                continue
+            evidence, losses = model["education"], model["losses"]
+            extra.update(aggregation_level=model["root"]["level"],
+                         completed_groups=model["root"]["summary"]["groups"],
+                         incorporated_total=evidence["count"])
+        elif (not committee and event["action"] in {"activate", "synchronize"}
+              and event["model"]["generation"] <= active["generation"]):
+            model, evidence = event["model"], event["manifest"]["education"]
+            losses = event["approvals"][0]["losses"]
+        else:
             continue
-        model, evidence = event["model"], event["manifest"]["education"]
-        losses = event["approvals"][0]["losses"]
+        if with_series:
+            if not series:
+                series.append([model["generation"] - 1, [r["parent_loss"] for r in losses]])
+            series.append([model["generation"], [r["candidate_loss"] for r in losses]])
         for target in TARGETS[len(passed):]:
             if target > evidence["tokens"]:
                 break
             passed.append({"target": target, "generation": model["generation"], "model": model["model_id"],
                            "tokens": evidence["tokens"], "losses": losses, "retention": evidence["after"]})
-    return {"stage": stage + 1, "subject": CURRICULUM[stage]["title"], "generation": active["generation"],
+    if with_series:
+        extra["series"] = list(series)
+    return {**extra, "stage": stage + 1, "subject": CURRICULUM[stage]["title"], "generation": active["generation"],
             "model": active["model_id"], "approved_tokens": current["tokens"], "milestones": passed,
             "next_evaluation": next((n for n in TARGETS if current["tokens"] < n), None),
             "retention": current.get("after", []), "losses": losses}

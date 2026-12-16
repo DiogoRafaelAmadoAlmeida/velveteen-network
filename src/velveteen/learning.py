@@ -473,7 +473,7 @@ class Learning:
             return self.control
         return _PauseMarker(self.registry.path.with_suffix(".paused"))
 
-    def _education_stats(self, state):
+    def _education_stats(self, state, *, scheduled_lane=None):
         from .education import dashboard_progress, progress
         from .training import _process_rss_mib
         current = progress(state["active"])
@@ -491,7 +491,7 @@ class Learning:
         policy = enrollment.current(self.education, active)
         if policy["version"] == enrollment.VERSION:
             from .education import lane
-            stream = lane(policy, active, self.agent)
+            stream = lane(policy, active, self.agent) if scheduled_lane is None else scheduled_lane
         for path in self.root.glob("*/lesson.json"):
             lesson = read(path)
             processed += lesson["processed"]
@@ -531,7 +531,64 @@ class Learning:
             if self.lease_epoch == enrollment.epoch(self.education, active["generation"]):
                 self.stats["authorization"] = f"Authorized · epoch {self.lease_epoch}"
 
-    def _lesson(self, active, root, local, weights, usage):
+    def parallel_lesson(self, book, lease, publish):
+        """One certified assignment on the same registry-bound, opt-in learner."""
+        from . import scheduling
+        from .learning_control import exclusive
+        from .catalog import RESOURCES
+        if not self.control or self.control.is_set() or not self.control.registration.exists():
+            return False
+        with exclusive(self.control.work):
+            session = self.control.current()
+            if not session["enabled"]:
+                return False
+            from .parallel_registry import ParallelRegistry
+            if not isinstance(self.registry, ParallelRegistry):
+                raise ValueError("parallel work requires an experimental registry")
+            state = self.registry.checked_training_state()
+            if state.get("version") != 5 or state.get("policy") != session["policy"]:
+                raise ValueError("parallel work needs a separate committee-bound registry")
+            active = state["active"]
+            plan = scheduling.lesson(book, active, self.agent, self.education, lease)
+            task = scheduling.claim(book, self.agent, plan["assignment_id"], plan["attempt"], int(time.time()))
+            if task["steps"] > self.steps or task["batch"] != self.batch:
+                raise ValueError("assignment exceeds local training settings")
+            self.parent = active["model_id"]
+            self.lease = lease
+            self.lease_epoch = enrollment.epoch(self.education, active["generation"])
+            self._education_stats(state, scheduled_lane=plan["lane"])
+            self.stats.update(protocol=5, group=str(task["group"]+1), stream=plan["lane"],
+                              work_id=task["id"], attempt=task["attempt"], deadline=task["deadline"],
+                              dataset=RESOURCES[plan["reader"]]["title"], assigned_source=plan["reader"],
+                              authorized=len(book["spec"]["capacities"]), scheduled=len(book["assignments"]),
+                              total_groups=len(book["groups"]),
+                              reassigned=sum(t["attempt"] for t in book["assignments"].values()))
+            root = self.root / self.parent[7:]
+            root.mkdir(parents=True, exist_ok=True)
+            folder = root / "local-update"
+            weights = (resolve_checkpoint(active["run"]) / "model.safetensors").stat().st_size
+            usage = sum(p.stat().st_size for p in self.root.rglob("*") if p.is_file())
+            if weights * 18 > self.memory or usage >= self.storage:
+                raise ValueError("assignment exceeds local resources")
+            if not self._lesson(active, root, folder, weights, usage, scheduled=(book, plan)):
+                return False
+            signed = _bundle_manifest(folder, verify_delta=True)
+            if (self.registry.read()["active"]["model_id"] != self.parent or self.control.is_set()
+                    or self.control.current()["id"] != session["id"]):
+                return False
+            scheduling.claim(book, self.agent, task["id"], task["attempt"], int(time.time()))
+            signing_record(self.identity, self.parent, "submission", signed["contribution_id"])
+            self._status("publishing")
+            if self.control.is_set():
+                return False
+            publish(folder, signed)
+            (root/"published").touch()
+            self.stats.update(published=sum(1 for _ in self.root.glob("*/published")))
+            self.stats["rounds"] = sum(1 for path in self.root.glob("*/lesson.json") if read(path)["complete"])
+            self._status("published", contribution_id=signed["contribution_id"])
+            return True
+
+    def _lesson(self, active, root, local, weights, usage, *, scheduled=None):
         from .education import acquire, assignment, make_lesson, verify_assignment
         from .federation import evaluate_individual, evaluate_local_delta
         from .tokenizer import ByteBPETokenizer
@@ -545,11 +602,12 @@ class Learning:
             self._status("ineligible", message="Local update failed independent evaluation. Waiting for a new parent.")
             return False
         adaptive = self.education["version"] == enrollment.VERSION
-        steps = (workload_steps(self.root, root, self.steps,
+        steps = (scheduled[0]["assignments"][self.agent]["steps"] if scheduled else
+                 workload_steps(self.root, root, self.steps,
                                 min(self.training_timeout * .75, self.policy.rounds.collection_seconds))
                  if adaptive else self.steps)
         self.stats["windows"] = steps * self.batch
-        plan = assignment(self.education, active, self.agent, steps, self.batch, lease=self.lease)
+        plan = scheduled[1] if scheduled else assignment(self.education, active, self.agent, steps, self.batch, lease=self.lease)
         base = Path(active["run"])
         losses = None
         if not local.exists():
@@ -583,6 +641,11 @@ class Learning:
             total = self.stats["processed"] - previous
 
             def record(step, targets):
+                clock = time.monotonic_ns()
+                if scheduled:
+                    if step == 1 or "first_step_ns" not in self.stats:
+                        self.stats["first_step_ns"] = clock
+                    self.stats["last_step_ns"] = clock
                 elapsed = max(0.001, time.monotonic()-started)
                 processed = step * width
                 entry = {"stage": plan["stage"], "dataset": data.manifest["dataset_id"], "processed": processed,
@@ -630,15 +693,21 @@ class Learning:
             except ValueError:
                 if not (root / "ineligible").exists():
                     raise
-                self._education_stats(self.registry.read())
+                if not scheduled:
+                    self._education_stats(self.registry.read())
                 self._status("ineligible")
                 return False
-            self._education_stats(self.registry.read())
+            if not scheduled:
+                self._education_stats(self.registry.read())
         if cancel.is_set():
             raise InterruptedError
         self._status("checking")
         signed = _bundle_manifest(local, verify_delta=True)
-        verify_assignment(self.education, active, signed)
+        if scheduled:
+            from . import scheduling
+            scheduling.verify_assignment(scheduled[0], active, self.education, self.lease, signed)
+        else:
+            verify_assignment(self.education, active, signed)
         # Once the complete signed delta is verified, this private scratch optimizer is superseded.
         scratch = root / "resume"
         if scratch.is_dir() and not scratch.is_symlink() and (scratch / "latest.json").is_file():

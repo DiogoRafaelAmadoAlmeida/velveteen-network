@@ -188,7 +188,7 @@ class CheckpointSync:
                             payload = canonical_json(available["inventory"]).decode()
                         else:
                             name, index = json.loads(message["payload"])
-                            if name not in FILES or type(index) is not int:
+                            if name not in available["paths"] or type(index) is not int:
                                 raise ValueError("invalid checkpoint chunk request")
                             entry = available["inventory"][name]
                             if not 0 <= index < len(entry["chunks"]):

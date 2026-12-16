@@ -19,6 +19,9 @@ from velveteen.synchronization import SyncPolicy
 
 
 def run(root, bundle, port, bootstrap):
+    if not __debug__:
+        raise RuntimeError("run the discovery trial with assertions enabled")
+    runner_sha256 = sha256(Path(__file__).read_bytes()).hexdigest()
     if (not root.is_relative_to((REPO_ROOT / "work").resolve())
             or not bundle.is_relative_to((REPO_ROOT / "work").resolve())
             or bundle.name != "velveteen_sharded_v1.happ"):
@@ -140,7 +143,7 @@ def run(root, bundle, port, bootstrap):
             child = discovery.page(observer, address, "a8")
             if parent.pending or child.pending or not parent.split:
                 return None
-            return (parent, child) if len(parent.rows) + len(child.rows) == 9 else None
+            return (parent, child) if (len(parent.rows), len(child.rows)) == (8, 1) else None
         parent, child = wait("independent adaptive split", scan)
         assert [item["key"] for item in parent.rows + child.rows] == keys
         assert parent.next_prefix == "a0" and child.next_prefix == "a9"
@@ -148,8 +151,10 @@ def run(root, bundle, port, bootstrap):
         assert hc.revoke(issuer, policy(), issuer_key, 0, subject_id)
         wait("refusal", lambda: hc.nonrenewal(applicant, policy(), 0, participant) == 0)
         event("nonrenewal evidence visible")
+        notice = discovery.lookup(applicant, hc.topic("nonrenewal", en.digest(policy()), participant), registrar)
         report = {"scope": "3 local conductors, 1 applicant, 1 registrar, 1 observer, 0 training steps",
                   "events": events, "happ_sha256": sha256(bundle.read_bytes()).hexdigest(),
+                  "runner_sha256": runner_sha256, "nonrenewal": notice["body"]["nonrenewal_v1"],
                   "charter": charter, "participant": participant, "lease": proof}
         (root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 

@@ -1,5 +1,7 @@
 # Growth milestone acceptance report
 
+This ledger preserves the schema 4 baseline at `292ea0e`. See the [parallel training report](PARALLEL_REPORT.md) for subsequent schema 5 evidence and the current acceptance status. Results below belong to their original protocols and runs.
+
 **Research implementation, no live deployment.** The existing pilot, original validator keys, model, tokenizer, optimizer history and educational progress are unchanged. No new peer protocol or centralized service was introduced. [Holochain is the sole participant communication mechanism](ARCHITECTURE.md#permanent-holochain-communication-boundary). This report distinguishes activation evidence, offline arithmetic and demand projections.
 
 ## Measured boundaries

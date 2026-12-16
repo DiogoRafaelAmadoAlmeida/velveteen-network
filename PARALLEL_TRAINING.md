@@ -29,6 +29,30 @@ A signed count alone cannot show correct computation. [Independent reducers](HIE
 
 ## Reproduce the local checks
 
+The private rehearsal requires the existing Python environment, pinned Holochain CLI and runtime, the installed JavaScript client, Rust and the [verified reader cache](INTERNET_EDUCATION.md#reproduce-the-offline-comparison). Set `ALICE` to the prepared Alice split and `READERS` to the directory containing the other two verified splits. Never use pilot identities or directories. Check that the selected ports are free. Use the same checkout in both terminals. The first command builds and starts the official Kitsune bootstrap service and embedded relay on loopback. Iroh adds its own relay path.
+
+```sh
+CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --jobs 2 \
+  --manifest-path scripts/ci/local-kitsune/Cargo.toml --target-dir work/private-kitsune
+work/private-kitsune/debug/local-kitsune 36598
+```
+
+In the second terminal choose a fresh ignored directory. Three rounds exercise the interrupted assignment and late arrival. A shorter one-round run uses the initial cohort only. The optional `--interactive` flag pauses after registration for operator diagnostics and again on exceptions. Use a smaller cohort on a resource-constrained host. The three-round rehearsal needs six original or reviewing conductors, the starting cohort and a late joiner. The single-page limit includes that joiner.
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=2
+export PYTHONPATH="$PWD/scripts/ci:$PWD/src"
+python scripts/ci/run_parallel.py --root work/new-parallel-drill \
+  --alice "${ALICE:?}" --readers "${READERS:?}" --port 28520 --bootstrap 36598 \
+  --workers 9 --rounds 3
+python scripts/ci/verify_parallel.py work/new-parallel-drill/result.json
+```
+
+After sandbox shutdown, stop the private bootstrap process in its terminal. The harness shares only immutable seed and public source fixtures, test settings and the public trust pin. It registers test identities with the old hApp's profile routine and uses keyed author verification for committee decisions. Each actor runs in its own process with its own local registry, credentials, transfer cache and control. The late worker gets no seed path. Post-run measurement collection is outside the protocol. Preserve the private work tree for diagnosis. Only reviewed public evidence from disposable identities belongs in version control.
+
+The offline verifier checks assignment history, grant and work signatures, ordered commitments, certified summaries, holdout values, activation, consistent models and measured overlap. Supply `--pin` with an independently obtained original policy digest to reject an unrelated self-consistent experiment. It cannot recompute the omitted tensors or authenticate a host's stopwatch. The reference observer separately executes the flat comparison after approval.
+
 Run in the existing activated environment.
 
 ```sh

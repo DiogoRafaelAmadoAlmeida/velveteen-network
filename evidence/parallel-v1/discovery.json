@@ -1,0 +1,137 @@
+{
+  "scope": "3 local conductors, 1 applicant, 1 registrar, 1 observer, 0 training steps",
+  "events": [
+    {
+      "event": "issuer keyed registration",
+      "seconds": 37.999
+    },
+    {
+      "event": "applicant keyed registration",
+      "seconds": 116.094
+    },
+    {
+      "event": "observer keyed registration",
+      "seconds": 209.494
+    },
+    {
+      "event": "application posted",
+      "seconds": 230.738
+    },
+    {
+      "event": "issuer verified bound request",
+      "seconds": 247.38
+    },
+    {
+      "event": "applicant verified lease",
+      "seconds": 273.589
+    },
+    {
+      "event": "expired lease absent and duplicate grant suppressed",
+      "seconds": 294.662
+    },
+    {
+      "event": "observer verified provider",
+      "seconds": 336.813
+    },
+    {
+      "event": "nine synthetic announcements published by one author",
+      "seconds": 339.103
+    },
+    {
+      "event": "observer reconstructed all rows",
+      "seconds": 460.136,
+      "parent_rows": 8,
+      "child_rows": 1
+    },
+    {
+      "event": "nonrenewal evidence visible",
+      "seconds": 476.623
+    }
+  ],
+  "happ_sha256": "7e7da381c8f1531a8a5d3b552bc1cc23472b61c97211a81595199f6dc377264e",
+  "charter": {
+    "schema": 4,
+    "education_policy": {
+      "version": "velveteen-enrollment-v1",
+      "previous": "sha256:d285d3bcbe0d450fc5c951c4936858fe8f0d7e10796a813cb42e5a7d44b7d54a",
+      "catalog": "sha256:edd0e7591542f289639a13a37c1a074ce86dca66955dfa6e25bce647e231382c",
+      "anchor": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "generation": 0,
+      "validators": [
+        "sha256:17879d010693e52e9ed37b5e68ccee9ebc89a8209203ef214a068a8329bf0416",
+        "sha256:e8676000d4290ae5b8e5ee86bee8b4613ea11c02d6516140e792f9931f13e29a"
+      ],
+      "issuers": [
+        "sha256:9457d2a17d8519a6544e0c1a1202415137fa60cad5c04ecffc7bf9ab7d348d55"
+      ],
+      "epoch_length": 32,
+      "grants_per_issuer": 256,
+      "issuance_period_seconds": 3600,
+      "prefix_index_v1": 1,
+      "retention_tolerance": 0.0,
+      "legacy": {
+        "version": "velveteen-education-v1",
+        "catalog": "sha256:f2717772f4b8919c086a51f608c4808d94e30affae63beb7f051a7e58a75d784",
+        "roster": [
+          "sha256:17879d010693e52e9ed37b5e68ccee9ebc89a8209203ef214a068a8329bf0416",
+          "sha256:e8676000d4290ae5b8e5ee86bee8b4613ea11c02d6516140e792f9931f13e29a"
+        ],
+        "retention_tolerance": 0.0
+      },
+      "endorsements": [
+        "499c53a499f489f1712ba1871dcb8a4fbaf026a751c3cc1c3a8da9aae717fc81096ba7a888a115ec074064372387ddb1e857ed6318edb9674f10805a968d9adb2795dbf2d9b665dc4e776b9583ac3094e9d98e20d041996ddf31d919958bc003",
+        "94fffc83608d02e2a68b0e7f32f59ddf93b29475065bdb64ed5602138b36523608df95a5fb174df46cd042bbccc0a17a3883132208e316f19092860124966348c68e29d97f562cdec469f1ca43aa564ffb9d78a931a43982f34d3d10ae9e5d03"
+      ]
+    },
+    "round_policy": {
+      "max_contributors": 4,
+      "min_improvement": 1e-06,
+      "max_update_norm": 10.0,
+      "collection_seconds": 60,
+      "max_age_seconds": 86400,
+      "reconcile_partial": true
+    },
+    "seed": {
+      "version": 1,
+      "architecture": {
+        "vocab_size": 2048,
+        "context_length": 128,
+        "d_model": 256,
+        "n_layers": 6,
+        "n_heads": 4,
+        "ff_multiplier": 4,
+        "dropout": 0.0,
+        "rope_base": 10000.0,
+        "architecture_version": "velveteen-decoder-v1"
+      },
+      "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "weight_hash": "sha256:5bda7218eba503d8f02f14d5d0f8d163636af8948155d518a5f37b8b2848b52a",
+      "parent_model_id": null,
+      "model_id": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "generation": 0
+    },
+    "members": [
+      "sha256:17879d010693e52e9ed37b5e68ccee9ebc89a8209203ef214a068a8329bf0416",
+      "sha256:e8676000d4290ae5b8e5ee86bee8b4613ea11c02d6516140e792f9931f13e29a"
+    ],
+    "evaluation_dataset_ids": [
+      "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+      "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a"
+    ]
+  },
+  "participant": "sha256:a5f2ff600e294bf2b1ff757ce2fa816e521d061deab8643079c12371000eaabb",
+  "lease": "9fd3319cab12dc33b40df8bec599358bf6844dd34f4f8872f95c7d2a92016968271bed7c69a0277488fc4c7f93eb2530c3546af6995f8f2bf0e87521f324d4c9aad2f3b7fcba63dd344774da8c0e8eacaf2d4f95d01eefc0ca6c97350938be0b",
+  "nonrenewal": {
+    "body": {
+      "network": "sha256:25186b9b6476212c3c5af237009fcfb2b3b48b9ed8930f9380f419fe73c1902a",
+      "epoch": 0,
+      "agent": "sha256:a5f2ff600e294bf2b1ff757ce2fa816e521d061deab8643079c12371000eaabb",
+      "issuer": "sha256:9457d2a17d8519a6544e0c1a1202415137fa60cad5c04ecffc7bf9ab7d348d55",
+      "role": "contributor"
+    },
+    "signature": "9fd3319cab12dc33b40df8bec599358bf6844dd34f4f8872f95c7d2a920169680965ee49c5bfec6500db90c4a58c50303bd63037ceb8ef60bcd9bc9ef0e22b638bc824b3a492763ec64149d98e57bd3f4fc98aa85dd2bcad64a3b21950191405"
+  },
+  "runner_sha256": "31a656455a819154308db6f133ccd726eb6ba1d16891b16fbd75d7ce415636c1",
+  "runner_revision": "7b535c8ec1b9bd34332b6b2d749a6ab0790d7174",
+  "environment": "Single Linux host, three isolated Holochain 0.7.2 conductors, loopback Kitsune bootstrap and relay"
+}

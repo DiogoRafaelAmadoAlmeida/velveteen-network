@@ -1,5 +1,11 @@
 # Continuous decentralized education
 
+## Which service is active
+
+The installation procedure below uses the established educational service. It keeps its historical approvals and enrollment rules. The isolated [schema 5 experiment](PARALLEL_TRAINING.md) binds the same **Train Velveteen now** and **Stop** controls to a separate registry. It calls the existing lesson generator, local optimizer and gated publisher. The rehearsal submits consent only to a disposable participant's own loopback API. It sets a finite observation horizon and requests Stop. It does not install a user service or enable a production committee mode.
+
+The experimental dashboard distinguishes a locally verified certificate, a discovered tip, scheduled slots and actual observed work. A root count alone says nothing about a particular user's inclusion. Stopping stays available if proof replay fails. On rollback the registry retains the full certified suffix and each signer's journal. Reverify and reinstall the certified head before attempting further training. Never erase a journal to resolve a conflict.
+
 ## Daily use
 
 Once the three local services are configured, open the [educational dashboard](http://127.0.0.1:8020). If needed, click **Connect Holochain**. A connected participant already sees **Disconnect Holochain**. Review the disclosure, check the sharing box and click **Train Velveteen now** once. Leave the conductor and peer service running. You may close the browser. The peer automatically selects verified material, trains bounded rounds and follows the newest compatible model. Both validators must approve the same candidate.

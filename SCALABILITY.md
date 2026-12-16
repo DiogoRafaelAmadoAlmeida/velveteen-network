@@ -1,5 +1,15 @@
 # Growth experiments and protocol boundaries
 
+## What changed after the growth baseline
+
+The [prefix index](SHARDED_DISCOVERY.md) bounds retrieved entry bodies inside a separate coordinator and handles split races and missing targets. The underlying link count may still exchange link metadata proportional to a hot bucket. Issuers can share a sharded application address with threshold authorization. Keep the existing hApps pinned. Do not copy the new DNA into an existing installation.
+
+The [single-page schema 5 trial](PARALLEL_TRAINING.md) separates educational work from final approval. Each group has up to three members. A deterministic tree uses up to three children per intermediate job. The original authority signs the transition once. A selected pair still needs to reconstruct each local sum. Idle workers, weak device availability, saturated control mailboxes and a limited pool of reviewers can dominate wall time. One bounded trial window accepts up to 16 offers. This limit is independent of the historical eight-update rule.
+
+Use the [paired simulations](NETWORK_BENCHMARKS.md) to compare admission before and after training on identical demand and failure draws. To measure strong scaling, fix eligible input positions, policy, reader offsets and hardware class and vary participating hosts. To measure weak scaling, keep inputs per host fixed and expand the review pool in proportion. Collect several paired runs before drawing a throughput conclusion. Separate cold bootstrap, grant and catch-up time from productive training, review, finality and replication.
+
+The next Holochain work is to authorize and coordinate multiple disjoint prefix windows, preserve a common view of missing and delayed branches, partition hot control mailboxes, and supply independently checked continuation proofs for newly available reviewers. Threshold failure must leave the parent active. Native link iteration, per-epoch time buckets, more independent holders and bounded request queues are avenues for investigation within Holochain. No alternative peer channel is authorized.
+
 ## Audit before changes · main 7e10e38
 
 The existing Linux baseline passed 70 tests with one native Mac skip. Three dashboard tests require permission to open loopback sockets. Both signatures and educational transitions verified through V3 with 21,504 approved inputs. The earlier real four-conductor trial used a reserved fourth ID. The 0/70 development result makes answer prediction and retention important independent outcomes.

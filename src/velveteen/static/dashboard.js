@@ -200,6 +200,49 @@ function scheduleContributionStatus(delay) {
   contributionTimer = window.setTimeout(loadContributionStatus, delay);
 }
 
+function committeeDetails(job, network, number) {
+  const stats = job.stats;
+  const sampled = Number.isSafeInteger(network?.sampled_peers) && network.status === "online";
+  const reached = sampled ? number(network.connected_nodes - 1) + " of " + number(network.sampled_peers) : "Not sampled";
+  const proof = {verified: "Root and final certificates verified", seed: "Authorized seed", unavailable: "No verified result"};
+  const current = stats.work_id && job.enabled;
+  const approved = stats.proof_status === "verified";
+  const rows = [
+    ["Model proof", proof[stats.proof_status]],
+    ...(stats.rolled_back ? [["Local rollback", "Using V" + stats.generation + " · verified history through V" + stats.verified_height]] : []),
+    ["Final committee", stats.quorum ? number(stats.quorum) + " of " + number(stats.panel_size) + " approvals required" : null],
+    ["Registered profiles observed here", number(network?.known_profiles)],
+    ["Recently reachable peers · sample", reached],
+    ["Authorized in last observed window", number(stats.authorized)],
+    ["Scheduled in that window", number(stats.scheduled)],
+    ["Reassignments in that window", number(stats.reassigned)],
+    ["Training now", (job.phase === "training" ? "This machine training" : "Local training idle") + " · peers unknown"],
+    ["Participants submitting", stats.submissions != null ? number(stats.submissions)
+      : job.phase === "published" ? "This worker submitted · peers unknown" : "No verified count"],
+    ["Local work acceptance", stats.local_decided > 0
+      ? number(stats.local_accepted) + " of " + number(stats.local_decided) + " decisions · " +
+        number(100 * stats.local_accepted / stats.local_decided) + "%" : "No verified local decisions"],
+  ];
+  if (current) {
+    rows.push(
+      ["Work ID", stats.work_id],
+      ["Assignment attempt", number(stats.attempt + 1)],
+      ["Lease deadline", stats.deadline ? new Date(stats.deadline * 1000).toLocaleString() : null],
+      ["Local steps", number(stats.step || 0) + " / " + number(stats.steps)],
+      ["Groups in this window", number(stats.total_groups)],
+      ["Approval", job.phase === "published" ? "Submitted · awaiting committee decision" : "Not yet submitted"],
+    );
+  }
+  if (approved) {
+    rows.push(
+      ["Last approved reduction", number(stats.completed_groups) + " groups · level " + number(stats.aggregation_level)],
+      ["Incorporated in V" + stats.generation, number(stats.incorporated_total)],
+    );
+  }
+  if (stats.received != null) rows.push(["Reduction transfers received · MiB", number(stats.received / 1048576)]);
+  return rows;
+}
+
 function renderTrainingDetails(job) {
   const panel = document.querySelector("#education-live");
   const stats = job.stats || {};
@@ -208,18 +251,22 @@ function renderTrainingDetails(job) {
   if (panel.hidden) return;
   const number = value => Number.isFinite(value) ? value.toLocaleString(undefined, {maximumFractionDigits: 1}) : "—";
   const active = job.phase === "training";
+  const committee = stats.protocol === 5;
   const overview = document.querySelector("#education-overview");
   overview.textContent = [
     job.enabled ? "Training enabled" : "Training disabled",
     stats.stage ? "Stage " + stats.stage + " · " + stats.subject : null,
     stats.generation != null ? "V" + stats.generation : null,
+    committee && stats.group ? "Group " + stats.group : null,
+    committee && stats.steps ? number(stats.step || 0) + " / " + stats.steps + " steps" : null,
     job.enabled ? Math.floor(job.duration / 60) + "m " + job.duration % 60 + "s" : null,
   ].filter(Boolean).join("  /  ");
   const details = document.querySelector("#education-details");
   details.replaceChildren();
   const values = [
-    ["Model", stats.model], ["Enrollment", stats.authorization],
-    ["Latest verified generation", stats.latest_verified == null ? null : "V" + stats.latest_verified],
+    ["Model", stats.model], ["Enrollment", stats.authorization || (committee ? "No current grant reported" : null)],
+    ...(committee ? committeeDetails(job, state.contribution?.network, number) : []),
+    [committee ? "Latest verified generation discovered" : "Latest verified generation", stats.latest_verified == null ? null : "V" + stats.latest_verified],
     ["Synchronization", stats.sync], ["Checkpoint providers observed", stats.providers?.toString()],
     ["Last synchronization", stats.last_sync ? new Date(stats.last_sync * 1000).toLocaleString() : null],
     ["Checkpoint cache · MiB", stats.disk_bytes == null ? null : number(stats.disk_bytes / 1048576)],
@@ -229,7 +276,7 @@ function renderTrainingDetails(job) {
     ...(stats.assigned_source ? [
       ["Source receipt", stats.acquisition ? stats.acquisition + " · " + number(stats.acquired_bytes) + " bytes" : "No local receipt"],
       ["Readers in completed local lessons", stats.studied_readers?.join(" · ") || "None recorded"],
-      ["Approval rule", "Both validators required · experimental committees cannot approve"]
+      ...(!committee ? [["Approval rule", "Both validators required · experimental committees cannot approve"]] : [])
     ] : []),
     ["Local reader cache · KiB", stats.cache_bytes == null ? null : number(stats.cache_bytes / 1024)],
     ["Local shard · sources sampled", stats.coverage?.[1] ? stats.coverage.join(" / ") : null],
@@ -240,7 +287,7 @@ function renderTrainingDetails(job) {
     ["Worker memory · MiB", number(stats.rss)], ["CPU temperature · °C", number(stats.temperature)],
     ["Local rounds completed", number(stats.rounds)], ["Published", number(stats.published)],
     ...(stats.withheld ? [["Current local update", "Withheld after evaluation"]] : []),
-    ["Accepted · locally observed", number(stats.accepted)], ["Incorporated", number(stats.incorporated)],
+    ...(!committee ? [["Accepted · locally observed", number(stats.accepted)], ["Incorporated", number(stats.incorporated)]] : []),
     ["Validation loss by holdout", stats.losses?.map(row => row.parent_loss.toFixed(5) + " → " + row.candidate_loss.toFixed(5)).join(" · ")],
     ["Retention · correct per five probes", stats.retention?.join(" · ")]
   ];
@@ -254,7 +301,11 @@ function renderTrainingDetails(job) {
 }
 
 function renderContributionStatus(data) {
+  if (data.job?.stats?.protocol === 5 && state.contribution?.job?.enabled && !data.job.enabled) {
+    elements.shareConsent.checked = false;
+  }
   state.contribution = data;
+  if (data.network) updateNetworkStatus(data.network);
   const peer = data.peer || { status: "not_configured" };
   const join = data.join || { status: "idle" };
   const job = data.job || { status: "idle" };
@@ -418,12 +469,14 @@ function updateNetworkStatus(network) {
   const connected = Number.isSafeInteger(network?.connected_nodes) && network.connected_nodes >= 0
     ? network.connected_nodes
     : 0;
-  const online = network?.status === "online";
+  const online = network?.status === "online" || network?.status === "local";
   elements.connectedNodes.textContent = connected.toLocaleString();
   elements.networkDot.classList.toggle("online", online);
   elements.networkDot.classList.toggle("offline", !online);
   const sampled = Number.isSafeInteger(network?.sampled_peers);
-  elements.networkBadge.title = online && sampled
+  elements.networkBadge.title = network?.status === "local"
+    ? "This machine has a running peer service and a registered Holochain profile. Remote reachability has not been sampled."
+    : online && sampled
     ? `This computer and ${connected - 1} reachable peers in a sample of ${network.sampled_peers}. ${network.known_profiles} profiles observed locally, including this computer. Global population is unknown.`
     : online
     ? "This counts this peer service and Holochain conductors that answered a direct presence call. It does not count every profile or show active training."
@@ -623,23 +676,40 @@ async function refreshLearning() {
   learningToggle.disabled = learningToggle.hidden;
   learningPaused = data.paused;
   learningToggle.textContent = learningPaused ? "Resume learning" : "Pause learning";
-  const accepted = data.history.filter(event => ["activate", "synchronize"].includes(event.action));
+  const committee = data.protocol === 5;
+  const accepted = data.history.filter(event => ["activate", "synchronize", "committee"].includes(event.action));
   const active = accepted.find(event => event.generation === data.generation);
   const loss = active?.losses?.[0]?.[0];
   const worker = data.worker;
   const phase = worker?.status?.replaceAll("_", " ") || "worker not started";
   const parts = [data.generation == null ? "Awaiting a checkpoint" : `Generation ${data.generation}`,
     `${accepted.length} accepted rounds`];
+  if (committee) {
+    parts[1] = data.approved_rounds == null ? "Awaiting committee history" : data.approved_rounds + " committee-approved rounds";
+    if (data.rolled_back) parts.push("Local rollback · retained verified history through V" + data.verified_height);
+    if (data.proof_status === "invalid") parts[1] = "Invalid committee proof · approval history hidden";
+    if (data.proof_status === "seed") parts.push(data.rolled_back ? "Authorized seed" : "Authorized seed · awaiting first committee result");
+    if (data.proof_status === "verified" && active) {
+      parts.push(active.final_votes + " of " + data.panel_size + " final signatures verified",
+        active.incorporated + " contributions incorporated from " + active.included_groups + " groups");
+    }
+  }
   if (data.network && data.generation == null) updateNetworkStatus(data.network);
   const sync = data.synchronization;
-  syncNow.hidden = !sync;
+  syncNow.hidden = !sync || committee;
   if (sync) {
     syncNow.textContent = ["error", "provider_unavailable"].includes(sync.status) ? "Retry synchronization"
       : data.generation == null ? "Recover model state" : "Synchronize now";
-    parts.push(sync.participant_role, sync.status.replaceAll("_", " "));
+    if (sync.participant_role) parts.push(sync.participant_role);
+    if (committee && sync.serves_checkpoints === true) parts.push("Checkpoint serving enabled");
+    if (sync.status) parts.push(sync.status.replaceAll("_", " "));
     if (sync.latest_generation != null) parts.push(`verified network generation ${sync.latest_generation}`);
+    if (sync.duration_seconds > 0 && sync.transferred_bytes > 0) {
+      parts.push("Last checkpoint transfer " + (sync.transferred_bytes / 1048576 / sync.duration_seconds).toFixed(2) + " MiB/s");
+    }
     if (sync.total_bytes > 0) parts.push(`download ${Math.floor(100 * sync.received_bytes / sync.total_bytes)}%`);
-    if (sync.available_providers?.length) parts.push(`${sync.available_providers.length} checkpoint providers contacted`);
+    if (committee && sync.available_providers?.length) parts.push(sync.available_providers.length + " checkpoint providers observed");
+    else if (sync.available_providers?.length) parts.push(`${sync.available_providers.length} checkpoint providers contacted`);
     if (sync.storage_bytes != null) parts.push(`cache ${(sync.storage_bytes / 1048576).toFixed(1)} MiB`);
     if (sync.last_successful_sync) parts.push(`last sync ${new Date(1000 * sync.last_successful_sync).toLocaleString()}`);
     if (sync.message) parts.push(sync.message);
@@ -679,12 +749,19 @@ async function refreshLearning() {
   historyText.textContent = [
     `Local model ${data.model_id || "pending"}`,
     `Local checkpoint ${data.checkpoint_id || "pending"}`,
-    `Verified network model ${sync?.model_id || "pending"}`,
+    `Verified network model ${sync?.model_id || sync?.last_sync_model_id || "pending"}`,
     ...entries.map(([id, entry]) => `${entry.contribution_id || id} · ${entry.agent} · ${entry.status.replaceAll("_", " ")} · ${entry.reason || (entry.losses || []).map(loss => loss.candidate_loss.toFixed(6)).join(", ")}`),
+    ...(committee && data.approved_rounds > accepted.length ? ["Showing the last " + accepted.length + " approved generations"] : []),
     ...accepted.map(event => {
       const value = event.losses?.[0]?.[0]?.candidate_loss;
       const details = [`Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`];
       if (event.parent_model_id) details.push(`Parent ${event.parent_model_id}`);
+      if (event.action === "committee") {
+        details.push(event.included_groups + " groups · reduction level " + event.level + " · " +
+          event.incorporated + " incorporated contributions",
+          "Verified signatures · root " + event.root_votes + " · final " + event.final_votes +
+          " of " + data.panel_size + " (" + data.quorum + " required)");
+      }
       if (event.weight_hash) details.push(`Canonical weights ${event.weight_hash}`);
       for (const update of event.contributors || []) {
         details.push(`Incorporated ${update.contribution_id} from ${update.agent_id}`);
@@ -876,8 +953,11 @@ function showApprovedProgress(record) {
   plottedGeneration = record.generation;
   progressCards.replaceChildren();
   progressStatus.textContent = record.series.length
-    ? "Approved model history · two validator signatures per generation"
+    ? (record.protocol === 5 ? "Approved model history · verified committee certificates"
+      : "Approved model history · two validator signatures per generation")
     : "The first approved generation will add a baseline and its new validation scores.";
+  if (record.rolled_back) progressStatus.textContent = "Local rollback · showing the selected model through V" +
+    record.generation + " · verified certificates retained through V" + record.verified_height;
   progressMetric("Approved generation", "V" + record.generation);
   progressMetric("Educational stage", record.stage + " · " + record.subject);
   progressMetric("Incorporated input tokens", record.approved_tokens.toLocaleString());

@@ -6,6 +6,8 @@ Holochain is the exclusive application-level communication and coordination tech
 
 Do not add direct peer HTTP, HTTPS, WebSocket, TCP, gRPC, a centralized service, a file drop or another side channel. Preserve native Holochain bootstrap, relays, transport and local conductor communication. Keep the local dashboard and API on loopback. HTTPS acquisition from approved external educational sources remains allowed. If Holochain constrains scalability, document the bottleneck and investigate remedies inside Holochain first. An alternative peer technology requires the user's explicit approval.
 
+## Enforcing the communication boundary
+
 The boundary above is permanent and applies equally to tests with real participants and future protocol versions. Keep the application transport tests in `tests/test_holochain_boundary.py` and the local conductor endpoint checks in `holochain/client/endpoint.test.mjs`. Native Kitsune bootstrap and relay configuration must never carry application data outside Holochain. Keep load tests on controlled infrastructure.
 
 ### Experimental protocol boundaries

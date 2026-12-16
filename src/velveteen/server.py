@@ -30,6 +30,7 @@ from .config import ModelConfig, TrainingConfig
 from .conversation import encode_chat_prompt
 from .generations import ActiveModelRegistry
 from .model import VelveteenLM
+from .parallel_registry import ParallelRegistry
 from .tokenizer import ByteBPETokenizer
 
 MAX_BODY_BYTES = 32 * 1024
@@ -341,12 +342,22 @@ class ContributionService:
             if not refresh and self._peer_status is not None and time.monotonic() - self._peer_status_at < 30:
                 return dict(self._peer_status)
         try:
-            from .peer_transport import peer_registration_status
+            if isinstance(self.model_registry, ParallelRegistry):
+                from .coordination import profiles_by_id
+                from .identity import load_identity, public_key_bytes
 
-            status = peer_registration_status(
-                identity_path=self.identity_path,
-                holochain=self._client(),
-            )
+                client = self._client()
+                agent = agent_id_from_public_key(public_key_bytes(load_identity(self.identity_path)))
+                author = client.local_agent_pubkey()
+                profile = profiles_by_id(client, [agent]).get(agent)
+                if profile and profile["holochain_agent_pubkey"] == author:
+                    status = {"status": "connected", "agent_id": agent, "holochain_agent_pubkey": author}
+                else:
+                    status = {"status": "not_joined", "agent_id": agent}
+            else:
+                from .peer_transport import peer_registration_status
+
+                status = peer_registration_status(identity_path=self.identity_path, holochain=self._client())
         except Exception as exc:
             status = {"status": "unavailable", "message": str(exc)[:300]}
         with self._lock:
@@ -510,6 +521,8 @@ class ContributionService:
     def start(self) -> dict[str, Any]:
         if control := self.learner:
             return self._learning_request(control, True)
+        if isinstance(self.model_registry, ParallelRegistry):
+            raise RequestError(409, "use_learner", "Start the registered committee learner to enable training.")
         if self.dataset_dir is None:
             raise RequestError(503, "training_not_configured", "Start the dashboard with a prepared local dataset to enable training.")
         if self.model_registry and (self.model_registry.path.with_suffix(".sync-status.json").exists()
@@ -711,6 +724,8 @@ class LocalHTTPServer(ThreadingHTTPServer):
     ) -> None:
         self._runtime = runtime
         self._runtime_lock = threading.Lock()
+        self._proof_lock = threading.Lock()
+        self._checked_revision = None
         self.model_registry = model_registry
         self.language_progress_dir = language_progress_dir.expanduser() if language_progress_dir else None
         self.curriculum_ledger = curriculum_ledger.expanduser() if curriculum_ledger else None
@@ -721,6 +736,27 @@ class LocalHTTPServer(ThreadingHTTPServer):
         self.generations: dict[str, threading.Event] = {}
         super().__init__(("127.0.0.1", port), LocalRequestHandler)
 
+    def registry_state(self):
+        """Check committee proofs once per local registry revision, never per browser poll."""
+        from .synchronization import IDENTITY_FIELDS
+        registry = self.model_registry
+        if not isinstance(registry, ParallelRegistry):
+            return registry.read()
+        with self._proof_lock:
+            info = registry.path.stat()
+            revision = (info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns)
+            if revision != self._checked_revision:
+                state = registry.read()
+                tip = registry.selected_tip(state)
+                active = state["active"]
+                if (any(active[key] != tip[key] for key in (*IDENTITY_FIELDS, "model_id", "generation"))
+                        or active.get("education") != tip.get("education")
+                        or any(record["action"] != "committee" for record in state["history"])):
+                    raise ValueError("committee proof does not match the installed generation")
+                self._checked_state = state
+                self._checked_revision = revision
+            return self._checked_state
+
     @property
     def runtime(self) -> ModelRuntime:
         if self.model_registry is None:
@@ -728,7 +764,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
                 raise ValueError("No verified model is installed.")
             return self._runtime
         with self._runtime_lock:
-            active = self.model_registry.read()["active"]
+            active = self.registry_state()["active"]
             if self._runtime is None or self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
                 self._runtime = ModelRuntime.load_active(self.model_registry, active)
             return self._runtime
@@ -882,6 +918,14 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             "checkpoint_id": None,
             "updated_at_unix_seconds": None,
         }
+        # A committee actor may have a live local service without a remote
+        # presence sample. Count only the locked owner with a checked profile.
+        if isinstance(self.server.model_registry, ParallelRegistry):
+            from .learning_control import locked
+            service = self.server.contribution_service
+            control = service.learner if service else None
+            if control and locked(control.owner) and service._managed_peer_status().get("status") == "connected":
+                offline.update(status="local", connected_nodes=1, known_profiles=1)
         try:
             info = path.lstat()
             if not path.is_file() or path.is_symlink() or info.st_size > 4_096:
@@ -906,9 +950,13 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 except (OSError, ValueError, KeyError):
                     active = None
                 if active and checkpoint_id != active["checkpoint_id"]:
+                    if offline["status"] == "local":
+                        return offline
                     return {**offline, "status": "incompatible", "checkpoint_id": checkpoint_id,
                             "updated_at_unix_seconds": updated}
             if valid_until <= int(time.time()):
+                if offline["status"] == "local":
+                    return offline
                 return {
                     **offline,
                     "status": "stale",
@@ -928,6 +976,52 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return offline
 
+    def _committee_job(self, job):
+        """Keep stop available if model proof is missing or fails a replay."""
+        registry = self.server.model_registry
+        if not isinstance(registry, ParallelRegistry):
+            return job
+        stats = job.setdefault("stats", {})
+        stats["protocol"] = 5
+        # The root proves a count. It cannot identify this worker as an accepted leaf.
+        stats.pop("accepted", None)
+        stats.pop("incorporated", None)
+        try:
+            state = self.server.registry_state()
+            if stats.get("model") != state["active"]["model_id"]:
+                raise ValueError("the learner has not observed this generation yet")
+        except (OSError, ValueError, KeyError, TypeError):
+            job["stats"] = {"protocol": 5, "proof_status": "unavailable"}
+            return job
+        stats.update(proof_status="verified" if state["active"]["generation"] else "seed",
+                     quorum=registry.charter["quorum"], panel_size=registry.charter["size"])
+        if state.get("rolled_back") and job.get("enabled"):
+            job.update(phase="awaiting_synchronization", message="Waiting for the certified model after a local rollback.")
+        if not job.get("enabled") or not stats.get("group") or job.get("phase") not in {
+                "acquiring", "preparing", "training", "checking", "publishing", "published", "thermal"}:
+            for field in ("work_id", "group", "attempt", "deadline", "step", "steps", "stream", "windows",
+                          "assignment", "dataset", "assigned_source", "verified_reader", "coverage", "authorization"):
+                stats.pop(field, None)
+        return job
+
+    @staticmethod
+    def _committee_history(state):
+        # The chart has its own 100-point window. Keep this detail view bounded,
+        # without sending signatures, membership grants, registry paths or tensors.
+        rows = []
+        height = state["active"].get("generation", 0)
+        for record in state["history"][max(0, height-20):height]:
+            manifest = record["manifest"]
+            root = manifest["root"]
+            rows.append({"action": "committee", "generation": manifest["generation"],
+                         "model_id": manifest["model_id"], "parent_model_id": manifest["parent_model_id"],
+                         "weight_hash": manifest["weight_hash"], "losses": [manifest["losses"]],
+                         "included_groups": root["summary"]["groups"], "level": root["level"],
+                         "incorporated": manifest["education"]["count"],
+                         "root_votes": len(record["root_certificate"]["signatures"]),
+                         "final_votes": len(record["certificate"]["signatures"])})
+        return rows
+
     def _language_progress_data(self) -> dict[str, Any]:
         root = self.server.language_progress_dir
         curriculum = None
@@ -945,22 +1039,11 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         registry = self.server.model_registry
         if registry is not None:
             try:
-                state = registry.read()
+                state = self.server.registry_state() if isinstance(registry, ParallelRegistry) else registry.read()
                 active = state["active"]
-                if root is None and state.get("education_policy"):
+                if root is None and (state.get("education_policy") or state.get("version") == 5):
                     from .education import dashboard_progress
-                    education = dashboard_progress(state)
-                    education["series"] = []
-                    for event in state["history"]:
-                        if (event["action"] not in {"activate", "synchronize"}
-                                or event["model"]["generation"] > active["generation"]):
-                            continue
-                        losses = event["approvals"][0]["losses"]
-                        if not education["series"]:
-                            education["series"].append([0, [r["parent_loss"] for r in losses]])
-                        education["series"].append([event["model"]["generation"],
-                                                    [r["candidate_loss"] for r in losses]])
-                    education["series"] = education["series"][-100:]
+                    education = dashboard_progress(state, with_series=True)
                 active_generation = {"generation": active.get("generation"), "model_id": active.get("model_id"),
                                     "checkpoint_id": active.get("checkpoint_id")}
             except (OSError, ValueError, KeyError, TypeError):
@@ -1114,10 +1197,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/health":
             try:
                 runtime = self.runtime
-            except (OSError, ValueError, RuntimeError) as exc:
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
                 self._send_error_json(503, "active_model_unavailable", str(exc)[:300])
                 return
-            active = self.server.model_registry.read()["active"] if self.server.model_registry else None
+            active = self.server.registry_state()["active"] if self.server.model_registry else None
             self._send_json(200, {
                 "status": "ready",
                 "checkpoint_id": runtime.metadata.get("checkpoint_id"),
@@ -1146,10 +1229,15 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             if registry is None:
                 self._send_json(200, {"configured": False})
                 return
+            committee = isinstance(registry, ParallelRegistry)
+            proof = None
             try:
-                state = registry.read()
-            except (OSError, ValueError):
+                state = self.server.registry_state()
+                if committee:
+                    proof = "verified" if state["active"]["generation"] else "seed"
+            except (OSError, ValueError, KeyError, TypeError):
                 state = {"active": {}, "history": []}
+                proof = "invalid" if registry.path.exists() else "awaiting"
             worker = None
             synchronization = None
             try:
@@ -1160,13 +1248,22 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 synchronization = json.loads(registry.path.with_suffix(".sync-status.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pass
+            extra = {}
+            if committee:
+                extra = {"protocol": 5, "proof_status": proof, "approved_rounds": state["active"].get("generation"),
+                         "rolled_back": bool(state.get("rolled_back")), "verified_height": len(state["history"]),
+                         "quorum": registry.charter["quorum"], "panel_size": registry.charter["size"]}
+                if worker:
+                    worker = {key: worker[key] for key in ("status", "participant_role", "contribution_id")
+                              if key in worker}
+            service = self.server.contribution_service
+            control = service.learner if service else None
             self._send_json(200, {
+                **extra,
                 "configured": True,
-                "managed": registry.path.with_suffix(".learner.json").is_file(),
-                "education": bool(state.get("education_policy")) and self.server.language_progress_dir is None,
-                "paused": (self.server.contribution_service.learner.is_set()
-                           if self.server.contribution_service and self.server.contribution_service.learner
-                           else registry.path.with_suffix(".paused").exists()),
+                "managed": committee or registry.path.with_suffix(".learner.json").is_file(),
+                "education": (committee or bool(state.get("education_policy"))) and self.server.language_progress_dir is None,
+                "paused": control.is_set() if control else (committee or registry.path.with_suffix(".paused").exists()),
                 "worker": worker,
                 "synchronization": synchronization,
                 "network": self._network_status(),
@@ -1174,7 +1271,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "model_id": state["active"].get("model_id"),
                 "checkpoint_id": state["active"].get("checkpoint_id"),
                 "parent_model_id": state["active"].get("parent_model_id"),
-                "history": [
+                "history": self._committee_history(state) if committee else [
                     {"action": event["action"], "generation": event["model"]["generation"],
                      "model_id": event["model"]["model_id"], "parent_model_id": event["model"].get("parent_model_id"),
                      "weight_hash": event["model"].get("weight_hash"),
@@ -1199,7 +1296,11 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             if service is None:
                 self._send_json(200, {"enabled": False, "job": {"status": "disabled"}})
             else:
-                self._send_json(200, service.status())
+                status = service.status()
+                if isinstance(self.server.model_registry, ParallelRegistry):
+                    status["job"] = self._committee_job(status["job"])
+                    status["network"] = self._network_status()
+                self._send_json(200, status)
             return
         if path == "/":
             self._serve_asset("index.html", "text/html; charset=utf-8")
@@ -1341,7 +1442,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 registry = self.server.model_registry
                 if registry is None:
                     raise RequestError(409, "learning_unconfigured", "Configure an active model registry first.")
-                if registry.path.with_suffix(".learner.json").is_file():
+                if isinstance(registry, ParallelRegistry) or registry.path.with_suffix(".learner.json").is_file():
                     raise RequestError(409, "use_learner", "Use the training button and sharing consent.")
                 paused = body.get("paused")
                 if not isinstance(paused, bool):
@@ -1375,11 +1476,11 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     job_id = body.get("job_id")
                     if not isinstance(job_id, str) or not job_id:
                         raise RequestError(400, "invalid_job_id", "Specify the training job to stop.")
-                    self._send_json(202, service.stop(job_id))
+                    self._send_json(202, self._committee_job(service.stop(job_id)))
                     return
                 if body.get("confirm_share") is not True:
                     raise RequestError(400, "sharing_not_confirmed", "Confirm that you want to share a signed model update and its public training metadata.")
-                self._send_json(202, service.start())
+                self._send_json(202, self._committee_job(service.start()))
                 return
             if path == "/api/generate":
                 prompt = body.get("prompt")

@@ -1,5 +1,11 @@
 # Controlled internet education
 
+## Parallel worker policy
+
+The [experimental scheduler](PARALLEL_TRAINING.md) assigns exact windows on the same approved Alice, McGuffey and Aesop splits. Each worker verifies the local split identity, reader, offsets, tokenizer and training dimensions. Its signature binds the assignment and lease to the parent. Expired work can move to an eligible reserve using a certified handover. A repeated range is replay, and the curriculum cursor advances only over an accepted contiguous prefix.
+
+The private trials use already verified local material and a zero download allowance. A trial does not measure internet acquisition or increase the catalog. No reader text, holdout data, private conversations or retired assessment prompts enter the DHT or the public evidence. Future peer sharing of licensed material must use Holochain. Follow the HTTPS rules below for approved external sources.
+
 The consent-controlled learner fetches only the reader selected for its current parent. It has no search endpoint, URL parameter, crawler or route from chat to training. Keep the peer and conductor running. Closing the dashboard does not revoke consent. The mirror can observe an IP address, requested book and timing. Neither keys nor prompts are sent.
 
 ## Reviewed English resources

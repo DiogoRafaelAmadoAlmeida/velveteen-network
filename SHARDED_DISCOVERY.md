@@ -28,6 +28,19 @@ A refusal is effective for future unsigned epochs after a refusal quorum has jou
 
 The same prefix index supports separate parent-bound provider and contribution announcements. `authorized_page` checks the epoch proof, author binding and identifier before returning at most the configured number of transfer candidates. This is a prefilter. Consumers still need the exact signed manifest, tensor checks, independent evaluation and proper transfer authority. The isolated schema 5 training rehearsal uses the packaged synchronization hApp and its own per-slot controls. This new DNA does not replace that transport or the general-purpose peer loop.
 
+## Measured single-host rehearsal
+
+On 16 December 2026 three isolated Linux conductors ran the experimental hApp over a private Kitsune bootstrap and Iroh relay. One applicant posted a request and verified the issuer's lease 42.851 seconds later. The duplicate grant was suppressed. The proof applied at generation 31 and expired at 32. The third conductor verified an authorized provider. Nine synthetic announcements from that same applicant filled one physical bucket and its first populated child. The observer initially saw empty pages. It later read eight parent entries and one child entry, 121.033 seconds after the final announcement. The applicant then observed the issuer's signed nonrenewal. Total elapsed time including startup was 476.623 seconds.
+
+Other lab conductors were starting on the same host. Logs included transient SQLite lock errors and gossip timeouts. The elapsed times describe one run under that load. An earlier attempt ended before enrollment because a relay URL already included the path that Iroh appends. Both native services now receive the loopback base URL. There was no training, cross-device test or live multi-issuer failover in this rehearsal. The larger index and quorum tests use simulated views.
+
+The [reviewed public evidence](evidence/parallel-v1/discovery.json) records the exact runner digest and the revision containing it, plus the hApp digest. The runner was launched from a working tree. At that revision it recorded observation of nonrenewal. Its public signed decision was recovered after shutdown from the disposable issuer's durable record. The current runner includes this receipt from the applicant's Holochain view. The offline check verifies the two endorsements, grant, expiration and signed refusal. It checks consistency of the observations but cannot authenticate timings or reconstruct traffic.
+
+```sh
+. .venv/bin/activate
+python scripts/ci/verify_discovery.py
+```
+
 ## Isolated build, verification and rollback
 
 Use the repository's [Holochain build prerequisites](holochain/README.md), Python environment and installed Node dependencies. Use fresh output directories under ignored `work/`. Test the legacy and opt-in feature sets separately. Do not pack over any tracked manifest or bundle.
@@ -49,6 +62,7 @@ cargo run --locked --manifest-path scripts/ci/local-kitsune/Cargo.toml -- 36598
 ```sh
 . .venv/bin/activate
 python scripts/ci/run_discovery.py --bootstrap 36598 --port 35500 --root work/discovery-run --bundle work/discovery-build/velveteen_sharded_v1.happ
+python scripts/ci/verify_discovery.py work/discovery-run/result.json
 ```
 
 Stop the temporary launcher after all isolated trials using it have finished. The trial uses a random network seed, one issuer, one applicant and one observer. Two disposable original signatures form the local bootstrap trust fixture. The extra nine test records are synthetic announcements by one writer. They are never counted as nine participants, applications or learning updates.

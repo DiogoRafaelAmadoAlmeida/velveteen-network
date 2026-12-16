@@ -317,3 +317,31 @@ def test_index_operator_examples_parse_and_never_target_packaged_paths():
                 example = line.replace("${G:?}", "0").replace("$G", "0")
                 seen.add(parser().parse_args(shlex.split(example)[2:]).command)
     assert seen == {"bind-sharded", "request", "pending", "grant", "verify"}
+
+
+def test_public_native_trial_replays_signatures_and_rejects_misreported_outcomes():
+    from copy import deepcopy
+    import json
+    from scripts.ci.verify_discovery import REPORT, verify
+
+    trial = json.loads(REPORT.read_text())
+    result = verify(trial)
+    assert result["trained_generations"] == 0
+    assert result["observed_split"] == [8, 1]
+    assert result["grant_seconds"] == 42.851
+    assert trial["runner_sha256"] == "31a656455a819154308db6f133ccd726eb6ba1d16891b16fbd75d7ce415636c1"
+    assert trial["happ_sha256"] == "7e7da381c8f1531a8a5d3b552bc1cc23472b61c97211a81595199f6dc377264e"
+    for field in ("grant", "refusal", "agreement", "split", "timing"):
+        invalid = deepcopy(trial)
+        if field == "grant":
+            invalid["lease"] = trial["nonrenewal"]["signature"]
+        elif field == "refusal":
+            invalid["nonrenewal"]["signature"] = trial["lease"]
+        elif field == "agreement":
+            invalid["charter"]["education_policy"]["issuance_period_seconds"] += 1
+        elif field == "split":
+            invalid["events"][-2]["parent_rows"] = 7
+        else:
+            invalid["events"][-1]["seconds"] = 0
+        with pytest.raises(ValueError):
+            verify(invalid)

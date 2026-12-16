@@ -6,6 +6,8 @@ Holochain is the exclusive application-level communication and coordination tech
 
 Do not add direct peer HTTP, HTTPS, WebSocket, TCP, gRPC, a centralized service, a file drop or another side channel. Preserve native Holochain bootstrap, relays, transport and local conductor communication. Keep the local dashboard and API on loopback. HTTPS acquisition from approved external educational sources remains allowed. If Holochain constrains scalability, document the bottleneck and investigate remedies inside Holochain first. An alternative peer technology requires the user's explicit approval.
 
+## Enforcing the communication boundary
+
 The rule covers experimental versions, tests involving actual peers and governance decisions. Static transport checks, loopback-only conductor URL validation and scoped signing grants guard this boundary. A deployment review must also inspect zome capabilities, process boundaries, native traffic and host permissions. A passing source scan alone cannot establish what ran on a remote computer.
 
 ## Experimental schema 5

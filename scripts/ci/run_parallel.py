@@ -1,0 +1,212 @@
+"""Private, single-host multi-conductor experiment. No pilot paths, discovery services or web downloads."""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from hashlib import sha256
+import json
+import multiprocessing as mp
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import torch
+
+from run_native_peer_exchange import (REPO_ROOT, LEARNING_HAPP, LEARNING_HAPP_SHA256, sandbox_command,
+    start_sandbox_process, stop_sandbox_conductor, wait_for_port)
+from velveteen import enrollment as en, coordination as hc
+from velveteen.catalog import SPLITS
+from velveteen.checkpoint import save_checkpoint
+from velveteen.config import ModelConfig
+from velveteen.dataset import load_prepared_dataset
+from velveteen.education import policy_for
+from velveteen.generations import ActiveModelRegistry
+from velveteen.holochain_bridge import HolochainClient, issue_app_token
+from velveteen.identity import create_identity
+from velveteen.model import VelveteenLM
+from velveteen.parallel_network import delegate, wait_for
+from velveteen.peer_transport import register_peer_identity
+from velveteen.synchronization import RoundPolicy, SyncPolicy
+from velveteen.tokenizer import ByteBPETokenizer
+
+sys.path.insert(0, str(REPO_ROOT/"scripts"/"language"))
+from education_material import prepare
+
+
+def bridge(path, port):
+    return HolochainClient(admin_url=f"ws://127.0.0.1:{port}", app_url=f"ws://127.0.0.1:{port+1}",
+                          token_file=path/"app.token", checkpoint_sync=True)
+
+
+def fixtures(root, alice, readers):
+    for k in SPLITS:
+        if load_prepared_dataset(alice if k == "pg-alice-11" else readers/k).manifest["dataset_id"] != SPLITS[k]:
+            raise ValueError("use only the three pinned offline training splits")
+    seed = root/"seed"
+    torch.set_num_threads(1)
+    torch.manual_seed(93)
+    tokenizer = ByteBPETokenizer.train(["Harbour tales"], vocab_size=280, chat_format=True)
+    tokenizer.save(seed/"tokenizer.json")
+    config = ModelConfig(vocab_size=tokenizer.vocab_size, context_length=128, d_model=32, n_layers=1, n_heads=2)
+    model = VelveteenLM(config)
+    fixture = en.digest("disposable random initialization")
+    save_checkpoint(seed, model, torch.optim.AdamW(model.parameters()), torch.Generator(), 0, config, {},
+                    tokenizer.tokenizer_id, fixture, fixture, {}, [])
+    return seed, prepare(root/"evaluation")
+
+
+def participant(config):
+    from parallel_actor import actor
+    actor(**config)
+
+
+def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=False):
+    if (not root.is_relative_to((REPO_ROOT/"work").resolve())
+            or sha256(LEARNING_HAPP.read_bytes()).hexdigest() != LEARNING_HAPP_SHA256
+            or not 3 <= workers <= 16 - int(rounds >= 3)
+            or not 1024 <= port <= 65000 or not 1024 <= bootstrap <= 65535
+            or port <= bootstrap < port + 64):
+        raise ValueError("use an isolated work directory, verified hApp and unused ports")
+    for offset in range(2*(workers+7)):
+        with socket.socket() as test:
+            test.bind(("127.0.0.1", port+offset))
+    with socket.create_connection(("127.0.0.1", bootstrap), timeout=2):
+        pass
+    root.mkdir(exist_ok=False, parents=True, mode=0o700)
+    seed, evaluation = fixtures(root, alice, readers)
+    uri = f"http://127.0.0.1:{bootstrap}/"
+    net = "parallel-" + secrets.token_hex(16)
+    started, nodes, actors = time.monotonic(), [], []
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+    def event(*message):
+        print(f"+{time.monotonic()-started:.1f}", *message, flush=True)
+
+    def start(index):
+        name = f"original-{index}" if index < 2 else f"review-{index-2}" if index < 6 else f"trainer-{index-6}"
+        path = root/name
+        (path/"conductors").mkdir(parents=True)
+        p = port + 2*index
+        cmd = sandbox_command(path, network_seed=net, admin=p, app=p+1)
+        # Iroh appends its own relay path to the configured base URL.
+        cmd[cmd.index(str(LEARNING_HAPP)):] = [str(LEARNING_HAPP), "network", "--bootstrap", uri, "quic", uri]
+        with (path/"conductor.log").open("x") as log:
+            proc = start_sandbox_process(cmd, path, log)
+        key = path/"agent"
+        node = SimpleNamespace(name=name, path=path, port=p, key=key, proc=proc)
+        nodes.append(node)
+        wait_for_port(proc, p, timeout=300)
+        issue_app_token(admin_url=f"ws://127.0.0.1:{p}", app_id="velveteen_network",
+                        app_port=p+1, output_path=path/"app.token")
+        node.client = bridge(path, p)
+        node.agent = create_identity(key)["agent_id"]
+        join = register_peer_identity(identity_path=key, holochain=node.client)
+        assert join["agent_id"] == node.agent
+        node.client.close()
+        event(name, "registered")
+        return node
+
+    try:
+        # Only bootstrap settings, random initialization and the two public holdouts
+        # are common inputs. No participant can read another's learned artifacts.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            founders = list(pool.map(start, range(6)))
+        originals, reviewers = founders[:2], founders[2:]
+        members = {n.agent for n in originals}
+        ids = [load_prepared_dataset(p).manifest["dataset_id"] for p in evaluation]
+        state = ActiveModelRegistry(root/"genesis.json").initialize(seed, members, ids,
+                round_policy=RoundPolicy(), education_policy=policy_for(members))
+        network = SyncPolicy.from_registry(state)
+        pin = en.digest(network.export())
+        for n in originals:
+            proposal = en.proposal(network, network.seed, [reviewers[0].agent], rate_seconds=3600)
+            hc.endorse(n.client, network, network.seed, proposal, n.key)
+        for n in originals:
+            upgraded = wait_for("membership policy", lambda: hc.discover(n.client, pin))
+            delegate(n.client, upgraded, [r.agent for r in reviewers], n.key)
+            n.client.close()
+        event("both original authorities delegated through Holochain")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            cohort = list(pool.map(start, range(6, 6+workers)))
+        event("initial population", len(nodes))
+        if interactive:
+            input("Press Return to start the isolated actors. ")
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+        # Spawn independent processes from a clean, preloaded Python interpreter.
+        # The parent observes exit status and collects results after the run only.
+        mp.set_forkserver_preload(["parallel_preload"])
+        ctx = mp.get_context("forkserver")
+        def launch(n, role, late=0):
+            config = dict(path=n.path, port=n.port, role=role, pin=pin, seed=seed if not late else None,
+                          evaluation=evaluation, alice=alice, readers=readers, workers=workers,
+                          rounds=rounds, late=late)
+            proc = ctx.Process(target=participant, args=(config,), name=n.name)
+            proc.start()
+            actors.append(proc)
+        for n in reviewers:
+            launch(n, "review")
+        for n in cohort:
+            launch(n, "train")
+        auditor = min(originals, key=lambda x: x.agent)
+        launch(auditor, "audit")
+        if rounds >= 3:
+            from velveteen.parallel_network import discover, Channel
+            observer = max(originals, key=lambda x: x.agent)
+            registry = wait_for("governance", lambda: discover(observer.client, pin, observer.path/"observer.json"))
+            channel = Channel(observer.client, observer.key, registry, timeout=1000)
+            first, _ = channel.finalized(network.seed)
+            event("V1 certificate independently observed")
+            # Start a new sandbox while V2 is open. It will request its first
+            # checkpoint only after V2 and never receives the fixture path.
+            newcomer = start(6+workers)
+            launch(newcomer, "train", late=2)
+            observer.client.close()
+        deadline = time.monotonic()+1200*rounds
+        while any(p.is_alive() for p in actors):
+            failed = [p.name for p in actors if p.exitcode not in (0, None)]
+            if failed or time.monotonic() > deadline:
+                raise RuntimeError(f"actor failure or timeout: {failed}")
+            time.sleep(2)
+        assert all(p.exitcode == 0 for p in actors)
+        results = {n.name: json.loads((n.path/"measurement.json").read_text()) for n in nodes
+                   if (n.path/"measurement.json").exists()}
+        assert len(results) == len(actors)
+        report = {"environment": sys.platform, "setup_head": commit, "commit": revision, "seconds": time.monotonic()-started,
+                  "conductors": len(nodes), "training_population": workers, "actors": results,
+                  "delegation": json.loads((auditor.path/"public.json").read_text())}
+        assert all(n.proc.poll() is None for n in nodes)
+        (root/"result.json").write_text(json.dumps(report, indent=2)+"\n")
+        event("all participants verified", rounds, "generations")
+    except Exception:
+        if interactive:
+            import traceback
+            traceback.print_exc()
+            input("Trial paused for diagnosis. Press Return to shut down the isolated conductors. ")
+        raise
+    finally:
+        for actor in actors:
+            if actor.is_alive():
+                actor.terminate()
+            actor.join(5)
+        for n in nodes:
+            if hasattr(n, "client"):
+                n.client.close()
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(lambda n: stop_sandbox_conductor(n.proc, n.path), nodes))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    for flag in ("root", "alice", "readers"):
+        cli.add_argument("--"+flag, type=lambda s: Path(s).resolve(), required=True)
+    cli.add_argument("--port", type=int, default=36600)
+    cli.add_argument("--bootstrap", type=int, required=True)
+    cli.add_argument("--workers", type=int, choices=range(3, 17), default=9)
+    cli.add_argument("--rounds", type=int, choices=range(1, 4), default=1)
+    cli.add_argument("--interactive", action="store_true", help="hold isolated cells for a local operator before starting")
+    run(**vars(cli.parse_args()))
