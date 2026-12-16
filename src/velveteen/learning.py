@@ -485,12 +485,21 @@ class Learning:
         processed = published = completed = 0
         seen = set()
         available = None
+        active = state["active"]
+        stream = None
+        studied = set()
+        policy = enrollment.current(self.education, active)
+        if policy["version"] == enrollment.VERSION:
+            from .education import lane
+            stream = lane(policy, active, self.agent)
         for path in self.root.glob("*/lesson.json"):
             lesson = read(path)
             processed += lesson["processed"]
             published += int((path.parent/"published").is_file())
             completed += int(lesson["complete"])
-            if stage == lesson["stage"]:
+            if lesson.get("reader") and lesson["complete"]:
+                studied.add(lesson["reader"])
+            if stage == lesson["stage"] and lesson.get("lane") == stream:
                 seen.update(lesson["seen"])
                 available = lesson["available"]
             decisions = read(path.parent/"evaluations.json", {}).get("entries", {})
@@ -507,13 +516,14 @@ class Learning:
             "withheld": (self.root / state["active"]["model_id"][7:] / "ineligible").exists(),
         }
 
-        if self.education["version"] == enrollment.VERSION:
-            from .education import lane
+        if stream is not None:
             from .catalog import RESOURCES
-            active = state["active"]
-            stream = lane(self.education, active, self.agent)
             key = list(RESOURCES)[stream // 8]
+            folder = self.cache/("alice" if key == "pg-alice-11" else key)
+            receipt = read(folder/"acquisition.json", {})
             self.stats.update(dataset=RESOURCES[key]["title"], group=RESOURCES[key]["subject"],
+                              acquisition=receipt.get("status"), acquired_bytes=receipt.get("bytes"),
+                              studied_readers=sorted(studied),
                               stream=stream, cache_bytes=sum(p.stat().st_size for p in self.cache.rglob("*") if p.is_file()),
                               authorization="Validator" if self.validator else "Checking membership",
                               windows=read(self.root/active["model_id"][7:]/"allocation.json",
@@ -577,7 +587,8 @@ class Learning:
                 processed = step * width
                 entry = {"stage": plan["stage"], "dataset": data.manifest["dataset_id"], "processed": processed,
                          "targets": targets, "complete": step == steps, "seen": seen if step == steps else [],
-                         "available": available, "offset": plan["offset"]}
+                         "available": available, "offset": plan["offset"],
+                         "lane": plan.get("lane"), "reader": plan.get("reader")}
                 _durable_json(report, entry)
                 if adaptive and step == steps and processed > previous:
                     _durable_json(self.root/"capacity.json", {"version": 1,

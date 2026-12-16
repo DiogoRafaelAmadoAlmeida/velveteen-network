@@ -918,6 +918,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             return {
                 "status": "online",
                 "connected_nodes": count,
+                "known_profiles": data.get("known_profiles"),
+                "sampled_peers": data.get("sampled_peers"),
                 "connected_validators": data.get("connected_validators"),
                 "connected_contributors": data.get("connected_contributors"),
                 "checkpoint_id": checkpoint_id,

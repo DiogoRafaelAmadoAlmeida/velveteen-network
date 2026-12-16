@@ -75,3 +75,84 @@ class Review:
         if len(voters) != len(proofs) or not voters <= set(panel):
             raise ValueError("duplicate or unauthorized reviewer")
         return {"statement": body, "signatures": sorted(proofs), "missing": sorted(set(panel)-voters)}
+
+
+def publish_charter(client, network, charter, identity):
+    from .coordination import bound, post, topic
+    from .dataset import canonical_json
+
+    bound(client, identity)
+    if len(canonical_json(charter)) > 15000:
+        raise ValueError("review charter exceeds the Holochain envelope budget")
+    signature = authorize(network, charter, identity)
+    return post(client, topic(GOVERNANCE, digest(network.export())),
+                {"review_charter_v1": charter, "signature": signature})
+
+
+def discover(client, network):
+    """Return a review policy only after the two original signers agree."""
+    from .coordination import records, topic
+
+    proposals, decisions = {}, {}
+    for _, row in records(client, topic(GOVERNANCE, digest(network.export()))):
+        try:
+            charter, proof = row["review_charter_v1"], row["signature"]
+            check(network, charter)
+            who = signer(proof, GOVERNANCE, charter)
+            if who not in network.members:
+                continue
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        choice = digest(charter)
+        if decisions.setdefault(who, choice) != choice:
+            raise ValueError("conflicting review charters")
+        proposals.setdefault(choice, (charter, {}))[1][who] = proof
+    for charter, votes in proposals.values():
+        if set(votes) == network.members:
+            signatures = sorted(votes.values())
+            return Review(network, charter, signatures), charter, signatures
+    return None
+
+
+def _address(body):
+    from .coordination import topic
+    # All candidate proposals share a mailbox to expose candidate equivocation.
+    return topic(DOMAIN, body["charter"], body["parent"],
+                 body["subject"] if body["panel"] else "candidate")
+
+
+def publish_review(client, review, parent, subject, result, identity, *, candidate=False):
+    from .coordination import bound, post
+
+    bound(client, identity)
+    body, _ = review.statement(parent, subject, result, candidate=candidate)
+    proof = review.ballot(parent, subject, result, identity, candidate=candidate)
+    return post(client, _address(body), {"review_v1": body, "signature": proof})
+
+
+def collect(client, review, parent, subject, result, *, candidate=False):
+    """Collect only signatures for the exact independently reproduced result."""
+    from .coordination import records
+    from .dataset import canonical_json
+
+    expected, panel = review.statement(parent, subject, result, candidate=candidate)
+    votes, decisions = {}, {}
+    for _, row in records(client, _address(expected)):
+        try:
+            body, proof = row["review_v1"], row["signature"]
+            actual, _ = review.statement(parent, body["subject"], body["evaluation"], candidate=candidate)
+            if (canonical_json(actual) != canonical_json(body)
+                    or _address(actual) != _address(expected)):
+                continue
+            who = signer(proof, DOMAIN, actual)
+            if who not in panel:
+                continue
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        if decisions.setdefault(who, actual) != actual:
+            raise ValueError("conflicting signed review decisions")
+        if actual == expected:
+            votes[who] = proof
+    if len(votes) < review.charter["quorum"]:
+        return None
+    return review.verify(parent, subject, result, list(votes.values()), candidate=candidate)

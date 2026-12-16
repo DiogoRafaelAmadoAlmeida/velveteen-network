@@ -291,3 +291,32 @@ def test_rolling_rate_has_no_epoch_population_ceiling(lab, tmp_path, monkeypatch
     other = en.authorize(p, issuer, 0, second)
     en.verify(p, lab.agents[2], 0, proof)
     en.verify(p, lab.agents[3], 0, other)
+
+
+def test_local_dashboard_scope_and_current_lane_coverage(lab, tmp_path):
+    from types import SimpleNamespace
+    from velveteen.learning import Learning
+    from velveteen.peer_transport import _write_network_status
+    from velveteen.server import LocalRequestHandler
+
+    policy, _ = transitioned(lab, tmp_path)
+    root = tmp_path/"lessons"
+    agent = lab.agents[0]
+    lane = ed.lane(policy.education, lab.active, agent)
+    for i, current in enumerate((lane, (lane+1) % 24)):
+        directory = root/str(i)
+        directory.mkdir(parents=True)
+        (directory/"lesson.json").write_text(json.dumps({"stage": 0, "processed": 128, "complete": True,
+            "lane": current, "reader": list(SPLITS)[current//8], "seen": [i], "available": 8+i}))
+    worker = SimpleNamespace(education=policy.education, root=root, agent=agent, validator=True,
+                             cache=tmp_path/"cache", stats={}, lease_epoch=None, steps=4, batch=2)
+    Learning._education_stats(worker, {"active": lab.active, "history": []})
+    assert worker.stats["coverage"] == [1,8] and worker.stats["processed"] == 256
+    assert worker.stats["stream"] == lane and worker.stats["authorization"] == "Validator"
+    path = tmp_path/"local-network.json"
+    _write_network_status(path, checkpoint_id=None, connected_nodes=6, poll_interval=15,
+                          sampled_peers=16, known_profiles=120)
+    handler = object.__new__(LocalRequestHandler)
+    handler.server = SimpleNamespace(network_status_file=path, model_registry=None)
+    local = handler._network_status()
+    assert (local["known_profiles"], local["sampled_peers"], local["connected_nodes"]) == (120, 16, 6)

@@ -152,7 +152,10 @@ class LearningControl:
             state = read(self.path, {})
             if state.get("active"):
                 if stats.get("generation") != state["active"]["generation"]:
-                    stats.pop("withheld", None)
+                    for field in ("withheld", "stream", "windows", "assignment", "verified_reader",
+                                  "group", "dataset", "assigned_source", "coverage", "authorization",
+                                  "acquisition", "acquired_bytes"):
+                        stats.pop(field, None)
                 stats.update(dashboard_progress(state))
                 stats.update(latest_verified=sync.get("latest_generation"), sync=sync.get("status"),
                              providers=len(sync.get("available_providers") or []),

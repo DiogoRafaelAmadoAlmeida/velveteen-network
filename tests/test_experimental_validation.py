@@ -67,3 +67,39 @@ def test_committee_changes_workload_but_never_approves(lab, tmp_path):
         with pytest.raises(ValueError, match="already recorded"):
             review.ballot(parent, digest("other") if candidate else cid, digest("split"),
                           keys[selected[0]], candidate=candidate)
+
+
+def test_holochain_charter_and_ballot_replay(lab, tmp_path, monkeypatch):
+    from velveteen import coordination as hc
+    from velveteen.enrollment import sign
+    from velveteen.identity import load_identity
+
+    store = {}
+    monkeypatch.setattr(hc, "bound", lambda client, key: None)
+    monkeypatch.setattr(hc, "post", lambda client, address, data: store.setdefault(address, []).append((client, data)))
+    monkeypatch.setattr(hc, "records", lambda client, address: iter(store.get(address, [])))
+    keys = {}
+    for i in range(4):
+        key = tmp_path/f"network-reviewer-{i}"
+        keys[create_identity(key)["agent_id"]] = key
+    charter = {"version": cm.GOVERNANCE, "network": digest(lab.policy.export()), "eligible": sorted(keys),
+               "size": 4, "quorum": 3, "faults": 1, "panels": 1, "start": 0, "end": 32}
+    cm.publish_charter("a", lab.policy, charter, lab.keys[0])
+    assert cm.discover("r", lab.policy) is None
+    cm.publish_charter("b", lab.policy, charter, lab.keys[1])
+    review, raw, proofs = cm.discover("r", lab.policy)
+    assert raw == charter and len(proofs) == 2
+    parent, cid, result = lab.active, digest("delta"), digest("measurements")
+    a, b, c, _ = keys.values()
+    for key in (a, a, b):
+        cm.publish_review("r", review, parent, cid, result, key)
+    assert cm.collect("a", review, parent, cid, result) is None
+    cm.publish_review("r", review, parent, cid, result, c)
+    assert len(cm.collect("a", review, parent, cid, result)["signatures"]) == 3
+    assert cm.collect("a", review, parent, cid, digest("different")) is None
+    assert cm.collect("a", review, parent, cid, result, candidate=True) is None
+    altered, _ = review.statement(parent, cid, digest("different"), candidate=False)
+    slot = store[cm._address(altered)]
+    slot.append(("r", {"review_v1": altered, "signature": sign(load_identity(a), cm.DOMAIN, altered)}))
+    with pytest.raises(ValueError, match="conflicting"):
+        cm.collect("a", review, parent, cid, result)

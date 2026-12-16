@@ -226,6 +226,11 @@ function renderTrainingDetails(job) {
     ["Last checkpoint transfer · MiB", stats.sync_bytes == null ? null : number(stats.sync_bytes / 1048576)],
     ["Study group", stats.group], ["Stream", stats.stream?.toString()], ["Assigned windows", stats.windows?.toString()],
     ["Material", stats.dataset], ["Assignment", stats.assignment], ["Verified split", stats.verified_reader],
+    ...(stats.assigned_source ? [
+      ["Source receipt", stats.acquisition ? stats.acquisition + " · " + number(stats.acquired_bytes) + " bytes" : "No local receipt"],
+      ["Readers in completed local lessons", stats.studied_readers?.join(" · ") || "None recorded"],
+      ["Approval rule", "Both validators required · experimental committees cannot approve"]
+    ] : []),
     ["Local reader cache · KiB", stats.cache_bytes == null ? null : number(stats.cache_bytes / 1024)],
     ["Local shard · sources sampled", stats.coverage?.[1] ? stats.coverage.join(" / ") : null],
     ["Local input tokens", number(stats.processed)], ["Approved network input tokens", number(stats.approved_tokens)],
@@ -417,7 +422,10 @@ function updateNetworkStatus(network) {
   elements.connectedNodes.textContent = connected.toLocaleString();
   elements.networkDot.classList.toggle("online", online);
   elements.networkDot.classList.toggle("offline", !online);
-  elements.networkBadge.title = online
+  const sampled = Number.isSafeInteger(network?.sampled_peers);
+  elements.networkBadge.title = online && sampled
+    ? `This computer and ${connected - 1} reachable peers in a sample of ${network.sampled_peers}. ${network.known_profiles} profiles observed locally, including this computer. Global population is unknown.`
+    : online
     ? "This counts this peer service and Holochain conductors that answered a direct presence call. It does not count every profile or show active training."
     : "Holochain peer service is offline or its status expired. Start `velveteen peer run` to receive and serve signed updates.";
 }
@@ -639,6 +647,10 @@ async function refreshLearning() {
   if (data.parent_model_id) parts.push(`parent ${data.parent_model_id.slice(0, 19)}…`);
   if (loss) parts.push(`loss ${loss.parent_loss.toFixed(4)} → ${loss.candidate_loss.toFixed(4)}`);
   if (worker?.participant_role) parts.push(worker.participant_role);
+  if (Number.isSafeInteger(data.network?.sampled_peers)) {
+    parts.push(`${data.network.known_profiles} profiles observed here including this node`,
+      `${data.network.connected_nodes - 1} of ${data.network.sampled_peers} sampled peers reachable`);
+  }
   if (Number.isInteger(data.network?.connected_validators)) parts.push(`${data.network.connected_validators} validators online`);
   if (Number.isInteger(data.network?.connected_contributors)) parts.push(`${data.network.connected_contributors} current-round contributors online`);
   if (worker?.contribution_id) {
@@ -651,6 +663,8 @@ async function refreshLearning() {
       parts.push(`${entries.filter(([, entry]) => entry.status === status).length} ${status.replaceAll("_", " ")}`);
     }
   }
+  const rejection = entries.find(([, row]) => row.status === "rejected" && row.reason);
+  if (rejection) parts.push("Rejection: " + rejection[1].reason.slice(0, 180));
   if (Number.isInteger(worker?.approvals)) parts.push(`${worker.approvals}/2 approvals`);
   if (data.history.at(-1)?.action === "rollback") parts.push("rolled back");
   if (!data.managed) parts.push(learningPaused ? "paused" : phase);

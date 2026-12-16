@@ -569,6 +569,8 @@ def _write_network_status(
     online: bool = True,
     connected_validators: int | None = None,
     connected_contributors: int | None = None,
+    known_profiles: int | None = None,
+    sampled_peers: int | None = None,
 ) -> None:
     path = Path(status_file).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -578,6 +580,7 @@ def _write_network_status(
     payload = {
         "schema_version": 1,
         "connected_validators": connected_validators, "connected_contributors": connected_contributors,
+        "known_profiles": known_profiles, "sampled_peers": sampled_peers,
         "checkpoint_id": checkpoint_id,
         "connected_nodes": connected_nodes if online else 0,
         "updated_at_unix_seconds": now,
@@ -1253,8 +1256,11 @@ def run_peer_node(
                     synchronization.update_peers(discovered, own_holochain_agent, own_agent_id)
                 sampled = (synchronization and synchronization.policy.education
                            and "legacy" in synchronization.policy.education)
+                candidates = synchronization.providers if sampled else discovered
+                observed = {"known_profiles": len(discovered),
+                            "sampled_peers": len(candidates) - int(own_agent_id in candidates)} if sampled else {}
                 connected = _connected_agents(
-                    profiles=synchronization.providers if sampled else discovered,
+                    profiles=candidates,
                     trusted_agent_ids=trusted_agent_ids,
                     own_agent_id=own_agent_id,
                     open_network=open_network or synchronization is not None,
@@ -1267,7 +1273,7 @@ def run_peer_node(
                     if active is None:
                         failures = 0
                         _write_network_status(network_status_file, checkpoint_id=base_checkpoint_id,
-                                              connected_nodes=1 + len(connected), poll_interval=poll_interval)
+                                              connected_nodes=1 + len(connected), poll_interval=poll_interval, **observed)
                         wait_for_poll()
                         continue
                 else:
@@ -1300,6 +1306,7 @@ def run_peer_node(
                                           if synchronization else None),
                     connected_contributors=(len((connected | {own_agent_id}) & submitting)
                                             if submitting is not None else None),
+                    **observed,
                 )
                 if inbox is None:
                     raise RuntimeError("no verified checkpoint is available")

@@ -16,6 +16,8 @@ Experimental aggregation and review phase after `c1b8852` — flat reduction now
 
 Holochain admission phase after `a60b621` — permanent communication boundary in AGENTS.md and ARCHITECTURE.md. The operator CLI and worker use the existing hApp for proposals endorsed by both validators, requests, grants and nonrenewal. No membership-file alternative. Four disposable conductors verified policy discovery, an unreserved applicant, a grant and signed nonrenewal in 183.09 s. Nine enrollment tests and both onboarding tests passed. See [operator commands](DYNAMIC_ENROLLMENT.md). No live registry was staged.
 
+After `20ac94d`, [shadow review](DISTRIBUTED_VALIDATION.md) now supports Holochain charter discovery and ballot exchange. New dashboard telemetry distinguishes local profile counts, a rotating presence sample and actual responses. Coverage now excludes unrelated lesson streams. Linux regression 89 passed, one native Mac skip in 40.73 s. Two JavaScript serialization tests, dashboard syntax and both offline certificate checks passed. The [growth report](GROWTH_REPORT.md) separates experiments from active approval authority.
+
 ## Previous continuous education handoff
 
 Continuous decentralized education is implemented in [9e8d5da](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/9e8d5da34072543a653667cc5438f548d5dc1795) on `main`, following `adb842e`. See [operator setup](CONTINUOUS_EDUCATION.md), [design](ARCHITECTURE.md#continuous-education-and-trust-policy-schema-3), [measured language results](LANGUAGE_DEVELOPMENT.md#approved-network-trial) and [public evidence](evidence/continuous-education-v1/). The original pilot remains a separate network. No production migration, replacement checkpoint or login service was installed.
