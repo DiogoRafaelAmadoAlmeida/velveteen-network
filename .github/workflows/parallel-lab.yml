@@ -7,6 +7,10 @@ on:
         description: Run the separately authorized sharded hApp and multi-page activation
         type: boolean
         default: false
+      open_growth:
+        description: Add two new conductors after verified V1 in the open prefix test
+        type: boolean
+        default: false
       platform:
         description: Native operating system to rehearse
         type: choice
@@ -137,6 +141,8 @@ jobs:
       - name: Verify the multi-page CPU reference and native prefix network
         if: inputs.open_prefix
         shell: bash
+        env:
+          OPEN_GROWTH: ${{ inputs.open_growth }}
         run: |
           set -euo pipefail
           export PYTHONPATH="$PWD/scripts/ci:$PWD/src"
@@ -149,9 +155,11 @@ jobs:
             sleep 1
           done
           grep -q 'listening#127.0.0.1:36598' work/kitsune.log
+          joiners=0
+          if [[ "$OPEN_GROWTH" == true ]]; then joiners=2; fi
           .venv/bin/python -u scripts/ci/run_parallel.py --root work/private-open \
             --alice work/readers/alice --readers work/readers --port 28520 --bootstrap 36598 \
-            --workers 4 --rounds 2 --open-bundle holochain/experimental/velveteen_sharded_v1.happ \
+            --workers 4 --rounds 2 --open-joiners "$joiners" --open-bundle holochain/experimental/velveteen_sharded_v1.happ \
             > work/open.log 2>&1 || {
               grep -E 'registered$|quorum approved|published prefix tree|installed [0-9]|verified separate delegation' work/open.log | tail -32 || true
               grep -Eo '[a-z_]+\.py", line [0-9]+, in [a-zA-Z_<>]+' work/open.log | tail -32 || true
@@ -159,6 +167,16 @@ jobs:
               exit 1
             }
           .venv/bin/python scripts/ci/open_report.py work/private-open work/open-public.json > work/verified-metrics.json
+          .venv/bin/python - "$joiners" <<'PY'
+          import json, sys
+          from pathlib import Path
+          n = int(sys.argv[1])
+          metrics = json.loads(Path("work/verified-metrics.json").read_text())
+          assert metrics["externally_pinned"] and metrics["reported_late_joiners"] == n
+          assert [row["incorporated"] for row in metrics["rounds"]] == [4, 4+n]
+          assert metrics["reported_conductors"] == 10+n and metrics["reported_stops"] == 4+n
+          assert all(row["observed_overlap"]["peak_groups"] >= 2 for row in metrics["rounds"])
+          PY
           cat work/verified-metrics.json
       - name: Train three generations on a private native network
         if: ${{ !inputs.open_prefix }}
@@ -201,6 +219,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: isolated-parallel-${{ matrix.os }}
-          path: work/verified-metrics.json
+          path: |
+            work/verified-metrics.json
+            work/open-public.json
           if-no-files-found: error
           retention-days: 14

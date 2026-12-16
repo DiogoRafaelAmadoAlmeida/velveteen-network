@@ -99,3 +99,65 @@ def test_stop_prevents_binding_queries_and_publication(monkeypatch):
     with pytest.raises(InterruptedError):
         ot.offer(ch, {}, SimpleNamespace(control=ch.control))
     ch.client.call.assert_not_called()
+
+
+def test_periodic_binding_refresh_confirms_an_uncertain_write_and_obeys_stop(monkeypatch):
+    ch = object.__new__(ot.OpenChannel)
+    ch.client, ch.key, ch.agent = object(), object(), en.digest("one")
+    ch.control, ch.timeout = Event(), 0
+    ch.bindings = {ch.agent: "own-cell"}
+    ch._profile_check, ch._renewal_pending = 0, False
+    now = [100_000]
+    monkeypatch.setattr(ot, "time", SimpleNamespace(time=lambda: now[0]))
+    own = dict(holochain_agent_pubkey="own-cell", expires_at_unix_seconds=now[0]+300)
+    read = Mock(return_value={ch.agent: own})
+    publish = Mock(side_effect=TimeoutError("timeout"))
+    monkeypatch.setattr(ot.coordination, "profiles_by_id", read)
+    monkeypatch.setattr(ot.discovery, "register", publish)
+    for _ in range(2):
+        with pytest.raises(TimeoutError, match="renewed profile"):
+            ch.refresh_profile()
+    publish.assert_called_once_with(ch.client, ch.key)
+    own["expires_at_unix_seconds"] = now[0]+ot.PROFILE_LIFETIME_SECONDS
+    ch.refresh_profile()
+    read.reset_mock()
+    now[0] += 10
+    ch.refresh_profile()
+    read.assert_not_called()
+    now[0] += ot.PROFILE_LIFETIME_SECONDS
+    ch.control.set()
+    with pytest.raises(InterruptedError):
+        ch.refresh_profile()
+    read.assert_not_called()
+    ch.control.clear()
+    own["holochain_agent_pubkey"] = "other-cell"
+    with pytest.raises(ValueError, match="unexpected keyed"):
+        ch.refresh_profile()
+    publish.assert_called_once()
+
+
+def test_capacity_is_private_device_sized_and_frozen_across_page_split(tmp_path, monkeypatch):
+    from velveteen import resources
+    parent = dict(model_id=en.digest("work"))
+    learner = SimpleNamespace(control=Event(), root=tmp_path, thermal_limit=82, steps=12,
+                              training_timeout=300, _status=Mock())
+    ch = SimpleNamespace(check_consent=Mock(), network=SimpleNamespace(education={}),
+                         client=object(), key="private", timeout=0)
+    monkeypatch.setattr(ot.admission, "request", lambda *_: "proof")
+    monkeypatch.setattr(resources, "temperature", lambda: 90)
+    send = Mock(side_effect=[ValueError("discovery cell just split, recheck before publishing"),
+                             True, ValueError("conflicting publication for this key")])
+    monkeypatch.setattr(ot.scheduling, "publish_offer", send)
+    with pytest.raises(ot.admission.Pending, match="cooling"):
+        ot.offer(ch, parent, learner)
+    send.assert_not_called()
+    monkeypatch.setattr(resources, "temperature", lambda: None)
+    (tmp_path/"capacity.json").write_text('{"seconds_per_step":40}')
+    with pytest.raises(ot.admission.Pending, match="branch changed"):
+        ot.offer(ch, parent, learner)
+    (tmp_path/"capacity.json").write_text('{"seconds_per_step":1}')
+    ot.offer(ch, parent, learner)
+    assert [call.args[-1] for call in send.call_args_list] == [5, 5]
+    assert ot._capacity(dict(model_id=en.digest("next")), learner) == 12
+    with pytest.raises(ValueError, match="conflicting"):
+        ot.offer(ch, parent, learner)

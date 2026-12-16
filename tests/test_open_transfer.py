@@ -1,4 +1,5 @@
 """Signal-only transfers using disposable local identities and an in-process signal double."""
+import base64
 import json
 import threading
 from contextlib import contextmanager
@@ -137,6 +138,8 @@ def test_checkpoint_ticket_is_author_target_and_epoch_bound(pair, tmp_path):
         with pytest.raises(PermissionError):
             s._available(who, seed, "chunk_request", '["model.safetensors",0]')
     assert s.requests.empty()
+    r.discard_downloads()
+    assert installed.is_dir()
     r.finish_parent()
     assert installed.is_dir()
 
@@ -204,3 +207,166 @@ def test_budget_backpressure_release_and_restart_erase_old_grants(lab, tmp_path)
         assert fresh.requests.empty()
     finally:
         fresh.close()
+
+
+def test_retire_duplicate_sources_preserves_alternate_and_permissions(pair, tmp_path):
+    s = pair.sender
+    paths = [tmp_path / f"equal-{i}" for i in range(3)]
+    payload = b"same sum" * 100
+    refs = []
+    for i, path in enumerate(paths):
+        path.write_bytes(payload)
+        refs.append(s.offer(path, {f"reader-{i}"}))
+    assert refs[0] == refs[1] == refs[2]
+    target = refs[0]["id"]
+    assert s._external == len(payload) * 3
+    # Retire one inactive source and then the current serving source.
+    for i, left in ((1, 2), (2, 1)):
+        s.retire_source(paths[i])
+        s.retire_source(paths[i])
+        assert paths[i].read_bytes() == payload
+        assert s._external == left * len(payload)
+        paths[i].unlink()  # Only the owner removes the actual source.
+        active = s._available("reader-0", target, "inventory", "")
+        assert active["paths"][PAYLOAD].read_bytes() == payload
+    assert s.served[target]["paths"][PAYLOAD] == paths[0]
+    with pytest.raises(PermissionError):
+        s._available("unrelated", target, "inventory", "")
+    s.retire_source(paths[0])
+    assert paths[0].is_file() and s._external == 0 and not s.served.get(target)
+    assert not s._permitted("reader-0", target, "inventory", "")
+
+
+def test_discard_protects_active_sources_and_only_removes_tracked_partials(pair, tmp_path, monkeypatch):
+    s, r = pair.sender, pair.receiver
+    original = tmp_path / "source"
+    original.write_bytes(b"still advertised")
+    first = s.offer(original, {"reader"})
+    with pair.provide():
+        cached = r.fetch(pair.client, "provider", first)
+    assert r.offer(cached, {"next"}) == first
+    other = tmp_path / "large"
+    other.write_bytes(b"z" * (CHUNK_BYTES + 1))
+    interrupted = s.offer(other, {"reader"})
+
+    def incomplete(client, peer, target, kind, payload=""):
+        if kind == "inventory":
+            return json.dumps(s.served[target]["inventory"])
+        if json.loads(payload)[1] == 0:
+            return base64.b64encode(b"z"*CHUNK_BYTES).decode()
+        raise TimeoutError
+
+    monkeypatch.setattr(r, "_pull", incomplete)
+    with pytest.raises(TimeoutError):
+        r.fetch(None, "provider", interrupted)
+    staged = r.directory / (interrupted["id"][7:] + ".partial")
+    assert staged.stat().st_size == CHUNK_BYTES
+    # An unverified inventory lookup is insufficient authority for deletion.
+    unrelated = r.directory / digest("unrelated")[7:]
+    unrelated.write_bytes(b"pre-existing")
+    untouched = unrelated.with_suffix(".partial")
+    untouched.write_bytes(b"untouched")
+    monkeypatch.setattr(r, "_pull", lambda *args: "")
+    with pytest.raises(FileNotFoundError):
+        r.fetch(None, "provider", {**first, "id": "sha256:" + unrelated.name})
+    r.discard_downloads()
+    assert not staged.exists() and cached.is_file()
+    assert unrelated.read_bytes() == b"pre-existing" and untouched.read_bytes() == b"untouched"
+    assert r._available("next", first["id"], "inventory", "")["paths"][PAYLOAD] == cached
+    r.retire_source(cached)
+    assert cached.is_file()
+    r.discard_downloads()
+    assert not cached.exists()
+    assert original.read_bytes() == b"still advertised"
+
+
+def test_stream_hundreds_of_sums_below_one_transfer_budget(lab, tmp_path, monkeypatch):
+    def make(name):
+        return OpenTransfer(lab.registry, lab.policy, tmp_path / name, max_bytes=CHUNK_BYTES,
+                            storage_bytes=CHUNK_BYTES, bytes_per_second=64 * CHUNK_BYTES)
+    s, r = make("out"), make("in")
+
+    def pull(client, peer, target, kind, payload=""):
+        entry = s._available("reader", target, kind, payload)
+        if kind == "inventory":
+            return json.dumps(entry["inventory"])
+        assert json.loads(payload) == [PAYLOAD, 0]
+        return base64.b64encode(entry["paths"][PAYLOAD].read_bytes()).decode()
+
+    monkeypatch.setattr(r, "_pull", pull)
+    try:
+        retained = tmp_path / "parent"
+        retained.write_bytes(b"parent sum")
+        keep = s.offer(retained, {"reader"})
+        for i in range(220):
+            source = tmp_path / f"sum-{i}"
+            source.write_bytes(i.to_bytes(4, "big") * 1024)
+            ref = s.offer(source, {"reader"})
+            result = r.fetch(None, "provider", ref)
+            assert result.read_bytes() == source.read_bytes()
+            assert r._usage() <= r.storage and s._usage() <= s.storage
+            r.discard_downloads()
+            s.retire_source(source)
+            assert not result.exists() and source.is_file()
+            source.unlink()
+        assert r.received == 220 * 4096 > 3 * r.storage
+        assert s._external == retained.stat().st_size
+        assert s.served[keep["id"]]["paths"][PAYLOAD] == retained
+        assert r._db.execute("SELECT COUNT(*) FROM downloads").fetchone() == (0,)
+        assert s._db.execute("SELECT COUNT(*) FROM permits").fetchone() == (1,)
+    finally:
+        s.close()
+        r.close()
+
+
+def test_checkpoint_grant_eviction_requires_new_ticket_and_preserves_active_pulls(lab, tmp_path):
+    from velveteen.open_transfer import CHECKPOINT_CACHE
+
+    s = OpenTransfer(lab.registry, lab.policy, tmp_path / "small", max_bytes=CHUNK_BYTES,
+                     storage_bytes=CHUNK_BYTES)
+    seed = lab.active["model_id"]
+    other = digest("another checkpoint")
+    checks = []
+
+    def authorize(sender, target, ticket):
+        checks.append((sender, target, ticket))
+        return ticket == digest([sender, target])
+
+    try:
+        s.set_verifier(authorize)
+        s._advertise(lab.seed, lab.active)
+        s.served[other] = s.served[seed]
+        before = s._usage()
+        s.allow_checkpoint({"inactive", "downloading"})
+        # The inventory is already queued while the registrar reads more pages.
+        s.handle(event("downloading", seed))
+        for page in range(500):
+            s.allow_checkpoint({digest([page, i]) for i in range(16)})
+        assert s._usage() == before and len(s._admissions) == CHECKPOINT_CACHE
+        assert "downloading" not in s._admissions and "inactive" not in s._admissions
+        who, request = s.requests.get_nowait()
+        assert s._available(who, request["model_id"], request["kind"], request["payload"]) == s.served[seed]
+        assert s._permitted("downloading", seed, "chunk_request", "")
+        assert not s._permitted("downloading", other, "chunk_request", "")
+        assert not s._permitted("inactive", seed, "inventory", "")
+        assert not s._permitted("inactive", seed, "chunk_request", "")
+        assert not checks
+        with pytest.raises(PermissionError):
+            s._available("inactive", seed, "inventory", digest(["downloading", seed]))
+        ticket = digest(["inactive", seed])
+        assert s._available("inactive", seed, "inventory", ticket) == s.served[seed]
+        assert s._permitted("inactive", seed, "chunk_request", "")
+        assert not s._permitted("inactive", other, "chunk_request", "")
+        for i in range(2 * CHECKPOINT_CACHE):
+            peer = f"verified-{i}"
+            s._available(peer, seed, "inventory", digest([peer, seed]))
+            assert s._permitted("downloading", seed, "chunk_request", "")
+        assert s._usage() == before and len(s._pulls) == CHECKPOINT_CACHE
+        assert not s._permitted("inactive", seed, "chunk_request", "")
+        s._available("inactive", seed, "inventory", ticket)
+        assert checks.count(("inactive", seed, ticket)) == 2
+        s.finish_parent(keep_checkpoints=False)
+        assert not s._admissions and not s._pulls
+        assert not s._permitted("downloading", seed, "chunk_request", "")
+    finally:
+        s.close()

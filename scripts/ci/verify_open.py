@@ -77,6 +77,34 @@ def _observations(rows, record, reserved, previous_end, seen):
     return overlap(intervals), max(last for _, last, _ in intervals)
 
 
+def _growth(report):
+    """Cross-check optional local measurements. They carry no approval authority."""
+    rounds = report["rounds"]
+    members = [{row["agent"] for row in r["observations"]} for r in rounds]
+    new = members[-1] - members[0]
+    inherited = report.get("inherited", [])
+    require(isinstance(inherited, list) and len(inherited) == len(new)
+            and all(group == members[0] | new for group in members[1:]),
+            "inconsistent cohort or missing inheritance observations")
+    first = rounds[0]["record"]["manifest"]
+    total = 0
+    for row in inherited:
+        require(row["agent"] in new and number(row["generation"], integer=True) == 1
+                and row["model"] == first["model_id"] and row["weight_hash"] == first["weight_hash"],
+                "late learner did not inherit the approved first generation")
+        new.remove(row["agent"])
+        total += number(row["received"], integer=True, positive=True)
+    if "stopped" not in report:
+        require(not inherited, "missing Stop observations")
+        return {}
+    require(number(report["stopped"], integer=True) == len(members[-1])
+            and number(report["conductors"], integer=True) == len(members[-1]) + 6
+            and report["platform"] in ("linux", "darwin"), "invalid host or Stop observations")
+    return dict(reported_stops=len(members[-1]), reported_conductors=report["conductors"],
+                platform=report["platform"], elapsed_seconds=number(report["seconds"], positive=True),
+                reported_late_joiners=len(inherited), reported_inherited_bytes=total)
+
+
 def verify(report, *, pin=None):
     """Verify all certificates before examining any measurement as evidence."""
     rounds = report["rounds"]
@@ -98,7 +126,7 @@ def verify(report, *, pin=None):
                             next_stage=progress["stage"], retention_before=progress["before"],
                             retention_after=progress["after"], holdouts=manifest["losses"],
                             observed_overlap=timing))
-    return dict(scope="single_host_open_prefix_replay", original_pin=registry.education["previous"],
+    return dict(**_growth(report), scope="single_host_open_prefix_replay", original_pin=registry.education["previous"],
                 externally_pinned=pin is not None, final_model_id=tip["model_id"],
                 final_weight_hash=tip["weight_hash"], approved_inputs=tip["education"]["tokens"],
                 incorporated=sum(row["incorporated"] for row in results), rounds=results,

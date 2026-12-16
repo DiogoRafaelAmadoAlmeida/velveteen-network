@@ -124,22 +124,46 @@ def infrastructure(bootstrap, native_bootstrap, native_relay, seed, late_mode, r
     return uri, uri, "parallel-" + secrets.token_hex(16)
 
 
+def observe_open_first(observer, pin):
+    """Provision new cells only after a founder independently verifies the certified successor."""
+    from velveteen.open_registry import OpenRegistry
+    from velveteen.open_training import OpenChannel
+    from velveteen.parallel_network import discover
+
+    with ExitStack() as stack:
+        client = bridge(observer.path, observer.port, sharded=True)
+        stack.callback(client.close)
+        registry = wait_for("open governance", lambda: discover(
+            client, pin, observer.path / "observer.json", registry_type=OpenRegistry), 900)
+        channel = OpenChannel(client, observer.key, registry, timeout=1200)
+        stack.callback(channel.transfer.close)
+        channel.transfer.start(client)
+        record, _ = channel.finalized(registry.network.seed)
+        _, tip = registry.replay([record])
+        if tip["generation"] != 1:
+            raise ValueError("expected the first certified generation before growth")
+
+
 def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=False, late_mode="embedded",
-        native_bootstrap=None, native_relay=None, network_seed=None, open_bundle=None):
+        native_bootstrap=None, native_relay=None, network_seed=None, open_bundle=None, open_joiners=0):
+    if (type(open_joiners) is not int or open_joiners < 0
+            or open_joiners and (open_bundle is None or rounds < 2)):
+        raise ValueError("--open-joiners requires a nonnegative count, --open-bundle and at least two finite rounds")
     uri, relay, net = infrastructure(bootstrap, native_bootstrap, native_relay, network_seed, late_mode, rounds)
     sharded = open_bundle is not None
     bundle = open_bundle if sharded else LEARNING_HAPP
-    if sharded and (late_mode != "embedded" or rounds < 0 or workers < 2 or port+2*(workers+7) > 65535
+    port_count = 2 * (workers + open_joiners + 7)
+    if sharded and (late_mode != "embedded" or rounds < 0 or workers < 2 or port+port_count > 65535
                     or sha256(bundle.read_bytes()).hexdigest() !=
                     "7e7da381c8f1531a8a5d3b552bc1cc23472b61c97211a81595199f6dc377264e"):
         raise ValueError("use a verified sharded bundle and private lab ports")
     if (not root.is_relative_to((REPO_ROOT/"work").resolve())
             or sha256(LEARNING_HAPP.read_bytes()).hexdigest() != LEARNING_HAPP_SHA256
             or not sharded and not 3 <= workers <= 16 - int(rounds >= 3)
-            or not 1024 <= port <= 65000 or port <= 8889 and port+2*(workers+7) > 8888
-            or bootstrap is not None and port <= bootstrap < port + 64):
+            or not 1024 <= port <= 65000 or port <= 8889 and port+port_count > 8888
+            or bootstrap is not None and port <= bootstrap < port + max(port_count, 64)):
         raise ValueError("use an isolated work directory, verified hApp and unused ports")
-    for offset in range(2*(workers+7)):
+    for offset in range(port_count):
         with socket.socket() as test:
             test.bind(("127.0.0.1", port+offset))
     if bootstrap is not None:
@@ -231,6 +255,8 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
             config = dict(path=n.path, port=n.port, role=role, pin=pin, seed=seed if not late else None,
                           evaluation=evaluation, alice=alice, readers=readers, workers=workers,
                           rounds=rounds, late=late, sharded=sharded)
+            if sharded:
+                config["open_joiners"] = open_joiners
             proc = ctx.Process(target=participant, args=(config,), name=n.name)
             proc.start()
             actors.append(proc)
@@ -241,6 +267,12 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         auditor = min(originals, key=lambda x: x.agent)
         if not sharded:
             launch(auditor, "audit")
+        if open_joiners:
+            observe_open_first(auditor, pin)
+            event("V1 certificate independently replayed, provisioning empty trainers", open_joiners)
+            with ThreadPoolExecutor(max_workers=startup_parallelism) as pool:
+                for newcomer in pool.map(start, range(6+workers, 6+workers+open_joiners)):
+                    launch(newcomer, "train", late=1)
         if rounds >= 3 and not sharded:
             from velveteen.parallel_network import discover, Channel
             observer = max(originals, key=lambda x: x.agent)
@@ -282,11 +314,12 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
                 results[n.name] = json.loads(measurement.read_text())
         assert len(results) == len(actors)
         report = {"environment": sys.platform, "setup_head": commit, "commit": revision, "seconds": time.monotonic()-started,
-                  "conductors": len(nodes), "training_population": workers, "actors": results,
+                  "conductors": len(nodes), "training_population": workers + open_joiners, "actors": results,
                   "delegation": json.loads(((reviewers[0] if sharded else auditor).path/"public.json").read_text())}
         if sharded:
             from open_actor import verify_trial
-            report["observed"] = verify_trial(results, workers, rounds)
+            report["open_joiners"] = open_joiners
+            report["observed"] = verify_trial(results, workers, rounds, open_joiners)
             event("prefix training", report["observed"])
         assert all(n.proc.poll() is None for n in nodes)
         if late_mode == "external":
@@ -330,6 +363,8 @@ if __name__ == "__main__":
     cli.add_argument("--native-relay", help="authorized private native Holochain relay base URL")
     cli.add_argument("--network-seed", help="fresh preconfigured external rehearsal seed")
     cli.add_argument("--open-bundle", type=lambda s: Path(s).resolve(), help="opt into the isolated prefix rules")
+    cli.add_argument("--open-joiners", type=int, default=0, metavar="COUNT",
+                     help="provision empty trainers after V1 in a finite multi-round open rehearsal")
     cli.add_argument("--workers", type=int, default=9)
     cli.add_argument("--rounds", type=int, default=1, help="0 opens persistent, manually enabled dashboards with --open-bundle")
     cli.add_argument("--interactive", action="store_true", help="hold isolated cells for a local operator before starting")

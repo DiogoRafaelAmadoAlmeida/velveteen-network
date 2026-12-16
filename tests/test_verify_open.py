@@ -53,3 +53,56 @@ def test_replay_open_certificates_observed_intervals_and_tamper(trial, tmp_path,
         change(altered["rounds"][1])
         with pytest.raises(ValueError):
             verify(altered, pin=pin)
+
+
+def test_native_founder_pin_and_first_complete_prefix():
+    from scripts.ci.verify_open import DEFAULT
+    pin = "sha256:b320feecc0e8ff98f92bd93f89e51a1289efbd9fa3cf3aa243692ca18af3aef0"
+    summary = verify(load(DEFAULT), pin=pin)
+    assert summary["final_weight_hash"] == "sha256:c5103466bb7c382b9e404dd426ab515c78fe7a1fb8ed652f4bc6df3feceb6bab"
+    assert (summary["incorporated"], summary["approved_inputs"]) == (4, 12_288)
+    first, = summary["rounds"]
+    assert first["pages"] == 4 and first["observed_overlap"]["peak_groups"] == 2
+
+
+def test_growth_report_checks_v1_inheritance_and_no_retroactive_contributions(trial):
+    from scripts.ci.open_report import extract
+    actors = {a: dict(agent=a, role="review", rounds=[]) for a in trial.reviewers}
+    initial = dict(list(trial.multi.items())[:2])
+    for h, pages in enumerate((initial, trial.multi)):
+        g = generation(trial, pages)
+        record = activate(trial, g)
+        manifest = record["manifest"]
+        installed = dict(model=manifest["model_id"], weight_hash=manifest["weight_hash"])
+        if not h:
+            inherited = dict(**installed, generation=1, received=100)
+        for a in trial.reviewers:
+            actors[a]["rounds"].append(dict(record=record, **installed))
+        for i, claim in enumerate(g.claims):
+            agent = claim["agent"]
+            if agent not in actors:
+                actors[agent] = dict(agent=agent, role="train", stopped=True, rounds=[])
+                if h:
+                    actors[agent].update(join_generation=1, inherited=inherited)
+            actors[agent]["rounds"].append(dict(record=record, **installed, **claim, step=12,
+                first_step_ns=100*h+1+i, last_step_ns=100*h+10+i))
+    pin = digest(trial.lab.policy.export())
+    run = dict(actors=actors, training_population=3, open_joiners=1, conductors=9, seconds=100,
+               environment="linux", delegation=trial.registry.export())
+    report, metrics = extract(run, pin)
+    assert [r["incorporated"] for r in metrics["rounds"]] == [2, 3]
+    assert metrics["reported_inherited_bytes"] == 100 and metrics["reported_stops"] == 3
+    for change in (
+        lambda r: r["inherited"].clear(),
+        lambda r: r["inherited"][0].update(received=0),
+        lambda r: r["inherited"][0].update(weight_hash=digest("wrong weights")),
+        lambda r: r["inherited"][0].update(agent=r["rounds"][0]["observations"][0]["agent"]),
+        lambda r: r.update(stopped=2),
+    ):
+        altered = deepcopy(report)
+        change(altered)
+        with pytest.raises(ValueError):
+            verify(altered, pin=pin)
+    run["open_joiners"] = 0
+    with pytest.raises(ValueError, match="incomplete actor"):
+        extract(run, pin)

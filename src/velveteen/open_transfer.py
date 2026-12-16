@@ -31,6 +31,7 @@ CONTROL_BYTES = 16384
 HINT_LIMIT = 64
 HINT_TTL = 300
 HINT_TIMEOUT = 2.0
+CHECKPOINT_CACHE = 128
 
 
 def _control_record(address, value):
@@ -95,6 +96,9 @@ class OpenTransfer(ParallelTransfer):
         self._downloads = threading.Lock()
         self._receiving = threading.local()
         self._verifier = self._ticket = None
+        # A long sweep of new admissions must not evict in-progress transfers.
+        self._admissions = OrderedDict()
+        self._pulls = OrderedDict()
         self._epoch = self._external = 0
         self._credit, self._time = 8, time.monotonic()
         self._hints = OrderedDict()
@@ -117,9 +121,9 @@ class OpenTransfer(ParallelTransfer):
             CREATE TABLE artifacts (target TEXT PRIMARY KEY, source TEXT, inventory BLOB) WITHOUT ROWID;
             CREATE TABLE sources (target TEXT, source TEXT, charge INTEGER, PRIMARY KEY (target, source))
                 WITHOUT ROWID;
+            CREATE INDEX source_path ON sources(source);
             CREATE TABLE permits (target TEXT, sender TEXT, PRIMARY KEY (target, sender)) WITHOUT ROWID;
-            CREATE TABLE checkpoints (target TEXT, sender TEXT, PRIMARY KEY (target, sender)) WITHOUT ROWID;
-            CREATE TABLE downloads (target TEXT PRIMARY KEY) WITHOUT ROWID;
+            CREATE TABLE downloads (target TEXT PRIMARY KEY, complete INTEGER, partial INTEGER) WITHOUT ROWID;
         """)
         self.served = _ServingIndex(self._artifact)
 
@@ -304,6 +308,27 @@ class OpenTransfer(ParallelTransfer):
             raise FileNotFoundError("offered payload unavailable")
         return {"paths": {PAYLOAD: source}, "inventory": {PAYLOAD: json.loads(row[1])}}
 
+    def retire_source(self, path):
+        """Forget just this local path. Identical alternate sources share the content's readers."""
+        name = str(Path(path).absolute())
+        with self._lock:
+            released = 0
+            with self._db:
+                while row := self._db.execute("SELECT target, charge FROM sources WHERE source=? LIMIT 1",
+                                              (name,)).fetchone():
+                    target, charge = row
+                    self._db.execute("DELETE FROM sources WHERE target=? AND source=?", (target, name))
+                    alternate = self._db.execute("SELECT source FROM sources WHERE target=? LIMIT 1",
+                                                 (target,)).fetchone()
+                    if alternate:
+                        self._db.execute("UPDATE artifacts SET source=? WHERE target=? AND source=?",
+                                         (alternate[0], target, name))
+                    else:
+                        self._db.execute("DELETE FROM permits WHERE target=?", (target,))
+                        self._db.execute("DELETE FROM artifacts WHERE target=?", (target,))
+                    released += charge
+            self._external -= released
+
     def release(self, target):
         with self._lock:
             charge, = self._db.execute("SELECT SUM(charge) FROM sources WHERE target=?", (target,)).fetchone()
@@ -314,11 +339,19 @@ class OpenTransfer(ParallelTransfer):
                     self._db.execute("DELETE FROM sources WHERE target=?", (target,))
                 self._external -= charge
 
+    @staticmethod
+    def _remember_reader(cache, key):
+        cache[key] = None
+        cache.move_to_end(key)
+        if len(cache) > CHECKPOINT_CACHE:
+            cache.popitem(last=False)
+
     def allow_checkpoint(self, agents):
-        """Add one page of verified Holochain authors for this authorization epoch."""
+        """Cache recently verified Holochain authors. Evicted authors must present a ticket."""
         agents = _readers(agents)
-        with self._write():
-            self._db.executemany("INSERT OR IGNORE INTO checkpoints VALUES ('',?)", ((a,) for a in agents))
+        with self._lock:
+            for sender in sorted(agents):
+                self._remember_reader(self._admissions, sender)
 
     def set_verifier(self, callback):
         """Verify an opaque ticket bound to (Holochain author, advertised model ID)."""
@@ -326,6 +359,7 @@ class OpenTransfer(ParallelTransfer):
             raise ValueError("invalid ticket verifier")
         with self._lock:
             self._verifier = callback
+            self._pulls.clear()
             self._epoch += 1
 
     def set_ticket(self, ticket):
@@ -346,17 +380,31 @@ class OpenTransfer(ParallelTransfer):
             raise ValueError("invalid transfer reference")
         with self._downloads:
             with self._write():
-                self._db.execute("INSERT OR IGNORE INTO downloads VALUES (?)", (target,))
+                self._db.execute("INSERT OR IGNORE INTO downloads VALUES (?,0,0)", (target,))
+            staged = self.directory / (target[7:] + ".partial")
+            before = staged.stat().st_mtime_ns if staged.is_file() and not staged.is_symlink() else None
             self._receiving.artifact = True
+            complete = False
             try:
-                return super().fetch(client, peer, reference)
+                path = super().fetch(client, peer, reference)
+                complete = True
+                return path
             finally:
                 self._receiving.artifact = False
+                partial = staged.is_file() and not staged.is_symlink() and staged.stat().st_mtime_ns != before
+                with self._lock, self._db:
+                    self._db.execute("UPDATE downloads SET complete=max(complete,?), partial=max(partial,?) "
+                                     "WHERE target=?", (complete, partial, target))
 
     def _granted(self, sender, target):
         if target in self.served:
-            return self._db.execute("SELECT 1 FROM checkpoints WHERE target IN ('',?) AND sender=?",
-                                    (target, sender)).fetchone() is not None
+            key = (target, sender)
+            if sender not in self._admissions and key not in self._pulls:
+                return False
+            # Pin this specific transfer while the request is queued. Renew only
+            # on use. A cache miss never gives an unknown sender access to chunks.
+            self._remember_reader(self._pulls, key)
+            return True
         return self._db.execute("SELECT 1 FROM permits WHERE target=? AND sender=?",
                                 (target, sender)).fetchone() is not None
 
@@ -391,26 +439,49 @@ class OpenTransfer(ParallelTransfer):
                 raise PermissionError("no content grant")
         if callback(sender, target, payload) is not True:
             raise PermissionError("invalid checkpoint ticket")
-        with self._write():
+        with self._lock:
             if epoch != self._epoch or target not in self.served:
                 raise PermissionError("expired checkpoint request")
-            self._db.execute("INSERT OR IGNORE INTO checkpoints VALUES (?,?)", (target, sender))
+            self._remember_reader(self._pulls, (target, sender))
             return self.served[target]
+
+    def _discard_downloads(self):
+        # Walk the index one row at a time. Never glob and delete unrelated cache
+        # files or use a failed reference as authority to unlink an existing file.
+        after = ""
+        while row := self._db.execute("SELECT target, complete, partial FROM downloads "
+                                      "WHERE target>? ORDER BY target LIMIT 1", (after,)).fetchone():
+            after, complete, partial = row
+            if not _id(after):
+                raise ValueError("invalid cached artifact key")
+            path = self.directory / after[7:]
+            protected = False
+            for file, tracked in ((path, complete), (path.with_suffix(".partial"), partial)):
+                if not tracked:
+                    continue
+                if self._db.execute("SELECT 1 FROM sources WHERE source=?", (str(file),)).fetchone():
+                    protected = True
+                elif not file.is_symlink() and file.is_file():
+                    file.unlink(missing_ok=True)
+            if not protected:
+                self._db.execute("DELETE FROM downloads WHERE target=?", (after,))
+
+    def discard_downloads(self):
+        """Free transient inbound bytes, preserving local offers, grants and checkpoints."""
+        with self._downloads, self._lock, self._db:
+            self._discard_downloads()
 
     def finish_parent(self, *, keep_checkpoints=True):
         """Release one completed parent. Caller owns the source files and installed checkpoints."""
-        with self._downloads, self._lock, self._db:
-            for (target,) in self._db.execute("SELECT target FROM downloads"):
-                if not _id(target):
-                    raise ValueError("invalid cached artifact key")
-                path = self.directory / target[7:]
-                path.unlink(missing_ok=True)
-                path.with_suffix(".partial").unlink(missing_ok=True)
-            for table in ("downloads", "permits", "artifacts", "sources"):
-                self._db.execute(f"DELETE FROM {table}")
-            if not keep_checkpoints:
-                self._epoch += 1
-                self._db.execute("DELETE FROM checkpoints")
+        with self._downloads, self._lock:
+            with self._db:
+                self._discard_downloads()
+                for table in ("permits", "artifacts", "sources"):
+                    self._db.execute(f"DELETE FROM {table}")
+                if not keep_checkpoints:
+                    self._epoch += 1
+                    self._admissions.clear()
+                    self._pulls.clear()
             self._external = 0
 
     def close(self):

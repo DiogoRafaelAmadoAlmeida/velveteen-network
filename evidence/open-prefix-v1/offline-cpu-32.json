@@ -1,0 +1,50 @@
+{
+  "assigned_lanes": 24,
+  "certificates": {
+    "final": 1,
+    "reduce": 6,
+    "work": 84
+  },
+  "contributors": 32,
+  "elapsed_seconds": 138.409,
+  "final_signatures": 3,
+  "flat_byte_equal_tensors": 15,
+  "generation": 1,
+  "groups": 26,
+  "loss_targets": 74329,
+  "losses": [
+    {
+      "candidate_loss": 5.546583707088637,
+      "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+      "parent_loss": 5.571142844032976
+    },
+    {
+      "candidate_loss": 5.556108792294144,
+      "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+      "parent_loss": 5.577799373969913
+    }
+  ],
+  "max_page": 2,
+  "max_reported_worker_rss_mib": 331.453125,
+  "optimizer_steps": 384,
+  "pages": 26,
+  "positions": 98304,
+  "readers": {
+    "pg-aesop-21": 9,
+    "pg-alice-11": 10,
+    "pg-reader-14668": 13
+  },
+  "rules": "sha256:7b6d502a5eba8c1d828d236b43af759438cd6914593a7d1c67f2a2fc6f24c152",
+  "scope": "offline CPU test with simulated committees, no network or peer transfers",
+  "step_intervals": {
+    "multiple_groups_ns": 4832545923,
+    "multiple_workers_ns": 7581709178,
+    "occupied_ns": 20611772526,
+    "peak_groups": 2,
+    "peak_workers": 2
+  },
+  "torch_threads_per_process": 1,
+  "total_lesson_cpu_seconds": 31.188,
+  "training_process_limit": 2,
+  "weight_hash": "sha256:4c4da8de1e65599b30b2e7ee296d835dcbe8d26901ecd2d1a7cd7bd1ae49ab2e"
+}

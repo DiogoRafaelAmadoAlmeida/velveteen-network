@@ -237,7 +237,7 @@ class Channel:
         reduction.verify_node(row, cert, level, index)
         return Channel._fetch_sum(self, row, cert, sources)
 
-    def _fetch_sum(self, row, cert, sources):
+    def _fetch_sum(self, row, cert, sources, *, superseded=None):
         # A certificate can propagate before the signal route or payload is ready.
         # Keep the verified commitment fixed and retry only unavailable providers.
         pending = sorted(sources, key=lambda a: (a == self.agent, a))
@@ -261,6 +261,10 @@ class Channel:
                         retry.append(agent)
                 except (ValueError, KeyError, TypeError, OSError, SafetensorError):
                     continue
+                # Finality can retire every root provider while a straggler
+                # waits. Never use a later decision as a substitute tensor.
+                if superseded is not None and superseded():
+                    return None
             delay = 2 ** attempt
             if not retry or attempt == 2 or time.monotonic() + delay >= deadline:
                 break

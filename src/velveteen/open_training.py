@@ -14,7 +14,7 @@ from pathlib import Path
 
 from safetensors.torch import save_file
 
-from . import coordination, enrollment as en, open_admission as admission, scheduling
+from . import coordination, discovery, enrollment as en, open_admission as admission, scheduling
 from .checkpoint_sync import _durable_json
 from .dataset import canonical_json
 from .generations import _id
@@ -23,10 +23,12 @@ from .open_schedule import books, fold
 from .open_transfer import OpenTransfer
 from .parallel_network import Channel, wait_for
 from .parallel_reduction import Reduction, slot
+from .peer_transport import PROFILE_LIFETIME_SECONDS
 from .prefix_exchange import PrefixExchange
 from .prefix_reduction import PrefixMetadata, PrefixReduction, plan_slot, result_slot
 
 PLAN = "open-plan-v1"
+LEASE_SECONDS = 600
 
 
 class OpenChannel(Channel):
@@ -41,6 +43,35 @@ class OpenChannel(Channel):
         self.transfer.set_ticket(self.agent)
         self.transfer.set_verifier(self._checkpoint_member)
         self.control = None
+        self._profile_check = time.time() + PROFILE_LIFETIME_SECONDS // 4
+        self._renewal_pending = False
+
+    def refresh_profile(self):
+        """A long-running learner may outlive its signed Holochain presence."""
+        self.check_consent()
+        if time.time() < self._profile_check:
+            return
+
+        def current():
+            self.check_consent()
+            own = coordination.profiles_by_id(self.client, [self.agent]).get(self.agent)
+            if own and own["holochain_agent_pubkey"] != self.bindings[self.agent]:
+                raise ValueError("unexpected keyed Holochain author")
+            return own and own["expires_at_unix_seconds"] > time.time() + PROFILE_LIFETIME_SECONDS // 2
+
+        if not current():
+            if not self._renewal_pending:
+                try:
+                    if discovery.register(self.client, self.key) != self.agent:
+                        raise ValueError("identity changed during profile renewal")
+                except (TimeoutError, RuntimeError) as err:
+                    if not any(w in str(err).lower() for w in ("timeout", "timed out", "unresponsive")):
+                        raise
+                # The zome may have committed even if the response was lost.
+                self._renewal_pending = True
+            wait_for("own renewed profile", current, self.timeout, interval=3)
+        self._renewal_pending = False
+        self._profile_check = time.time() + PROFILE_LIFETIME_SECONDS // 4
 
     def _checkpoint_member(self, sender, target, ticket):
         # The short inventory ticket is a lookup hint, never a bearer credential.
@@ -65,7 +96,7 @@ class OpenChannel(Channel):
             raise InterruptedError("learning stopped")
 
     def rows(self, *parts):
-        self.check_consent()
+        self.refresh_profile()
         return super().rows(*parts)
 
     def put(self, value, *parts, cancel=None):
@@ -143,6 +174,7 @@ class Allocation:
         pinned = folder / (self.parent["model_id"][7:] + ".json")
 
         def collect():
+            self.ch.refresh_profile()
             # No population list or global disk spool. Complete a read-only
             # sweep before publishing bounded proposals under content keys.
             if sum(len(page) for _, page in self._sweep()) < minimum:
@@ -159,7 +191,7 @@ class Allocation:
                 if first is None:
                     raise admission.Pending("capacity sweep temporarily unavailable")
                 stream = books(self.parent, self.tree.policy, chain([first], pages),
-                               start=int(time.time())+lead, page_size=page_size, lease_seconds=600)
+                               start=int(time.time())+lead, page_size=page_size, lease_seconds=LEASE_SECONDS)
                 for book, grants in stream:
                     layout = self.tree.layout(book)
                     yield layout["prefix"], publish(layout, spec=book["spec"], grants=grants)
@@ -185,16 +217,22 @@ class Allocation:
         _check_child(self.tree, value["layout"], prefix, expected)
         return value
 
-    def certify(self, prefix="", expected=None):
+    def _vote(self, prefix, expected):
         ch, parent = self.ch, self.parent
         value = self.proposal(prefix, expected)
         layout = value["layout"]
         position = plan_slot(prefix)
         assigned = ch.agent in ch.auth.panel(parent, *position)
         if layout["children"]:
-            children = [self.certify(k, v) for k, v in sorted(layout["children"].items())]
-            if canonical_json(self.tree.branch(prefix, children)) != canonical_json(layout):
-                raise ValueError("inconsistent certified sibling reservations")
+            # Issue independent sibling votes first. Only the direct parent
+            # panel needs each child certificate before voting.
+            children = sorted(layout["children"].items())
+            for key, commitment in children:
+                self._vote(key, commitment)
+            if assigned:
+                approved = [self._approved(k, v) for k, v in children]
+                if canonical_json(self.tree.branch(prefix, approved)) != canonical_json(layout):
+                    raise ValueError("inconsistent certified sibling reservations")
         else:
             book, grants = _book(self.tree, value, layout)
             if assigned:
@@ -209,9 +247,15 @@ class Allocation:
             ch.forget_page()
         if assigned:
             ch.decide(parent, *position, layout)
-        approved, _, _ = ch.await_certificate(parent, *position)
-        _check_child(self.tree, approved, prefix, en.digest(layout))
+        return en.digest(layout)
+
+    def _approved(self, prefix, expected):
+        approved, _, _ = self.ch.await_certificate(self.parent, *plan_slot(prefix))
+        _check_child(self.tree, approved, prefix, expected)
         return approved
+
+    def certify(self, prefix="", expected=None):
+        return self._approved(prefix, self._vote(prefix, expected))
 
     def mine(self):
         """A trainer reads one path and one leaf, irrespective of total population."""
@@ -332,7 +376,30 @@ class Review:
 
         observations = wait_for("independent collection receipts", observed, ch.timeout)
         subset = common_receipts(panel, grants, observations)
-        return self.red.work(book, 0, {a: grants[a] for a in subset}, received.__getitem__)
+        outcome = self.red.work(book, 0, {a: grants[a] for a in subset}, received.__getitem__)
+        # These are verified hard links into our transient download cache.
+        # Keep each signed receipt, never retain a generation's raw inputs.
+        for folder in received.values():
+            (folder / "update.safetensors").unlink(missing_ok=True)
+        ch.transfer.discard_downloads()
+        return outcome
+
+    def _release_children(self, layout, certified):
+        # Both direct consumers have independently signed the aggregate. A
+        # child can now leave the local serving frontier. Never evict a sibling
+        # on the strength of a single remote observation or a local timeout.
+        names = layout["children"] or [layout["prefix"] + "-work"]
+        paths = [self.folder / (name + ".safetensors") for name in names]
+        paths = [p for p in paths if not p.is_symlink() and p.is_file()]
+        if not paths:
+            return
+        if certified is None:
+            certified = self.ch.await_certificate(self.parent, *result_slot(layout))
+        approved, proof, _ = certified
+        self.tree.verify_metadata(layout, approved, proof)
+        for path in paths:
+            self.ch.transfer.retire_source(path)
+            path.unlink(missing_ok=True)
 
     def _leaf(self, layout, selected):
         ch, parent, prefix = self.ch, self.parent, layout["prefix"]
@@ -374,22 +441,30 @@ class Review:
             outcome = self._leaf(layout, selected)
             if selected:
                 total, result = outcome
+        certified = None
         if selected:
+            ch.transfer.discard_downloads()
             path = self._save(total, prefix or "root")
             attachments = {}
             if not prefix:
                 attachments["reference"] = ch.transfer.offer(path, ch.resolve(ch.auth.panel(parent, "final", 0)))
             ch.decide(parent, *position, result, **attachments)
             if prefix:
-                approved, certificate, _ = ch.await_certificate(parent, *position)
+                certified = ch.await_certificate(parent, *position)
+                approved, certificate, _ = certified
                 if en.digest(result) != en.digest(approved):
                     raise ValueError("local reduction differs from certified sum")
                 self.exchange.publish(layout, proof, result, certificate, path)
+        self._release_children(layout, certified)
         if not prefix and ch.agent in ch.auth.panel(parent, "final", 0):
             root, certificate, sources = ch.await_certificate(parent, *position)
             self.tree.verify_metadata(layout, root, certificate)
             try:
-                _, _, sums = ch._fetch_sum(root, certificate, sources)
+                fetched = ch._fetch_sum(root, certificate, sources,
+                                        superseded=lambda: ch.certified(parent, "final", 0))
+                if fetched is None:
+                    return None
+                _, _, sums = fetched
             except RuntimeError:
                 # The quorum may have completed before this reviewer. Follow
                 # only a fully verified successor and never sign unseen bytes.
@@ -405,6 +480,21 @@ class Review:
             return target
 
 
+def _capacity(parent, learner):
+    """Freeze a private, device-sized offer for this parent, including retries."""
+    from .learning import workload_steps
+    from .resources import temperature
+    measured = temperature()
+    if measured is not None and measured >= learner.thermal_limit:
+        learner._status("thermal", temperature_c=measured)
+        raise admission.Pending("cooling before offering capacity")
+    folder = learner.root / parent["model_id"][7:]
+    folder.mkdir(parents=True, exist_ok=True)
+    # Reserve time for independent evaluation and publication. Only the
+    # resulting signed step count leaves this participant.
+    return workload_steps(learner.root, folder, learner.steps, .75 * min(learner.training_timeout, LEASE_SECONDS))
+
+
 def offer(ch, parent, learner):
     ch.control = learner.control
     ch.check_consent()
@@ -417,7 +507,15 @@ def offer(ch, parent, learner):
 
     proof = wait_for("membership quorum", get, ch.timeout, interval=3)
     ch.check_consent()
-    scheduling.publish_offer(ch.client, parent, policy, ch.key, proof, learner.steps, control=learner.control)
+    steps = _capacity(parent, learner)
+    try:
+        scheduling.publish_offer(ch.client, parent, policy, ch.key, proof, steps, control=learner.control)
+    except discovery.MissingTarget as exc:
+        raise admission.Pending("capacity target has not propagated") from exc
+    except ValueError as exc:
+        if str(exc) != "discovery cell just split, recheck before publishing":
+            raise
+        raise admission.Pending("capacity branch changed before publication") from exc
     learner._status("collecting")
 
 
