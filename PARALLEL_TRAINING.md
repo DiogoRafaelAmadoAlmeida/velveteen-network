@@ -29,6 +29,8 @@ A signed count alone cannot show correct computation. [Independent reducers](HIE
 
 ## Reproduce the local checks
 
+The manual [native rehearsal](.github/workflows/parallel-lab.yml) runs regression, independently replays the [signed trial](evidence/parallel-v1/trial.json), builds the locked local Kitsune service and runs a smaller private network on each selected runner. Each platform gets a different network and fresh keys. The only approved internet acquisition in training is one serial pass over the three pinned public readers per host. Only aggregate post-run measurements are uploaded. An independent native run on each operating system cannot establish joint cross-platform schema 5 finality.
+
 The private rehearsal requires the existing Python environment, pinned Holochain CLI and runtime, the installed JavaScript client, Rust and the [verified reader cache](INTERNET_EDUCATION.md#reproduce-the-offline-comparison). Set `ALICE` to the prepared Alice split and `READERS` to the directory containing the other two verified splits. Never use pilot identities or directories. Check that the selected ports are free. Use the same checkout in both terminals. The first command builds and starts the official Kitsune bootstrap service and embedded relay on loopback. Iroh adds its own relay path.
 
 ```sh

@@ -1,0 +1,169 @@
+name: Isolated parallel education
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Native operating system to rehearse
+        type: choice
+        default: both
+        options:
+          - both
+          - linux
+          - macos
+      macos_runner:
+        description: Native Apple Silicon runner
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.platform == 'both' && '["linux","macos"]' || inputs.platform == 'macos' && '["macos"]' || '["linux"]') }}
+    name: Private schema 5 trial on ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos' && inputs.macos_runner || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      TOKIO_WORKER_THREADS: "2"
+      RAYON_NUM_THREADS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned participant dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.lock
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pip install -e .
+          .venv/bin/python -m pip check
+          npm ci --prefix holochain/client
+      - name: Replay signed evidence and run native regression
+        run: |
+          .venv/bin/python -m pytest
+          node --test tests/dashboard_parallel.test.mjs
+          npm test --prefix holochain/client
+          .venv/bin/python scripts/ci/verify_education_evidence.py
+          .venv/bin/python scripts/ci/verify_growth.py
+          .venv/bin/python scripts/ci/verify_discovery.py
+          .venv/bin/python scripts/ci/verify_parallel.py --pin sha256:a9113f7e20286c578f55dd539423f74c47b68240874f75482f961cb45efcd483
+      - name: Install checksum-pinned Holochain 0.7.2 binaries
+        shell: bash
+        run: |
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Linux/X64)
+              hc_asset=hc-x86_64-unknown-linux-gnu
+              hc_sha256=52af35d1d68ebe40b15af8ae998b0a2dc50bd3bb488451b609d48587a68171bb
+              holochain_asset=holochain-x86_64-unknown-linux-gnu
+              holochain_sha256=7db9c857fe06beae6eb81491bfbbd2f09aa1c8d540f86b8fe78d2bfc29acc3c2
+              ;;
+            macOS/ARM64)
+              hc_asset=hc-aarch64-apple-darwin
+              hc_sha256=6d3505414eefae34e845a676ba0c662edf9dad13dc446f53148d61edebe8d33b
+              holochain_asset=holochain-aarch64-apple-darwin
+              holochain_sha256=aa9399112826bf734875572b990d2f66e74eafe4118a0290936c753ed5a8be79
+              ;;
+            *)
+              echo "Unsupported Holochain CI runner: $RUNNER_OS/$RUNNER_ARCH" >&2
+              exit 1
+              ;;
+          esac
+          bin_dir="$RUNNER_TEMP/holochain/bin"
+          release_url=https://github.com/holochain/holochain/releases/download/holochain-0.7.2
+          mkdir -p "$bin_dir"
+          download_verify() {
+            local asset="$1" expected="$2" destination="$3"
+            curl --fail --silent --show-error --location --retry 3 \
+              "$release_url/$asset" --output "$destination"
+            python3 - "$destination" "$expected" <<'PY'
+          import hashlib
+          import pathlib
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          actual = hashlib.sha256(path.read_bytes()).hexdigest()
+          if actual != sys.argv[2]:
+              raise SystemExit(f"SHA-256 mismatch for {path.name}: {actual}")
+          PY
+            chmod +x "$destination"
+          }
+          download_verify "$hc_asset" "$hc_sha256" "$bin_dir/hc"
+          download_verify "$holochain_asset" "$holochain_sha256" "$bin_dir/holochain"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          export PATH="$bin_dir:$PATH"
+          hc --version
+          holochain --version
+
+      - name: Build the locked private Kitsune service
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked --jobs 2 --manifest-path scripts/ci/local-kitsune/Cargo.toml --target-dir work/kitsune
+      - name: Acquire the three pinned public readers once
+        shell: bash
+        run: |
+          .venv/bin/python - <<'PY'
+          from pathlib import Path
+          from threading import Event
+          from time import sleep
+          from velveteen.catalog import SPLITS, acquire_reader
+          for key in SPLITS:
+              data = acquire_reader(Path("work/readers"), key, 524288, Event(), 262144)
+              assert data.manifest["dataset_id"] == SPLITS[key]
+              print(key, SPLITS[key])
+              sleep(3)
+          PY
+      - name: Train three generations on a private native network
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/scripts/ci:$PWD/src"
+          work/kitsune/debug/local-kitsune 36598 > work/kitsune.log 2>&1 &
+          relay=$!
+          trap 'kill "$relay" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if grep -q 'listening#127.0.0.1:36598' work/kitsune.log; then break; fi
+            sleep 1
+          done
+          grep -q 'listening#127.0.0.1:36598' work/kitsune.log
+          .venv/bin/python -u scripts/ci/run_parallel.py --root work/private-actors \
+            --alice work/readers/alice --readers work/readers --port 28520 --bootstrap 36598 \
+            --workers 4 --rounds 3 > work/lab.log 2>&1 || {
+              grep -E 'registered$|approved [0-9]|flat reference matches' work/lab.log | tail -25 || true
+              grep -Eo '^[A-Za-z]+(Error|Exception):' work/lab.log | tail -10 || true
+              exit 1
+            }
+          .venv/bin/python scripts/ci/verify_parallel.py work/private-actors/result.json > work/verified-metrics.json
+          .venv/bin/python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("work/verified-metrics.json").read_text())
+          assert data["conductors"] == 11 and data["reported_persistent_stops"] == 5
+          assert [r["incorporated"] for r in data["rounds"]] == [4, 3, 5]
+          assert data["inherited_bytes"] > 0
+          print(json.dumps(data, indent=2))
+          PY
+      - name: Keep only post-run measurement summaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-parallel-${{ matrix.os }}
+          path: work/verified-metrics.json
+          if-no-files-found: error
+          retention-days: 14

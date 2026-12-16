@@ -1,0 +1,455 @@
+{
+  "scope": "single_host_report_replay",
+  "partial": false,
+  "environment": "linux",
+  "setup_head": "5369aa0c6364a224fc6cf490ad7dfca0f08848fc",
+  "commit": "3747c9fb64a580b188fd1b365960482dae5b891e",
+  "pin": "sha256:a9113f7e20286c578f55dd539423f74c47b68240874f75482f961cb45efcd483",
+  "externally_pinned": true,
+  "conductors": 16,
+  "measured_actors": 15,
+  "initial_trainers": 9,
+  "seconds": 1671.715418255888,
+  "training_through_installation_seconds": 835.4832920951303,
+  "incorporated": 27,
+  "approved_inputs": 82944,
+  "contributions_per_hour_including_setup": 58.14386763352905,
+  "inputs_per_hour_including_setup": 178617.96137020123,
+  "inputs_per_hour_during_rounds": 357396.01596485404,
+  "inherited_bytes": 99577,
+  "rounds": [
+    {
+      "generation": 1,
+      "model": "sha256:a5b920ac2ae8382bf7f6fa4199b5b2235ccd949abb314a670df31b4cb5cb1ffd",
+      "weight_hash": "sha256:b4def502745f8b2befa4c6c091be0c50e757c331490337dba3e05489dc798282",
+      "installed_actors": 14,
+      "authorized": 9,
+      "incorporated": 9,
+      "group_tasks": [
+        3,
+        3,
+        3
+      ],
+      "readers": {
+        "pg-aesop-21": 1,
+        "pg-alice-11": 3,
+        "pg-reader-14668": 5
+      },
+      "reduction_nodes": 1,
+      "depth": 1,
+      "signed_delta_bytes": 777528,
+      "final_signatures": 4,
+      "overlap": {
+        "peak_workers": 8,
+        "peak_groups": 3,
+        "occupied_ns": 1885520697,
+        "multiple_workers_ns": 1238008558,
+        "multiple_groups_ns": 1238008558
+      },
+      "reassignment_seconds": null,
+      "reviewed_nodes": 8,
+      "max_sampled_rss_mib": 279.53515625,
+      "mean_sampled_cpu_percent": 35.74551796335463,
+      "round_span_seconds": 455.86074998113327,
+      "allocation_seconds": {
+        "p50": 60.683276801835746,
+        "p95": 203.28662749310024,
+        "p99": 203.28662749310024
+      },
+      "finality_seconds": {
+        "p50": 427.78924090391956,
+        "p95": 448.5123975491151,
+        "p99": 448.5123975491151
+      },
+      "finality_to_install_seconds": {
+        "p50": 3.321970102842897,
+        "p95": 8.335514954989776,
+        "p99": 8.335514954989776
+      },
+      "installation_seconds": {
+        "p50": 2.715968180913478,
+        "p95": 3.9294106860179454,
+        "p99": 3.9294106860179454
+      },
+      "approved_inputs": 27648,
+      "cumulative_inputs": 27648,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.546552478361274,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.571142844032976,
+          "improvement": 0.024590365671701697,
+          "best_individual": 5.545249251005256,
+          "worst_individual": 5.5494783318393015
+        },
+        {
+          "candidate_loss": 5.556058960592118,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.577799373969913,
+          "improvement": 0.02174041337779542,
+          "best_individual": 5.555106351392839,
+          "worst_individual": 5.558823184118892
+        }
+      ],
+      "control_reads": 5751,
+      "control_writes": 33,
+      "published_control_bytes": 85790,
+      "received": 4942217
+    },
+    {
+      "generation": 2,
+      "model": "sha256:349fd823a005ad6fbb62fb37ce88fae526ac2a2002d65c0ec415856ee7247c1e",
+      "weight_hash": "sha256:79cce083d8db71ab2b6763ad85de218e1ead0fea06a335d2347b27ba8c439ecb",
+      "installed_actors": 14,
+      "authorized": 9,
+      "incorporated": 8,
+      "group_tasks": [
+        3,
+        3,
+        2
+      ],
+      "readers": {
+        "pg-alice-11": 4,
+        "pg-aesop-21": 2,
+        "pg-reader-14668": 2
+      },
+      "reduction_nodes": 1,
+      "depth": 1,
+      "signed_delta_bytes": 691136,
+      "final_signatures": 3,
+      "overlap": {
+        "peak_workers": 6,
+        "peak_groups": 3,
+        "occupied_ns": 4325080000,
+        "multiple_workers_ns": 2456548985,
+        "multiple_groups_ns": 2345616117
+      },
+      "reassignment_seconds": 8.74675989151001,
+      "reviewed_nodes": 8,
+      "max_sampled_rss_mib": 282.734375,
+      "mean_sampled_cpu_percent": 21.361064995833075,
+      "round_span_seconds": 238.0000135039445,
+      "allocation_seconds": {
+        "p50": 20.667148414999247,
+        "p95": 39.71039534197189,
+        "p99": 39.71039534197189
+      },
+      "finality_seconds": {
+        "p50": 209.7785484760534,
+        "p95": 229.25104125496,
+        "p99": 229.25104125496
+      },
+      "finality_to_install_seconds": {
+        "p50": 3.2087860289029777,
+        "p95": 8.662778921891004,
+        "p99": 8.662778921891004
+      },
+      "installation_seconds": {
+        "p50": 2.7744918251410127,
+        "p95": 4.478197087068111,
+        "p99": 4.478197087068111
+      },
+      "approved_inputs": 24576,
+      "cumulative_inputs": 52224,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.51998697298276,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.546552478361274,
+          "improvement": 0.026565505378513876,
+          "best_individual": 5.518656752875269,
+          "worst_individual": 5.5214660706370315
+        },
+        {
+          "candidate_loss": 5.531873385440231,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.556058960592118,
+          "improvement": 0.02418557515188713,
+          "best_individual": 5.530963791193366,
+          "worst_individual": 5.533181002122786
+        }
+      ],
+      "control_reads": 2618,
+      "control_writes": 34,
+      "published_control_bytes": 85101,
+      "received": 4683041
+    },
+    {
+      "generation": 3,
+      "model": "sha256:262e455c60a6888c717ad9132f0d276a53a725614c0586153eefc15aac6e0009",
+      "weight_hash": "sha256:a50f8a5dd099c82f6c4d3e9ab4db792990077d114f8ca26151f1a338f44d07ae",
+      "installed_actors": 15,
+      "authorized": 10,
+      "incorporated": 10,
+      "group_tasks": [
+        3,
+        3,
+        2,
+        2
+      ],
+      "readers": {
+        "pg-aesop-21": 6,
+        "pg-alice-11": 3,
+        "pg-reader-14668": 1
+      },
+      "reduction_nodes": 3,
+      "depth": 2,
+      "signed_delta_bytes": 863920,
+      "final_signatures": 3,
+      "overlap": {
+        "peak_workers": 9,
+        "peak_groups": 4,
+        "occupied_ns": 3618998279,
+        "multiple_workers_ns": 2866645242,
+        "multiple_groups_ns": 2635918167
+      },
+      "reassignment_seconds": null,
+      "reviewed_nodes": 14,
+      "max_sampled_rss_mib": 282.95703125,
+      "mean_sampled_cpu_percent": 20.08154767585972,
+      "round_span_seconds": 160.36901367502287,
+      "allocation_seconds": {
+        "p50": 29.454464129870757,
+        "p95": 49.21907241106965,
+        "p99": 49.21907241106965
+      },
+      "finality_seconds": {
+        "p50": 122.41769386595115,
+        "p95": 136.77941825287417,
+        "p99": 136.77941825287417
+      },
+      "finality_to_install_seconds": {
+        "p50": 5.930309735937044,
+        "p95": 22.527512022992596,
+        "p99": 22.527512022992596
+      },
+      "installation_seconds": {
+        "p50": 5.498674765927717,
+        "p95": 9.456830961862579,
+        "p99": 9.456830961862579
+      },
+      "approved_inputs": 30720,
+      "cumulative_inputs": 82944,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.4915054151231635,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.51998697298276,
+          "improvement": 0.02848155785959694,
+          "best_individual": 5.490492336655823,
+          "worst_individual": 5.493292904190017
+        },
+        {
+          "candidate_loss": 5.5052414492712645,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.531873385440231,
+          "improvement": 0.02663193616896642,
+          "best_individual": 5.504181634060723,
+          "worst_individual": 5.507747835555762
+        }
+      ],
+      "control_reads": 1514,
+      "control_writes": 41,
+      "published_control_bytes": 101625,
+      "received": 6428611
+    }
+  ],
+  "counters": {
+    "original-0": {
+      "received_artifact_bytes": 2332584,
+      "through_install_control_reads": 806,
+      "through_install_control_writes": 0,
+      "through_install_control_bytes": 0,
+      "control_reads": 807,
+      "control_writes": 1,
+      "control_bytes": 388,
+      "cache_bytes": 2332584
+    },
+    "review-0": {
+      "received_artifact_bytes": 2322504,
+      "through_install_control_reads": 786,
+      "through_install_control_writes": 15,
+      "through_install_control_bytes": 51574,
+      "control_reads": 797,
+      "control_writes": 16,
+      "control_bytes": 51962,
+      "cache_bytes": 2322504
+    },
+    "review-1": {
+      "received_artifact_bytes": 3094272,
+      "through_install_control_reads": 774,
+      "through_install_control_writes": 14,
+      "through_install_control_bytes": 46392,
+      "control_reads": 785,
+      "control_writes": 15,
+      "control_bytes": 46780,
+      "cache_bytes": 3094272
+    },
+    "review-2": {
+      "received_artifact_bytes": 3095712,
+      "through_install_control_reads": 767,
+      "through_install_control_writes": 14,
+      "through_install_control_bytes": 47979,
+      "control_reads": 778,
+      "control_writes": 15,
+      "control_bytes": 48367,
+      "cache_bytes": 3095712
+    },
+    "review-3": {
+      "received_artifact_bytes": 2321064,
+      "through_install_control_reads": 766,
+      "through_install_control_writes": 10,
+      "through_install_control_bytes": 34713,
+      "control_reads": 776,
+      "control_writes": 11,
+      "control_bytes": 35101,
+      "cache_bytes": 2321064
+    },
+    "trainer-1": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 654,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10121,
+      "control_reads": 660,
+      "control_writes": 7,
+      "control_bytes": 10509,
+      "cache_bytes": 298731
+    },
+    "trainer-0": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 662,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10113,
+      "control_reads": 666,
+      "control_writes": 7,
+      "control_bytes": 10501,
+      "cache_bytes": 298731
+    },
+    "trainer-2": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 633,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10108,
+      "control_reads": 639,
+      "control_writes": 7,
+      "control_bytes": 10496,
+      "cache_bytes": 298731
+    },
+    "trainer-3": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 636,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10113,
+      "control_reads": 642,
+      "control_writes": 7,
+      "control_bytes": 10501,
+      "cache_bytes": 298731
+    },
+    "trainer-4": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 634,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10111,
+      "control_reads": 641,
+      "control_writes": 7,
+      "control_bytes": 10499,
+      "cache_bytes": 298731
+    },
+    "trainer-5": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 630,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10111,
+      "control_reads": 637,
+      "control_writes": 7,
+      "control_bytes": 10499,
+      "cache_bytes": 298731
+    },
+    "trainer-6": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 628,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10122,
+      "control_reads": 635,
+      "control_writes": 7,
+      "control_bytes": 10510,
+      "cache_bytes": 298731
+    },
+    "trainer-7": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 664,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10117,
+      "control_reads": 671,
+      "control_writes": 7,
+      "control_bytes": 10505,
+      "cache_bytes": 298731
+    },
+    "trainer-8": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 625,
+      "through_install_control_writes": 5,
+      "through_install_control_bytes": 7574,
+      "control_reads": 632,
+      "control_writes": 6,
+      "control_bytes": 7962,
+      "cache_bytes": 298731
+    },
+    "trainer-9": {
+      "received_artifact_bytes": 199154,
+      "through_install_control_reads": 218,
+      "through_install_control_writes": 2,
+      "through_install_control_bytes": 3368,
+      "control_reads": 223,
+      "control_writes": 3,
+      "control_bytes": 3756,
+      "cache_bytes": 199154
+    }
+  },
+  "counter_totals": {
+    "received_artifact_bytes": 16053869,
+    "through_install_control_reads": 9883,
+    "through_install_control_writes": 108,
+    "through_install_control_bytes": 272516,
+    "control_reads": 9989,
+    "control_writes": 123,
+    "control_bytes": 278336,
+    "cache_bytes": 16053869
+  },
+  "reported_persistent_stops": 10,
+  "limitations": [
+    "Signatures bind tensor commitments and reported scores. No raw tensor replay.",
+    "Actor observations and elapsed times are unsigned. No independent device proof.",
+    "Received artifact counters include checkpoints and exclude transport overhead."
+  ]
+}

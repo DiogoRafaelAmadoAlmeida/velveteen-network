@@ -4,6 +4,10 @@ Updated: 2026-12-16
 
 ## Session handoff
 
+The [signed three-generation rehearsal](evidence/parallel-v1/trial.json) passed under the code at `3747c9f`. Setup began on a working tree based on `5369aa0`. The peak was 16 simultaneous conductors on one Linux laptop. The four delegated reviewers and a separate reference observer confirmed 9, 8 and 10 training contributions with 82,944 approved inputs. Optimizer intervals overlapped on up to nine workers across four groups. All three weight hashes matched the post-approval flat comparison. A reserve published 8.75 seconds after expiry. One newcomer verified V2 and contributed to V3. Ten durable stops were observed. No stage promotion or independent hardware validation. The pilot still returned one online node after cleanup.
+
+Local regression at `3747c9f` passed 158 tests with one macOS skip in 54.36 seconds, plus the three dashboard and four bridge JavaScript tests and historical verifiers. Four additional offline tests check the authentic replay and reject altered proofs. [Pages](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49859754831) passed and both public pages matched byte for byte. The original [cross-platform workflow](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49859754915) is being monitored. Dispatch the separate private rehearsal on Linux and Apple Silicon for the new evidence instead of duplicating the public legacy exchange on evidence-only commits.
+
 The open-ended training milestone is **partially implemented** on `main`, continuing from `292ea0e`. Check the current commit with `git rev-parse HEAD`. Both historical evidence checks passed before changes. No change to the live pilot, its keys, default hApp, approval gates, checkpoint or private exam is authorized by the experiments.
 
 ### Isolated protocol work
