@@ -218,7 +218,12 @@ function renderTrainingDetails(job) {
   const details = document.querySelector("#education-details");
   details.replaceChildren();
   const values = [
-    ["Model", stats.model], ["Material", stats.dataset],
+    ["Model", stats.model], ["Enrollment", stats.authorization],
+    ["Latest verified generation", stats.latest_verified == null ? null : "V" + stats.latest_verified],
+    ["Synchronization", stats.sync], ["Checkpoint providers observed", stats.providers?.toString()],
+    ["Study group", stats.group], ["Stream", stats.stream?.toString()], ["Assigned windows", stats.windows?.toString()],
+    ["Material", stats.dataset], ["Assignment", stats.assignment], ["Verified split", stats.verified_reader],
+    ["Local reader cache · KiB", stats.cache_bytes == null ? null : number(stats.cache_bytes / 1024)],
     ["Local shard · sources sampled", stats.coverage?.[1] ? stats.coverage.join(" / ") : null],
     ["Local input tokens", number(stats.processed)], ["Approved network input tokens", number(stats.approved_tokens)],
     ["Evaluation milestones", stats.milestones?.map(m => number(m.target) + " at V" + m.generation).join(" · ")],

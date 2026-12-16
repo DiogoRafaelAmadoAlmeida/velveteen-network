@@ -273,8 +273,10 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--sync-retain", type=int, default=3)
     run_peer.add_argument("--sync-rate-kib", type=int, default=2048)
     run_peer.add_argument("--education-app-id", help="allow local token renewal for this enabled educational hApp")
-    run_peer.add_argument("--education-cache", type=Path, help="configure opt-in dashboard education with a schema 3 policy")
+    run_peer.add_argument("--education-cache", type=Path, help="configure opt-in dashboard education with a schema 3 or 4 policy")
     run_peer.add_argument("--learning-batch-size", type=int, default=2, choices=range(1,9))
+    run_peer.add_argument("--membership", type=Path, help="optional signed schema 4 lease file")
+    run_peer.add_argument("--education-cache-mib", type=int, default=8, help="schema 4 reader cache budget")
     run_peer.add_argument("--education-download-kib", type=int, default=512)
     run_peer.add_argument("--thermal-limit-c", type=int, default=90)
     run_peer.add_argument("--learning-dataset", type=Path, help="opt in to training and sharing updates automatically")
@@ -725,7 +727,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 parser.error("peer run requires --base-run or --sync-policy")
             learning = None
             if args.education_cache and (args.learning_dataset or not synchronization or not synchronization.policy.education):
-                parser.error("education requires a dedicated schema 3 sync policy and approved material cache")
+                parser.error("education requires a dedicated schema 3 or 4 sync policy and approved material cache")
             if args.learning_dataset is not None or args.education_cache:
                 if synchronization and synchronization.policy.education and not args.education_cache:
                     parser.error("educational training requires --education-cache")
@@ -741,7 +743,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     memory_mib=args.learning_memory_mib, retention=args.sync_retain,
                                     education_cache=args.education_cache, batch=args.learning_batch_size,
                                     download_limit=args.education_download_kib*1024,
-                                    thermal_limit=args.thermal_limit_c, rate=args.sync_rate_kib*1024)
+                                    thermal_limit=args.thermal_limit_c, rate=args.sync_rate_kib*1024,
+                                    membership=args.membership, cache_mib=args.education_cache_mib)
                 if not learning.dynamic and set(args.trusted_agents) != learning.members - {learning.agent}:
                     parser.error("peer allowlist must match the learning registry membership")
             from .learning_control import LearningControl, exclusive

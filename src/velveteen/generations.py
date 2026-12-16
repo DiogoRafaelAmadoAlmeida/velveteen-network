@@ -29,10 +29,10 @@ def _id(value: Any) -> bool:
     )
 
 
-def signing_record(identity: Path, parent: str, kind: str, value=None):
+def signing_record(identity: Path, parent: str, kind: str, value=None, *, endorsements=()):
     """Keep immutable choices beside the enrolled key across model-cache rebuilds."""
     from .checkpoint_sync import _durable_json, _sync_directory
-    if not _id(parent) or kind not in {"inventory", "reconciliation", "approval", "submission"}:
+    if not _id(parent) or kind not in {"inventory", "reconciliation", "approval", "submission", "transition", "review"}:
         raise ValueError("invalid signing journal record")
     directory = identity.resolve().with_name(identity.resolve().name + ".round-journal")
     directory.mkdir(exist_ok=True, mode=0o700)
@@ -40,6 +40,14 @@ def signing_record(identity: Path, parent: str, kind: str, value=None):
     record = directory / (parent[7:] + "." + kind + ".json")
     with (directory / "journal.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if value is not None and kind == "transition" and not record.exists():
+            if any((directory / (parent[7:] + "." + phase + ".json")).exists()
+                   for phase in ("approval", "inventory", "submission", "reconciliation")):
+                raise ValueError("transition requires an untouched round boundary")
+        if value is not None and kind == "approval":
+            change = directory / (parent[7:] + ".transition.json")
+            if change.exists() and json.loads(change.read_text()) not in endorsements:
+                raise ValueError("approval conflicts with the journaled policy transition")
         if record.exists():
             existing = json.loads(record.read_text())
             if value is not None and value != existing:
@@ -285,15 +293,20 @@ class ActiveModelRegistry:
                 ),
             }
             if policy.education:
-                from .education import advance, measure, progress, verify_assignment
+                from .education import advance, measure, progress, verify_assignment, proof_from
+                from .enrollment import current, VERSION
+                education = current(policy.education, active)
+                leases = {}
                 windows = {}
                 for path in contributions:
                     signed = json.loads((path / "manifest.json").read_text())
-                    windows[signed["agent_id"]] = verify_assignment(policy.education, active, signed)
+                    windows[signed["agent_id"]] = verify_assignment(education, active, signed)
+                    if education["version"] == VERSION:
+                        leases[signed["agent_id"]] = proof_from(signed)
                 stage = progress(active)["stage"]
-                manifest["education"] = advance(policy.education, active, windows,
+                manifest["education"] = advance(education, active, windows,
                                                 measure(parent_model, tokenizer, stage),
-                                                measure(model, tokenizer, stage))
+                                                measure(model, tokenizer, stage), leases=leases)
                 policy.check_manifest(manifest, active)
             vote_key = active["model_id"] + "/" + signer
             vote = "sha256:" + sha256_bytes(canonical_json(manifest))
@@ -301,7 +314,8 @@ class ActiveModelRegistry:
             if vote_key in votes and votes[vote_key] != vote:
                 raise ValueError("validator already signed a different candidate for this parent")
             if policy.rounds:
-                signing_record(identity_path, active["model_id"], "approval", vote)
+                signing_record(identity_path, active["model_id"], "approval", vote,
+                               endorsements=(policy.education or {}).get("endorsements", ()))
             votes[vote_key] = vote
             self._write(state)
             return {"manifest": manifest, "approval": sign_approval(manifest, identity_path, losses, individual)}

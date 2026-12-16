@@ -10,6 +10,7 @@ from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 
+from . import enrollment
 from .checkpoint import resolve_checkpoint
 from .config import TrainingConfig
 from .dataset import canonical_json, load_prepared_dataset
@@ -35,7 +36,7 @@ class Learning:
         root: Path, steps: int, threads: int, rounds: int, cooldown: int,
         training_timeout: int = 300, *, sync_policy: Any = None, storage_mib: int = 512,
         memory_mib: int = 1024, retention: int = 3, education_cache=None, batch=2,
-        download_limit=524288, thermal_limit=90, rate=2097152,
+        download_limit=524288, thermal_limit=90, rate=2097152, membership=None, cache_mib=8,
     ) -> None:
         if not (1 <= steps <= 100 and 1 <= threads <= 4 and 0 <= rounds <= 1000000 and cooldown >= 15):
             raise ValueError("learning requires 1–100 steps, 1–4 threads, 0–1000000 target generations (0 for continuous operation), and at least 15 seconds cooldown")
@@ -64,6 +65,12 @@ class Learning:
         self.stats = {}
         self.shard_cache = {}
         self.cache, self.batch, self.rate = education_cache, batch, rate
+        self.membership = membership
+        self.lease = None
+        self.lease_epoch = None
+        if type(cache_mib) is not int or not 1 <= cache_mib <= 1024:
+            raise ValueError("invalid educational cache budget")
+        self.cache_bytes = cache_mib * 1024**2
         self.download_limit, self.thermal_limit = download_limit, thermal_limit
         if not (1 <= batch <= 8 and 40 <= thermal_limit <= 110 and 0 <= download_limit <= 16*1024**2):
             raise ValueError("invalid batch, thermal or download limits")
@@ -89,7 +96,7 @@ class Learning:
         if not self.validator and not self.dynamic:
             raise ValueError("local identity is outside learning membership")
         if self.education:
-            if rounds or not self.cache or self.agent not in self.education["roster"]:
+            if rounds or not self.cache or ("roster" in self.education and self.agent not in self.education["roster"]):
                 raise ValueError("educational learning requires roster enrollment, cache and unlimited mode")
             import torch
             torch.set_num_threads(threads)
@@ -207,6 +214,33 @@ class Learning:
                 recent[parent] = excluded
         return recent
 
+    def _authorization(self, client, active):
+        policy = enrollment.current(self.education, active)
+        if policy["version"] != enrollment.VERSION:
+            if self.agent not in policy["roster"]:
+                self._status("enrollment", message="Waiting for the authorized transition generation")
+                return False
+            return True
+        generation = active["generation"]
+        interval = enrollment.epoch(policy, generation)
+        proof = "validator" if self.validator else self.lease if interval == self.lease_epoch else None
+        if not proof and self.membership and self.membership.exists():
+            if self.membership.stat().st_size > 1024:
+                raise ValueError("membership file too large")
+            record = read(self.membership)
+            if record["epoch"] == interval:
+                proof = record["lease_v1"]
+        if not proof:
+            proof = enrollment.fetch(client, policy, self.agent, generation)
+        if not proof:
+            self.stats["authorization"] = f"Waiting for enrollment · epoch {interval}"
+            self._status("enrollment")
+            return False
+        enrollment.verify(policy, self.agent, generation, proof)
+        self.lease, self.lease_epoch = proof, interval
+        self.stats["authorization"] = f"Authorized · epoch {interval}"
+        return True
+
     def _tick(self, client: Any, shared: Path, incoming: Path | None) -> None:
         state = self.registry.read()
         active = state["active"]
@@ -220,6 +254,8 @@ class Learning:
             self.round_entries = {}
         if self.education:
             self._education_stats(state)
+            if not self._authorization(client, active):
+                return
             if self.connected_validators == 0:
                 self._status("waiting_for_validators")
                 return
@@ -290,7 +326,15 @@ class Learning:
             if self._cancel().is_set():
                 raise InterruptedError
             if self.dynamic:
-                signing_record(self.identity, parent, "submission", _bundle_manifest(local, verify_delta=True)["contribution_id"])
+                signed = _bundle_manifest(local, verify_delta=True)
+                if self.education:
+                    from .education import verify_assignment
+                    if not self._authorization(client, active):
+                        return
+                    verify_assignment(self.education, active, signed)
+                if self._cancel().is_set():
+                    raise InterruptedError
+                signing_record(self.identity, parent, "submission", signed["contribution_id"])
             self._status("publishing")
             publish_contribution_bundle(
                 bundle_dir=local, base_run=base, identity_path=self.identity, share_dir=shared,
@@ -442,7 +486,9 @@ class Learning:
             decisions = read(path.parent/"evaluations.json", {}).get("entries", {})
             accepted.update(row.get("contribution_id", k) for k,row in decisions.items()
                             if row["agent"] == self.agent and row.get("losses"))
+        previous = self.stats if self.stats.get("generation") == state["active"]["generation"] else {}
         self.stats = {
+            **{k: previous[k] for k in ("verified_reader", "assignment") if k in previous},
             **dashboard_progress(state), "dataset": "Alice · original stories · lessons v1",
             "processed": processed,
             "coverage": [len(seen),available], "rounds": completed, "published": published,
@@ -450,6 +496,19 @@ class Learning:
             "rss": _process_rss_mib(),
             "withheld": (self.root / state["active"]["model_id"][7:] / "ineligible").exists(),
         }
+
+        if self.education["version"] == enrollment.VERSION:
+            from .education import lane
+            from .catalog import RESOURCES
+            active = state["active"]
+            stream = lane(self.education, active, self.agent)
+            key = list(RESOURCES)[stream // 8]
+            self.stats.update(dataset=RESOURCES[key]["title"], group=RESOURCES[key]["subject"],
+                              stream=stream, cache_bytes=sum(p.stat().st_size for p in self.cache.rglob("*") if p.is_file()),
+                              authorization="Validator" if self.validator else "Checking membership",
+                              windows=self.steps * self.batch, assigned_source=key)
+            if self.lease_epoch == enrollment.epoch(self.education, active["generation"]):
+                self.stats["authorization"] = f"Authorized · epoch {self.lease_epoch}"
 
     def _lesson(self, active, root, local, weights, usage):
         from .education import acquire, assignment, make_lesson, verify_assignment
@@ -464,7 +523,7 @@ class Learning:
         if (root/"ineligible").exists():
             self._status("ineligible", message="Local update failed independent evaluation. Waiting for a new parent.")
             return False
-        plan = assignment(self.education, active, self.agent, self.steps, self.batch)
+        plan = assignment(self.education, active, self.agent, self.steps, self.batch, lease=self.lease)
         base = Path(active["run"])
         losses = None
         if not local.exists():
@@ -475,7 +534,15 @@ class Learning:
             if usage + 7 * weights > self.storage or shutil.disk_usage(self.root).free < 7 * weights:
                 raise OSError("Waiting for enough free training storage")
             self._status("preparing")
-            book = acquire(self.cache, self.download_limit, cancel, self.rate)
+            if "reader" in plan:
+                from .catalog import acquire_reader
+                from .education import provenance
+                self.stats["assignment"] = provenance(plan)["dataset_id"]
+                self._status("acquiring")
+                book = acquire_reader(self.cache, plan["reader"], self.download_limit, cancel, self.rate, self.cache_bytes)
+                self.stats["verified_reader"] = book.manifest["dataset_id"]
+            else:
+                book = acquire(self.cache, self.download_limit, cancel, self.rate)
             lesson = make_lesson(self.education, active, plan, book, ByteBPETokenizer.load(base / "tokenizer.json"),
                                  cancel, self.shard_cache)
             data, _, seen, available = lesson
@@ -525,7 +592,7 @@ class Learning:
             try:
                 create_contribution(base_run=base, dataset_dir=self.cache, identity_path=self.identity,
                     output_dir=local, network_parent_id=active["model_id"], cancel=cancel,
-                    training_deadline=time.monotonic()+self.training_timeout, agent_name="Velveteen education v1",
+                    training_deadline=time.monotonic()+self.training_timeout, agent_name="Velveteen education v2" if "reader" in plan else "Velveteen education v1",
                     training_config=TrainingConfig(steps=self.steps, batch_size=self.batch, num_threads=self.threads,
                         learning_rate=5e-5, grad_clip=0.5, eval_interval=self.steps, eval_batches=1,
                         checkpoint_interval=min(20, self.steps)),

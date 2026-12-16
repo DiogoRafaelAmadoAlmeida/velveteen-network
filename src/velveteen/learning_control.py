@@ -12,6 +12,8 @@ from .checkpoint_sync import _durable_json
 from .dataset import canonical_json, sha256_bytes
 
 MESSAGES = {
+    "enrollment": "Waiting for a signed enrollment lease",
+    "acquiring": "Acquiring and verifying educational material",
     "preparing": "Preparing verified educational material",
     "training": "Training locally",
     "checking": "Checking local learning and retention",
@@ -152,6 +154,8 @@ class LearningControl:
                 if stats.get("generation") != state["active"]["generation"]:
                     stats.pop("withheld", None)
                 stats.update(dashboard_progress(state))
+                stats.update(latest_verified=sync.get("latest_generation"), sync=sync.get("status"),
+                             providers=len(sync.get("available_providers") or []))
         return {"id": pref.get("id"), "status": "running" if enabled or busy else "cancelled",
                 "enabled": enabled, "phase": phase, "message": message, "worker_online": online,
                 "duration": int(max(0, time.time()-pref["since"])) if enabled else 0,

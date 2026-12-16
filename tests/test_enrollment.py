@@ -1,0 +1,179 @@
+"""Protocol tests use disposable keys and synthetic history, never private evaluation."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+from threading import Event
+
+import pytest
+
+from test_continuous_education import lab
+from velveteen import enrollment as en, education as ed
+from velveteen.catalog import SPLITS
+from velveteen.dataset import PreparedDataset, canonical_json
+from velveteen.generations import sign_approval, ActiveModelRegistry
+from velveteen.identity import create_identity
+from velveteen.synchronization import SyncPolicy, IDENTITY_FIELDS, DYNAMIC_POLICY, _model_id
+
+
+def transitioned(lab, root, active=None, quota=64):
+    active = active or lab.active
+    issuer = root/"issuer"
+    registrar = create_identity(issuer)["agent_id"]
+    body = en.proposal(lab.policy, active, [registrar], duration=4, quota=quota)
+    proofs = [en.endorse(lab.policy, active, body, key) for key in lab.keys[:2]]
+    return en.upgrade(lab.policy, body, proofs), issuer
+
+
+def certificate(policy, parent, keys, leases):
+    ids = {agent: en.digest([parent["model_id"], agent]) for agent in sorted(leases)}
+    m = {k: parent[k] for k in IDENTITY_FIELDS}
+    m.update(parent_model_id=parent["model_id"], generation=parent["generation"]+1,
+             policy=DYNAMIC_POLICY, round_policy=policy.rounds.export(),
+             evaluation_dataset_ids=list(policy.evaluation_datasets), aggregation="uniform-mean-model-delta-v1",
+             contributors=[{"agent_id": a, "contribution_id": c} for a,c in ids.items()])
+    m["model_id"] = _model_id(m)
+    m["education"] = ed.advance(policy.education, parent, dict.fromkeys(ids, 8), [0,0], [0,0], leases=leases)
+    fixture = [{"dataset_id": d, "parent_loss": 2., "candidate_loss": 1.} for d in policy.evaluation_datasets]
+    approvals = [sign_approval(m, key, fixture, {cid: fixture for cid in ids.values()}) for key in keys[:2]]
+    return {"manifest": m, "approvals": approvals}
+
+
+def test_dual_authorization_and_immutable_decisions(lab, tmp_path):
+    policy, issuer = transitioned(lab, tmp_path)
+    assert policy.export()["schema"] == 4 and SyncPolicy.parse(policy.export()) == policy
+    p = policy.education
+    for changes in ({"catalog": en.digest("other")}, {"issuers": [lab.agents[2]]},
+                    {"endorsements": [p["endorsements"][0]]*2}, {"epoch_length": True},
+                    {"validators": sorted(lab.agents[2:])}, {"anchor": en.digest("fork")}):
+        with pytest.raises(ValueError):
+            SyncPolicy.parse({**policy.export(), "education_policy": {**p, **changes}})
+    other = en.proposal(lab.policy, lab.active, [lab.agents[2]])
+    for key in (lab.keys[0], lab.keys[2]):
+        with pytest.raises(ValueError):
+            en.endorse(lab.policy, lab.active, other, key)
+    with pytest.raises(ValueError):
+        en.request(p, issuer, 0)
+    with pytest.raises(ValueError):
+        en.verify(p, lab.agents[2], 0, "validator")
+
+
+def test_concurrent_enrollment_renewal_quota_and_revocation(lab, tmp_path):
+    policy, issuer = transitioned(lab, tmp_path, quota=12)
+    p = policy.education
+    keys = [tmp_path/f"new-{i}" for i in range(13)]
+    agents = [create_identity(k)["agent_id"] for k in keys]
+    applications = [en.request(p, k, 0) for k in keys]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        proofs = list(pool.map(lambda req: en.authorize(p, issuer, 0, req), applications[:12]*2))
+    assert proofs[:12] == proofs[12:] and len(set(proofs)) == 12
+    for agent, proof in zip(agents[:12], proofs[:12], strict=True):
+        en.verify(p, agent, 3, proof)
+        assert agent not in policy.members
+    with pytest.raises(ValueError, match="capacity"):
+        en.authorize(p, issuer, 0, applications[-1])
+    with pytest.raises(ValueError):
+        en.authorize(p, keys[0], 0, applications[0])
+    with pytest.raises(ValueError):
+        en.authorize(p, issuer, 0, {**applications[1], "signature": applications[0]["signature"]})
+    for agent, generation in ((agents[1], 0), (agents[0], 4)):
+        with pytest.raises(ValueError):
+            en.verify(p, agent, generation, proofs[0])
+    with pytest.raises(ValueError, match="stale"):
+        en.authorize(p, issuer, 4, applications[0])
+    receipt = en.authorize(p, issuer, 2, agents[0], revoke=True)
+    assert en.signer(receipt["signature"], "velveteen-stop-renewal-v1", receipt["body"]) == p["issuers"][0]
+    en.verify(p, agents[0], 3, proofs[0])
+    with pytest.raises(ValueError, match="revoked"):
+        en.authorize(p, issuer, 4, en.request(p, keys[0], 4))
+    renewed = en.authorize(p, issuer, 4, en.request(p, keys[1], 4))
+    en.verify(p, agents[1], 4, renewed)
+
+
+def test_late_install_across_signed_transition_and_rollback(lab, tmp_path):
+    old = lab.policy
+    history = [certificate(old, old.seed, lab.keys, dict.fromkeys(old.members, "validator"))]
+    anchor = old.verify_chain(history)
+    policy, issuer = transitioned(lab, tmp_path, anchor)
+    assert policy.verify_chain(history) == anchor
+    agent = create_identity(tmp_path/"late")["agent_id"]
+    proof = en.authorize(policy.education, issuer, 1, en.request(policy.education, tmp_path/"late", 1))
+    row = certificate(policy, anchor, lab.keys, {agent: proof, lab.agents[0]: "validator"})
+    history.append(row)
+    receiver = ActiveModelRegistry(tmp_path/"receiver.json")
+    active = receiver.install_verified(lab.seed, policy, history, None)
+    assert active["generation"] == 2 and active["education"]["tokens"] == 4096
+    assert "run" not in receiver.read()["history"][0]["model"]
+    assert policy.verify_chain(history)["education"] == active["education"]
+    assert SyncPolicy.from_registry(receiver.read()) == policy
+    with pytest.raises(ValueError):
+        old.verify_chain(history)
+    row["manifest"]["education"]["leases"][agent] = "validator"
+    with pytest.raises(ValueError):
+        policy.verify_chain(history)
+    assert old.verify_chain(history[:1]) == anchor
+
+
+def test_reproducible_assignment_and_bounded_streams(lab, tmp_path):
+    policy, issuer = transitioned(lab, tmp_path)
+    p = policy.education
+    first = {}
+    for i in range(32):
+        key = tmp_path/f"key-new-{i}"
+        agent = create_identity(key)["agent_id"]
+        proof = en.authorize(p, issuer, 0, en.request(p, key, 0))
+        plan = ed.assignment(p, lab.active, agent, 8, 2, lease=proof)
+        first.setdefault(plan["reader"], plan)
+    assert set(first) == set(SPLITS)
+    for k, plan in first.items():
+        assert plan == ed.assignment(p, lab.active, plan["agent"], 8, 2, lease=plan["lease"])
+        book = PreparedDataset(lab.book.train_documents, lab.book.validation_documents, {"dataset_id": SPLITS[k]})
+        data, _, seen, _ = ed.make_lesson(p, lab.active, plan, book, lab.tokenizer, Event())
+        assert any(tag.startswith("book/") for tag in seen)
+        info = data.manifest
+        signed = {"training_config": {"steps": 8, "batch_size": 2, "learning_rate": 5e-5,
+                  "grad_clip": 0.5, "gradient_accumulation": 1}, "agent_id": plan["agent"],
+                  "training_tokens": 2048, "local_steps": 8, "dataset_source": info["source"],
+                  "dataset_license": info["license"], "dataset_manifest_hash": data.manifest_hash,
+                  "dataset_id": info["dataset_id"]}
+        assert ed.verify_assignment(p, lab.active, signed) == 16
+        with pytest.raises(ValueError):
+            ed.verify_assignment(p, {**lab.active, "generation": 1, "model_id": en.digest("new")}, signed)
+        with pytest.raises(ValueError):
+            ed.verify_assignment(p, lab.active, {**signed, "dataset_source": "changed"})
+    leases = {plan["agent"]: plan["lease"] for plan in first.values()}
+    row = certificate(policy, policy.seed, lab.keys, leases)
+    assert len(canonical_json({"manifest": row["manifest"], "approval": row["approvals"][0]})) < 16384
+    assert len(policy.verify_chain([row])["education"]["cursors"]) <= 3
+
+
+def test_operator_upgrade_and_lease_commands(lab, tmp_path):
+    from scripts.enroll import parser, run
+
+    def operate(*args):
+        return run(parser().parse_args(list(map(str, args))))
+
+    def written(name, obj):
+        path = tmp_path/name
+        path.write_text(json.dumps(obj))
+        return path
+
+    registry = lab.registry.path
+    snapshot = registry.read_bytes()
+    issuer = tmp_path/"registrar"
+    registrar = create_identity(issuer)["agent_id"]
+    proposal = written("change.json", operate("propose", "--registry", registry, "--issuer", registrar))
+    common = ["--registry", registry, "--proposal", proposal]
+    proofs = [written(str(i), operate("endorse", *common, "--key", key)) for i,key in enumerate(lab.keys[:2])]
+    policy = written("approved.json", operate("assemble", *common, "--signature", proofs[0], "--signature", proofs[1]))
+    staged = tmp_path/"staged.json"
+    assert not operate("stage", "--registry", registry, "--policy", policy, "--destination", staged)["consent"]
+    assert ActiveModelRegistry(staged).read()["active"] == lab.active
+    assert registry.read_bytes() == snapshot
+    with pytest.raises(FileExistsError):
+        operate("stage", "--registry", registry, "--policy", policy, "--destination", staged)
+    args = ["--policy", policy, "--generation", 0]
+    app = written("apply.json", operate("request", *args, "--key", lab.keys[2]))
+    lease = written("lease.json", operate("grant", *args, "--key", issuer,
+                     "--application", app, "--agent", lab.agents[2]))
+    assert operate("verify", *args, "--agent", lab.agents[2], "--lease", lease)["role"] == "contributor"
+    with pytest.raises(ValueError):
+        operate("verify", *args, "--agent", lab.agents[3], "--lease", lease)

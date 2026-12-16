@@ -8,6 +8,8 @@ The growth milestone starts from clean main at `7e10e38`. Read [the audit and de
 
 Catalog phase after `6d3d515` — direct restricted HTTPS acquisition verified PG 14668 (121,639 bytes, 474 training passages) and PG 21 (272,338 bytes, 326 training passages). Seven language data tests passed. Wizard remains held out. These downloads alone establish no quality gain.
 
+Enrollment phase after `84b6e95` — schema 4 now verifies a joint transition from the original schema 3 policy and preserves historical verification. Twelve concurrent grants, renewal, expiry, revocation of future grants, a signed boundary, late installation, command-line staging and three reader streams passed in disposable fixtures. 23 focused tests passed with the loopback test deselected. Historical V1–V3 signatures still verify. The independent conductor drill and SFT comparison are separate experiments. No live transition was signed.
+
 ## Previous continuous education handoff
 
 Continuous decentralized education is implemented in [9e8d5da](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/9e8d5da34072543a653667cc5438f548d5dc1795) on `main`, following `adb842e`. See [operator setup](CONTINUOUS_EDUCATION.md), [design](ARCHITECTURE.md#continuous-education-and-trust-policy-schema-3), [measured language results](LANGUAGE_DEVELOPMENT.md#approved-network-trial) and [public evidence](evidence/continuous-education-v1/). The original pilot remains a separate network. No production migration, replacement checkpoint or login service was installed.

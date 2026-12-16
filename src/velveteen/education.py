@@ -7,6 +7,8 @@ from pathlib import Path
 
 import torch
 
+from . import enrollment
+from .catalog import SPLITS, CATALOG_HASH
 from .curriculum import CURRICULUM, STAGE_IDS, PASSING_SCORE, MAX_RETENTION_REGRESSION
 from .dataset import PreparedDataset, canonical_json, load_prepared_dataset, sha256_bytes
 from .language_data import APPROVED_SOURCES, download_source, prepare_approved_source
@@ -100,18 +102,45 @@ def dashboard_progress(state):
             "retention": current.get("after", []), "losses": losses}
 
 
-def assignment(policy, active, agent, steps, batch):
+def lane(policy, active, agent):
+    # Two stable choices per parent. Prioritize less-studied virtual streams.
     state = progress(active)
-    if agent not in policy["roster"]:
+    seed = digest(["velveteen-assignment-v2", digest(policy), active["model_id"], agent])[7:]
+    choices = [int(seed[i:i+8], 16) % (8 * len(SPLITS)) for i in (0, 8)]
+    return min(choices, key=lambda n: state["cursors"].get(str(n), 0))
+
+
+def assignment(policy, active, agent, steps, batch, *, lease=None):
+    policy = enrollment.current(policy, active)
+    dynamic = policy["version"] == enrollment.VERSION
+    state = progress(active)
+    if not dynamic and agent not in policy["roster"]:
         raise ValueError("participant not enrolled in the educational roster")
     if type(steps) is not int or type(batch) is not int or not 1 <= steps <= 100 or not 1 <= batch <= 8:
         raise ValueError("invalid education round dimensions")
+    if dynamic:
+        enrollment.verify(policy, agent, active["generation"], lease)
+        stream = lane(policy, active, agent)
+        return {"version": 2, "policy": digest(policy), "stage": state["stage"], "agent": agent,
+                "offset": state["cursors"].get(str(stream), 0), "windows": steps * batch,
+                "parent": active["model_id"], "tokenizer": active["tokenizer_id"],
+                "lane": stream, "reader": list(SPLITS)[stream // 8], "lease": lease}
     return {"policy": digest(policy), "stage": state["stage"], "agent": agent,
             "offset": state["cursors"].get(agent, 0), "windows": steps * batch,
             "parent": active["model_id"], "tokenizer": active["tokenizer_id"]}
 
 
+def proof_from(manifest):
+    return manifest["dataset_source"].rsplit(" / ", 1)[-1]
+
+
 def provenance(plan):
+    if plan.get("version") == 2:
+        info = {"assignment": plan, "catalog": CATALOG_HASH, "lessons": CATALOG_ID,
+                "reader": SPLITS[plan["reader"]],
+                "source": f"Velveteen lessons v2 / {plan['reader']} / {plan['lease']}",
+                "license": "MIT lessons and public-domain English literature"}
+        return {**info, "dataset_id": digest(info)}
     info = {"assignment": plan, "source": f"Velveteen lessons v1 / {STAGE_IDS[plan['stage']]} / PG 11",
             "license": "MIT lessons and public-domain English literature", "alice": ALICE, "catalog": CATALOG_ID}
     return {**info, "dataset_id": digest(info)}
@@ -119,7 +148,8 @@ def provenance(plan):
 
 def verify_assignment(policy, active, manifest):
     config = manifest["training_config"]
-    plan = assignment(policy, active, manifest["agent_id"], config["steps"], config["batch_size"])
+    plan = assignment(policy, active, manifest["agent_id"], config["steps"], config["batch_size"],
+                      lease=proof_from(manifest))
     info = provenance(plan)
     if (config["learning_rate"] != 5e-5 or config["grad_clip"] != 0.5
             or config["gradient_accumulation"] != 1 or manifest["local_steps"] != config["steps"]
@@ -130,10 +160,17 @@ def verify_assignment(policy, active, manifest):
     return plan["windows"]
 
 
-def advance(policy, active, windows, before, after):
+def advance(policy, active, windows, before, after, *, leases=None):
+    policy = enrollment.current(policy, active)
+    dynamic = policy["version"] == enrollment.VERSION
+    if dynamic:
+        if not isinstance(leases, dict) or set(leases) != set(windows) or not 2 <= len(windows) <= 8:
+            raise ValueError("missing or excess enrollment evidence")
+        for agent, proof in leases.items():
+            enrollment.verify(policy, agent, active["generation"], proof)
     state = progress(active)
     stage = state["stage"]
-    if (not 2 <= len(windows) <= len(policy["roster"]) or not set(windows) <= set(policy["roster"])
+    if ((not dynamic and (not 2 <= len(windows) <= len(policy["roster"]) or not set(windows) <= set(policy["roster"])))
             or any(type(n) is not int or not 1 <= n <= 800 for n in windows.values())):
         raise ValueError("invalid educational assignments")
     for result in (before, after):
@@ -144,11 +181,17 @@ def advance(policy, active, windows, before, after):
         raise ValueError("stage baseline differs from previous approved evaluation")
     if any((a-b)/5 > policy["retention_tolerance"] for a,b in zip(before, after)):
         raise ValueError("candidate failed subject retention")
-    cursors = dict(state["cursors"])
+    # A legacy strided book offset is not a v2 stream offset. Keep the final
+    # historical map in the transition certificate and start fresh virtual streams.
+    cursors = {} if dynamic and active["generation"] == policy["generation"] else dict(state["cursors"])
     for agent, count in windows.items():
-        cursors[agent] = cursors.get(agent, 0) + count
+        key = str(lane(policy, active, agent)) if dynamic else agent
+        # Simultaneous duplicate coverage counts as replay, never skip unseen windows.
+        end = state["cursors"].get(key, 0) + count
+        cursors[key] = max(cursors.get(key, 0), end)
     promoted = (stage < 6 and min(after[-2:])/5 >= PASSING_SCORE and sum(after[-2:]) > sum(before[-2:]))
-    return {"policy": digest(policy), "stage": stage + int(promoted), "studied": stage,
+    return {**({"leases": leases} if dynamic else {}),
+            "policy": digest(policy), "stage": stage + int(promoted), "studied": stage,
             "before": before, "after": after, "windows": windows, "cursors": {} if promoted else cursors,
             "tokens": state["tokens"] + sum(windows.values()) * active["architecture"]["context_length"]}
 
@@ -159,7 +202,8 @@ def verify_progress(policy, active, manifest):
         raise ValueError("missing educational evidence")
     if (set(value["windows"]) != {r["agent_id"] for r in manifest["contributors"]}
             or canonical_json(value) != canonical_json(advance(policy, active, value["windows"],
-                                                              value.get("before"), value.get("after")))):
+                                                              value.get("before"), value.get("after"),
+                                                              leases=value.get("leases")))):
         raise ValueError("invalid educational progression")
 
 
@@ -205,7 +249,7 @@ def acquire(root, limit, cancel, rate):
     return result
 
 
-def _encode_shard(documents, slot, count, tokenizer, stage, cancel):
+def _encode_shard(documents, slot, count, tokenizer, stage, cancel, *, expanded=False):
     stories = CATALOG["stories"][slot::count]
     lessons = [rows[slot::count] for rows in CATALOG["lessons"]]
     # One cycle spans all assigned literary documents. Serialize the exact stream on every peer.
@@ -220,9 +264,9 @@ def _encode_shard(documents, slot, count, tokenizer, stage, cancel):
         for text, key in [(doc, f"book/{index}"), (stories[index%len(stories)], f"story/{index%len(stories)}")]:
             tokens = tokenizer.encode(text, add_bos=True, add_eos=True)
             add(tokens, [True]*len(tokens), key)
-        for turn in range(1 if stage == 0 else 3):
-            subject = stage if turn != 2 else index % stage
-            k = (index if turn != 1 else index+1) % len(lessons[subject])
+        for turn in range(4 if expanded else 1 if stage == 0 else 3):
+            subject = stage if turn != 2 or not stage else index % stage
+            k = (index + (turn if expanded else int(turn == 1))) % len(lessons[subject])
             q,a = lessons[subject][k]
             tokens, flags = encode_conversation([{"role":"user","content":q},{"role":"assistant","content":a}],tokenizer)
             add(tokens, flags, f"{subject}/{k}")
@@ -231,21 +275,25 @@ def _encode_shard(documents, slot, count, tokenizer, stage, cancel):
 
 def make_lesson(policy, active, plan, book, tokenizer, cancel, cache=None):
     """Reuse only a single verified participant stream, invalidating it at stage changes."""
-    if (book.manifest["dataset_id"] != ALICE or not tokenizer.chat_format
+    expanded = plan.get("version") == 2
+    expected = SPLITS[plan["reader"]] if expanded else ALICE
+    if (book.manifest["dataset_id"] != expected or not tokenizer.chat_format
             or tokenizer.tokenizer_id != active["tokenizer_id"]):
         raise ValueError("lesson requires the pinned book and chat tokenizer")
     if cancel.is_set():
         raise InterruptedError
-    roster = policy["roster"]
-    slot = roster.index(plan["agent"])
+    if expanded:
+        slot, count = plan["lane"] % 8, 8
+    else:
+        slot, count = policy["roster"].index(plan["agent"]), len(policy["roster"])
     stage, context = plan["stage"], active["architecture"]["context_length"]
-    documents = book.train_documents[slot::len(roster)]
-    key = (digest(policy), plan["agent"], stage, tokenizer.tokenizer_id, ALICE)
+    documents = book.train_documents[slot::count]
+    key = (digest(policy), plan["agent"], stage, tokenizer.tokenizer_id, expected, slot)
     if cache is None:
         cache = {}
     if key not in cache:
         cache.clear()
-        cache[key] = _encode_shard(documents, slot, len(roster), tokenizer, stage, cancel)
+        cache[key] = _encode_shard(documents, slot, count, tokenizer, stage, cancel, expanded=expanded)
     ids, mask, sources = cache[key]
     size = len(ids)
     start = plan["offset"] * context % size

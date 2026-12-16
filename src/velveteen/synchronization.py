@@ -63,8 +63,10 @@ class SyncPolicy:
     @classmethod
     def from_registry(cls, state: dict[str, Any]) -> SyncPolicy:
         seed = state["seed"]
+        education = state.get("education_policy")
+        schema = 4 if education and "legacy" in education else 3 if education else 2 if "round_policy" in state else 1
         return cls.parse({
-            "schema": 3 if "education_policy" in state else 2 if "round_policy" in state else 1,
+            "schema": schema,
             **({"education_policy": state["education_policy"]} if "education_policy" in state else {}),
             **({"round_policy": state["round_policy"]} if "round_policy" in state else {}),
             "seed": {key: seed[key] for key in (*IDENTITY_FIELDS, "model_id", "generation")},
@@ -77,7 +79,7 @@ class SyncPolicy:
         seed = raw["seed"]
         members = raw["members"]
         datasets = raw["evaluation_dataset_ids"]
-        if (raw.get("schema") not in (1, 2, 3) or (raw["schema"] == 3) != ("education_policy" in raw)
+        if (type(raw.get("schema")) is not int or raw["schema"] not in (1, 2, 3, 4) or (raw["schema"] >= 3) != ("education_policy" in raw)
                 or (raw["schema"] >= 2) != ("round_policy" in raw) or seed["version"] != MODEL_ID_VERSION or seed["generation"] != 0
                 or seed["parent_model_id"] is not None or not isinstance(seed["architecture"], dict)
                 or not _id(seed["tokenizer_id"]) or not _id(seed["weight_hash"]) or seed["model_id"] != _model_id(seed)
@@ -99,6 +101,9 @@ class SyncPolicy:
             if (rounds.max_contributors + 1) * len(datasets) > 48:
                 raise ValueError("round evidence would exceed the Holochain approval envelope")
         education = raw.get("education_policy")
+        if raw["schema"] == 4:
+            from .enrollment import verify_policy
+            verify_policy(raw)
         if raw["schema"] == 3:
             from .education import check_policy
             check_policy(education, members, datasets)
@@ -115,7 +120,7 @@ class SyncPolicy:
         return cls.parse(json.loads(raw))
 
     def export(self) -> dict[str, Any]:
-        return {"schema": 3 if self.education else 2 if self.rounds else 1,
+        return {"schema": 4 if self.education and "legacy" in self.education else 3 if self.education else 2 if self.rounds else 1,
                 **({"education_policy": self.education} if self.education else {}),
                 **({"round_policy": self.rounds.export()} if self.rounds else {}), "seed": self.seed, "members": sorted(self.members),
                 "evaluation_dataset_ids": list(self.evaluation_datasets)}
@@ -123,7 +128,11 @@ class SyncPolicy:
     def check_manifest(self, manifest: dict[str, Any], parent: dict[str, Any]) -> None:
         if self.education:
             from .education import verify_progress
-            verify_progress(self.education, parent, manifest)
+            from .enrollment import current
+            verify_progress(current(self.education, parent), parent, manifest)
+            if ("legacy" in self.education and manifest["generation"] == self.education["generation"]
+                    and manifest["model_id"] != self.education["anchor"]):
+                raise ValueError("signed transition anchor differs from history")
         elif "education" in manifest:
             raise ValueError("educational evidence requires a pinned education policy")
         contributors = manifest["contributors"]
