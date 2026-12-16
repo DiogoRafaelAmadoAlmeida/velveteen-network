@@ -4,6 +4,10 @@ Updated: 2026-12-16
 
 ## Session handoff
 
+The growth milestone starts from clean main at `7e10e38`. Read [the audit and decisions](SCALABILITY.md) before resuming. Original Linux baseline 70 passed, one native Mac skip in 17.70 s. The offline evidence verifier confirmed both signatures and 21,504 inputs through V3. No migration or live service changes. Next implement catalog pins and an explicitly authorized enrollment boundary. Keep the prior handoff below as the operator map.
+
+## Previous continuous education handoff
+
 Continuous decentralized education is implemented in [9e8d5da](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/9e8d5da34072543a653667cc5438f548d5dc1795) on `main`, following `adb842e`. See [operator setup](CONTINUOUS_EDUCATION.md), [design](ARCHITECTURE.md#continuous-education-and-trust-policy-schema-3), [measured language results](LANGUAGE_DEVELOPMENT.md#approved-network-trial) and [public evidence](evidence/continuous-education-v1/). The original pilot remains a separate network. No production migration, replacement checkpoint or login service was installed.
 
 ### What changed

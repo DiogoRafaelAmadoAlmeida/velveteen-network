@@ -1,0 +1,28 @@
+# Growth experiments and protocol boundaries
+
+## Audit before changes · main 7e10e38
+
+The existing Linux baseline passed 70 tests with one native Mac skip. Three dashboard tests require permission to open loopback sockets. Both signatures and educational transitions verified through V3 with 21,504 approved inputs. The earlier real four-conductor trial used a reserved fourth ID. The 0/70 development result makes answer prediction and retention important independent outcomes.
+
+| Operation | Baseline cost and failure mode | Decision |
+| --- | --- | --- |
+| Education and consent | One durable worker per registry. Schema 3 strides over a signed 2–8 member roster. Growing that list changes everyone's samples, cursor meaning and consent digest. | Preserve v1 byte conventions. Require both pinned validators to authorize a new epoch on an exact parent. Keep consent local and off on new registries. |
+| Admission | A Holochain profile binds keys but cannot establish independence. Requiring a roster entry blocks unknown learners. | Issue limited, domain-separated contributor leases under sharded delegations. Check a portable proof at training, publication, selection, signing and replay. No new approval rights. |
+| Assignment | Per-agent cursors would cost O(N) space per certificate and exceed the 16 KiB vote. | Use fixed virtual streams and signed offsets independent of enrollment. Prefer underused shards. Keep legacy cursors in historical evidence. |
+| Acquisition | Alice is pinned, Wizard reserved. HTTP handling allows same-host redirects. Cache size and endpoint behavior need explicit checks. | Pin each raw and prepared identity, restrict transport and bound preparation. Separate offline evaluation from training. |
+| Discovery | Each peer lists profiles and parent contributions. O(N) scans can produce O(N²) aggregate traffic. A saturated vote index must fail closed. | Use keyed proofs and bounded provider samples. Ultimately change the DNA to page and shard profile, contribution and vote indexes. No load tests on public services. |
+| Transfer and history | Resumable chunks, failover among 16 and rolling weights already exist. Full history is reread, verified and queried on each poll. O(G) per poll and O(G²) over sequential growth. | Preserve conflict checks. Measure streaming replay and incremental tip polling. A verified anchor still needs a trust policy and recovery path. |
+| Rounds | Two validators evaluate every eligible delta, intersect inventories, rebuild a flat float64 sum and recheck all holdouts. Memory O(K × model bytes), traffic O(K × model bytes) per validator. | Keep the 2–8 round limit and two signatures. Compare count-weighted reduction with the flat reference separately. No automatic committee activation. |
+| Recovery | Stop, checkpoint rollback, optimizer/RNG recovery and key-adjacent signing locks exist. Journals and audit history grow. Partitions can prevent quorum. | Preserve immutable decisions and prior checkpoints. Halt on disagreement. Never prune trust evidence as a cache optimization. |
+
+N denotes participants, K accepted updates and G generations. Neither signed enrollment nor sharding establishes Sybil resistance. Model deltas and public metadata can leak information.
+
+## Implementation order
+
+1. Preserve and verify prior evidence. Measure local tests and acquisition feasibility.
+2. Build the catalog, signed change boundary and portable admission proofs, then deterministic assignments. Exercise the original worker and independent validation gates.
+3. Test accelerated history checks and provider recovery. Measure isolated signed histories separately from synthetic populations.
+4. Compare hierarchical reduction and rotating review quorums in an experimental namespace. Keep live approval unchanged.
+5. Exercise real CPU lessons and isolated conductors, document measurements, limitations, platform setup and the next reproducible step.
+
+These decisions authorize no migration. Use disposable keys, separate registries, an isolated network seed and previously unused paths and ports. No experiment may write to the existing pilot or read the retired exam.
