@@ -1,5 +1,7 @@
 # Open-ended distributed training · acceptance report
 
+**Historical single-window results.** The [open-prefix acceptance report](OPEN_TRAINING.md#acceptance-report) supersedes this status for the separately endorsed sharded path. The earlier cohort sizes, protocol limits and recovery measurements below are preserved for direct reproduction.
+
 **Partially implemented on 16 December 2026.** A private schema 5 network approved **10 genuine contributions in one generation**. On one Linux laptop, up to **nine trainers in four groups** had overlapping optimizer intervals, and **16 independent Holochain conductors** ran together. The final update passed two independent loss gates and reproduced the flat reference weight hash. No evidence here establishes open-ended capacity, independent physical ownership, language proficiency or approval to migrate the pilot.
 
 This report continues [the earlier milestone](GROWTH_REPORT.md) at [292ea0e](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/292ea0e0b6153721ed884b729c3629567fa9f4e6). The experimental charter was explicitly signed by both original **disposable** authorities. No production transition was approved. No live checkpoint, key, policy, training consent, installed hApp, conductor or peer process was replaced. The loopback dashboard stopped responding during the session. It was restored as a transient user process with the existing pilot identity and status file. Both the API and visible dashboard reported one node.

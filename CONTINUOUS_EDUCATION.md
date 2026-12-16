@@ -6,9 +6,17 @@ The installation procedure below uses the established educational service. It ke
 
 The experimental dashboard distinguishes a locally verified certificate, a discovered tip, scheduled slots and actual observed work. A root count alone says nothing about a particular user's inclusion. Stopping stays available if proof replay fails. On rollback the registry retains the full certified suffix and each signer's journal. Reverify and reinstall the certified head before attempting further training. Never erase a journal to resolve a conflict.
 
+### Joining the open training experiment
+
+The separate [open training trial](OPEN_TRAINING.md) uses `velveteen_sharded_v1.happ`, a charter signed by both founders and [replicated admission](OPEN_ADMISSION.md). The trial host uses private loopback Holochain infrastructure. Keep the existing service and all its credentials separate. An established schema 3 or 4 learner cannot switch protocols by changing its token or replacing the hApp.
+
+After the trial certifies V1, follow the [standalone joining instructions](PHYSICAL_NETWORK_TESTING.md#join-an-open-training-trial) with the original trust pin and [three verified local readers](INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training). The new dashboard starts with training off. After **Train Velveteen now**, the learner verifies the visible signed history, requests admission and retrieves the approved model through Holochain. It can offer work for that parent. A grant alone does not guarantee an assignment or incorporation.
+
+Choose **Stop training now** to pause the open learner. Closing the tab or exiting the process leaves its saved preference intact. Restart the same command with `--resume`, the original private directory and the same conductor identity. An enabled learner can continue under its saved consent. A stopped learner waits for another explicit start.
+
 ## Daily use
 
-Once the three local services are configured, open the [educational dashboard](http://127.0.0.1:8020). If needed, click **Connect Holochain**. A connected participant already sees **Disconnect Holochain**. Review the disclosure, check the sharing box and click **Train Velveteen now** once. Leave the conductor and peer service running. You may close the browser. The peer automatically selects verified material, trains bounded rounds and follows the newest compatible model. Both validators must approve the same candidate.
+For the established service, configure all three local processes and open the [educational dashboard](http://127.0.0.1:8020). If needed, click **Connect Holochain**. A connected participant already sees **Disconnect Holochain**. Review the disclosure, check the sharing box and click **Train Velveteen now** once. Leave the conductor and peer service running. You may close the browser. The peer automatically selects verified material, trains bounded rounds and follows the newest compatible model. Both validators must approve the same candidate.
 
 **Stop training now** persists your choice immediately. Wait for **Training stopped** before resuming. A CPU step, evaluation or network call already under way can take time to return. An already dispatched write cannot be recalled. The peer checks cancellation before new publications. Synchronization, serving previously published files and local inference remain available. A compatible interrupted lesson resumes from its last saved optimizer and random state. A newer approved parent supersedes that assignment.
 

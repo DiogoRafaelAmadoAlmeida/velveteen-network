@@ -175,3 +175,30 @@ def test_seventeen_workers_receive_only_their_certified_path_and_late_member_wai
     assert outsider.mine() is None
     assert not outsider.ch.client.pages_read
     assert all(set(batch) <= lab.reviewers.keys() | {omitted} for batch in outsider.ch.client.profile_batches)
+
+
+def test_slow_publication_rebudgets_before_pinning_an_expired_root(lab_network, monkeypatch):
+    lab = lab_network
+    for _ in range(3):
+        lab.applicant()
+    proposer = lab.proposer
+    original = proposer.ch.send
+    def delay_once(value, *parts, **kwargs):
+        original(value, *parts, **kwargs)
+        if lab.clock.now == 0:
+            lab.clock.now = 90
+    monkeypatch.setattr(proposer.ch, "send", delay_once)
+    with pytest.raises(TimeoutError, match="eligible capacity"):
+        proposer.propose()
+    assert not lab.rows[proposer.ch.address(PLAN, lab.parent["model_id"], "")]
+    assert proposer._planning_seconds >= 270
+    root = proposer.propose()
+    assert root["assigned"] == 3
+    key, expected = next(iter(root["children"].items()))
+    page = proposer.proposal(key, expected)
+    while "spec" not in page:
+        key, expected = next(iter(page["layout"]["children"].items()))
+        page = proposer.proposal(key, expected)
+    assert page["spec"]["start"] >= lab.clock.now + 270
+    lab.clock.now += 3
+    assert proposer.propose() == root

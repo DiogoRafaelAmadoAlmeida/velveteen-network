@@ -41,6 +41,51 @@ python scripts/verify_device.py --policy "${LOCAL_POLICY:?}" --registry "${LOCAL
 
 The [device verifier](scripts/verify_device.py) reads local files only. It accepts canonical schema 3 or 4 policies and schema 5 `ParallelRegistry.export()` policies discovered locally under the same trust root. It checks signatures through the selected tip, curriculum transitions and the actual checkpoint weights. It refuses incompatible policies, a stale selection below the specified height, and a rollback behind local signed history. The file budgets are 64 KiB for the policy and 128 MiB for this diagnostic's local registry. It cannot establish DHT completeness or prove independently owned hardware. Compare generation, parent, model ID, canonical weight hash, policy digest, educational digest and approved inputs. Per-host checkpoint IDs can differ. Keep local observations private unless specifically cleared for a report.
 
+## Join an open training trial
+
+This is a **same-host preparation exercise**. The [open training host](OPEN_TRAINING.md) currently accepts a private loopback Kitsune port in embedded mode. Its experimental registrars automatically vet the structure and author binding of applications from disposable participants. They cannot establish that each key represents a different person. Keep this trial isolated. The external host mode in the next section belongs to the older synchronization hApp and cannot start this network.
+
+1. Complete step 01 on the chosen platform. Follow the [isolated build instructions](SHARDED_DISCOVERY.md#isolated-build-verification-and-rollback) and [prepare the three offline readers](INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training). In the activated project environment, check the exact sharded bundle expected by [the host](scripts/ci/run_parallel.py). Stop on any failed check.
+
+```sh
+python scripts/physical_preflight.py --destination work/open-learner \
+  --happ work/discovery-build/velveteen_sharded_v1.happ \
+  --sha256 7e7da381c8f1531a8a5d3b552bc1cc23472b61c97211a81595199f6dc377264e
+```
+
+2. Use a running trial started with `--open-bundle` and `--rounds 0`. The original trainers must opt in on their own dashboards. Wait for the first certified generation, V1 or later. Keep the founders’ original schema 3 policy digest (`PIN`, including `sha256:`), trial network seed (`NETWORK_SEED`) and native Kitsune port (`KITSUNE_PORT`) from trusted local setup. The policy pin authenticates the founding authority. The network seed selects the DNA network. Never import another participant’s token, key, policy files, assignments, registry or weights.
+
+3. On this same host use a separate Holochain terminal in the project root. Choose unused ports and a fresh `work/open-cell`. The bootstrap and relay use the same local Kitsune base URL. Iroh adds its relay path. Leave this new conductor running.
+
+```sh
+project="$PWD"
+native="http://127.0.0.1:${KITSUNE_PORT:?}/"
+mkdir -p work
+mkdir -m 700 work/open-cell && cd work/open-cell && mkdir conductors && \
+hc sandbox --force-admin-ports=28630 generate \
+  --app-id velveteen_network --network-seed "${NETWORK_SEED:?}" \
+  --root "$PWD/conductors" --directories local --run=28631 --in-process-lair \
+  "$project/work/discovery-build/velveteen_sharded_v1.happ" network \
+  --bootstrap "$native" quic "$native"
+```
+
+4. In a separate terminal at the project root, activate the environment and set `PIN`, `ALICE` and `READERS` as above. First check that the app list contains `velveteen_network enabled`. Only then issue its local token and run the [standalone trainer](scripts/ci/join_open.py). The launcher creates the private `work/open-learner` directory itself. It checks the original policy pin and both endorsements through Holochain before binding a new signing identity. This registration publishes a signed public profile. Training starts disabled.
+
+```sh
+. .venv/bin/activate
+node holochain/client/check-apps.mjs 28630
+velveteen peer issue-token --admin-url ws://127.0.0.1:28630 --app-id velveteen_network \
+  --app-port 28631 --output work/open-cell/app.token
+python scripts/ci/join_open.py --root work/open-learner \
+  --admin-port 28630 --app-port 28631 --token work/open-cell/app.token \
+  --pin "${PIN:?}" --dashboard-port 8031 --alice "${ALICE:?}" --readers "${READERS:?}"
+```
+
+5. Open [this trainer’s dashboard](http://127.0.0.1:8031/), review sharing and choose **Train Velveteen now**. The trainer verifies the visible signed history, obtains a [three-of-four grant](OPEN_ADMISSION.md) and requests the latest observed approved checkpoint through Holochain. Keep an authorized provider online. A pending grant, incomplete history or missing provider can delay progress. Open **Training activity and retention**. Check **Model proof** and the installed generation. When assigned, follow **Work ID**, **Local steps** and **Approval**. A submitted update awaits committee review. The incorporated count describes the whole generation. Attributing an update to this trainer also requires its signed group decision and inclusion in the certified tree.
+6. Choose **Stop training now** to pause. Closing a tab or interrupting the process preserves the last saved consent. To restart, keep the same conductor, local key, journals and material. Repeat only the `python scripts/ci/join_open.py` command with `--resume` added. Renew an expired local token for the same app if needed. A different conductor author or trust pin fails the resume check.
+
+The [published V1 record](evidence/open-prefix-v1/native.json) covers ten Linux conductors on one host. Use `python scripts/ci/verify_open.py` for offline replay of this report. For independent authentication, pass `--pin` with the recorded trial’s trusted original schema 3 digest. Without it, replay trusts the report’s own policy. The report cannot verify this new learner, a later generation, sustained operation or an independent computer. Record those outcomes separately.
+
 ## Additional schema 5 acceptance
 
 The [host](scripts/ci/run_parallel.py) supports an external late participant and a [standalone device](scripts/ci/join_parallel.py) supports the V2-to-V3 exercise. A same-host rehearsal uses `--late-mode standalone` with the [local instructions](PARALLEL_TRAINING.md#reproduce-the-local-checks). It starts an unregistered conductor for the newcomer. The participant command independently authenticates the pinned policy and dual-signed charter, creates the local identity, verifies its Holochain profile and obtains all cumulative learning through Holochain.

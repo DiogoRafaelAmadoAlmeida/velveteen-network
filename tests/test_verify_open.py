@@ -65,6 +65,16 @@ def test_native_founder_pin_and_first_complete_prefix():
     assert first["pages"] == 4 and first["observed_overlap"]["peak_groups"] == 2
 
 
+def test_native_continuous_linux_replay_and_stop_observations():
+    from scripts.ci.verify_open import DEFAULT
+    pin = "sha256:5e4d3dc081a8eac4ecdb91e41a6dd09060c81d2f555cae2c8008f4ec3de64405"
+    summary = verify(load(DEFAULT.with_name("continuous.json")), pin=pin)
+    assert summary["reported_stops"] == 4 and summary["reported_conductors"] == 10
+    assert summary["approved_inputs"] == 24_576 and summary["incorporated"] == 8
+    assert [r["observed_overlap"]["peak_groups"] for r in summary["rounds"]] == [3, 4]
+    assert summary["final_weight_hash"] == "sha256:c1c9d73119d598559469f8754e7f62938749c488228e83fb1176c47746ac9d34"
+
+
 def test_growth_report_checks_v1_inheritance_and_no_retroactive_contributions(trial):
     from scripts.ci.open_report import extract
     actors = {a: dict(agent=a, role="review", rounds=[]) for a in trial.reviewers}

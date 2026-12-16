@@ -507,7 +507,8 @@ class Learning:
                             if row["agent"] == self.agent and row.get("losses"))
         previous = self.stats if self.stats.get("generation") == state["active"]["generation"] else {}
         self.stats = {
-            **{k: previous[k] for k in ("verified_reader", "assignment") if k in previous},
+            **{k: previous[k] for k in ("verified_reader", "assignment", "local_receipt", "receipt_generation")
+               if k in previous},
             **dashboard_progress(state), "dataset": "Alice · original stories · lessons v1",
             "processed": processed,
             "coverage": [len(seen),available], "rounds": completed, "published": published,
@@ -531,7 +532,7 @@ class Learning:
             if self.lease_epoch == enrollment.epoch(self.education, active["generation"]):
                 self.stats["authorization"] = f"Authorized · epoch {self.lease_epoch}"
 
-    def parallel_lesson(self, book, lease, publish):
+    def parallel_lesson(self, book, lease, publish, *, prefix_summary=None):
         """One certified assignment on the same registry-bound, opt-in learner."""
         from . import scheduling
         from .learning_control import exclusive
@@ -553,6 +554,15 @@ class Learning:
             task = scheduling.claim(book, self.agent, plan["assignment_id"], plan["attempt"], int(time.time()))
             if task["steps"] > self.steps or task["batch"] != self.batch:
                 raise ValueError("assignment exceeds local training settings")
+            if prefix_summary is not None:
+                # The caller verified the root layout. Check that the summary
+                # describes this exact leaf before displaying its plan totals.
+                if (not isinstance(prefix_summary, dict) or set(prefix_summary) != {"assigned", "groups", "prefix"}
+                        or not prefix_summary["prefix"] or prefix_summary["prefix"] != book["spec"]["shard"]
+                        or not scheduling._integer(prefix_summary["groups"], len(book["groups"]))
+                        or not scheduling._integer(prefix_summary["assigned"],
+                                                   max(len(book["assignments"]), prefix_summary["groups"]))):
+                    raise ValueError("certified plan summary differs from the assignment page")
             self.parent = active["model_id"]
             self.lease = lease
             self.lease_epoch = enrollment.epoch(self.education, active["generation"])
@@ -560,9 +570,13 @@ class Learning:
             self.stats.update(protocol=5, group=str(task["group"]+1), stream=plan["lane"],
                               work_id=task["id"], attempt=task["attempt"], deadline=task["deadline"],
                               dataset=RESOURCES[plan["reader"]]["title"], assigned_source=plan["reader"],
-                              authorized=len(book["spec"]["capacities"]), scheduled=len(book["assignments"]),
-                              total_groups=len(book["groups"]),
                               reassigned=sum(t["attempt"] for t in book["assignments"].values()))
+            if prefix_summary is None:
+                self.stats.update(authorized=len(book["spec"]["capacities"]), scheduled=len(book["assignments"]),
+                                  total_groups=len(book["groups"]))
+            else:
+                self.stats.update(steps=task["steps"],
+                                  prefix_summary={**prefix_summary, "leaf_size": len(book["assignments"])})
             root = self.root / self.parent[7:]
             root.mkdir(parents=True, exist_ok=True)
             folder = root / "local-update"

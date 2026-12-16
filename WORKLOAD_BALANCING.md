@@ -1,5 +1,11 @@
 # Assignment leases and workload balancing
 
+## Applying the budget to the open learner
+
+The [open learner](src/velveteen/open_training.py) checks consent and local temperature before publishing. It sizes the next offer using the last measured seconds per step and three quarters of the shorter of the local training timeout and the assignment lease. The configured local step limit remains an upper bound. Without timing history it starts at that limit. The saved per-parent decision survives a split, retry or restart. The optimizer still checks the local memory, storage, temperature and time budgets. This is separate from the richer offline capacity estimator below.
+
+An unavailable worker on this path can leave a signed hole. The next viable generation reserves the unadvanced portion of the lane again. This requires another approved parent and available capacity. The reserve-based, same-generation takeover below was demonstrated in the earlier single-window protocol. The new path does not yet guarantee it. See [the acceptance table](OPEN_TRAINING.md#acceptance-report).
+
 ## Eligibility and privacy
 
 A worker first verifies the exact approved parent and a current contribution grant. The [scheduler](src/velveteen/scheduling.py) accepts a local resource budget and returns zero for a stopped, busy, overheated, offline or insufficiently provisioned worker. The caller supplies the measured step duration under its configured CPU allowance, recent availability, model size, memory, storage, bandwidth and time budget. Reserve 20% for jitter, two payload transfers, at least three payloads of storage and the configured tensor working set. Limit the result to the participant's step cap. These are conservative estimates. The existing learner checks actual budgets and cancellation while training.

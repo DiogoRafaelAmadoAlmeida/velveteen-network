@@ -28,6 +28,30 @@ The transport connects to the checked public numeric address with the original T
 
 The default raw limit is 512 KiB per reader. Schema 4 reserves space within an 8 MiB dedicated cache. Adjust `--education-download-kib` and `--education-cache-mib` within the supported ranges. The shared peer rate is set with `--sync-rate-kib`. One advisory lock serializes preparation within a cache. Downloads check stop between chunks and rate sleeps. Transient errors use the peer's bounded backoff. A verified cache can avoid the origin, but the worker still needs network eligibility. A missing validator quorum prevents approval. Independent offline work during full peer disconnection is not implemented.
 
+## Prepare offline readers for open training
+
+The [open training trial](OPEN_TRAINING.md) accepts all three pinned local splits. To reuse verified material, set `ALICE` to the prepared Alice directory and `READERS` to the directory containing `pg-reader-14668` and `pg-aesop-21`. Point both variables at prepared data and keep the paths stable across restarts.
+
+If you need to acquire the books, review the source terms above first. From the project root, this example uses the approved HTTPS adapter one reader at a time. It checks existing entries before use and downloads only missing material into a dedicated local cache.
+
+```sh
+. .venv/bin/activate
+export READERS="$PWD/work/open-readers"
+export ALICE="$READERS/alice"
+python - "$READERS" <<'PYTHON'
+from pathlib import Path
+from threading import Event
+import sys, time
+from velveteen.catalog import SPLITS, acquire_reader
+for key in SPLITS:
+    data = acquire_reader(Path(sys.argv[1]), key, 524288, Event(), 262144)
+    print(key, data.manifest["dataset_id"])
+    time.sleep(2)
+PYTHON
+```
+
+Use these paths for the [joining command](PHYSICAL_NETWORK_TESTING.md#join-an-open-training-trial). The launcher checks each split against the signed curriculum’s catalog before registration. It prepares the two public evaluation fixtures locally on first use and verifies their IDs on every launch. The open trainer has a zero download allowance. A missing or mismatched split needs local repair before joining. Holochain carries enrollment, assignments and model transfers. The trial does not redistribute the books.
+
 ## Reproduce the offline comparison
 
 Use the verified language experiment SFT seed and approved Alice and Wizard splits. Set `LAB` to a new ignored directory. The two acquisition calls below run serially and reuse verified cache entries.

@@ -1,5 +1,9 @@
 # Growth experiments and protocol boundaries
 
+## Open prefix activation
+
+The [opt-in path](OPEN_TRAINING.md) carries a changing number of child commitments into one certified root. The eight-update legacy limit and 16-offer single window do not apply. Admission uses a signed rolling rate. A trainer reads one path. A work committee checks one group at a time and branch committees combine only their own direct children. Completed subtrees leave the local transfer cache once both consumers have certified the parent. There is still a full capacity sweep per proposal, postorder traversal by reviewers, a fixed trust pool per charter, finite collection time and full signed history replay. These constrain throughput and failure recovery. The historical audits below concern their named lineages.
+
 ## What changed after the growth baseline
 
 The [16-conductor trial](NETWORK_BENCHMARKS.md#measured-schema-5-training-on-linux) measured 27 approved updates across three generations. There were 9,989 mailbox reads for 123 application writes. On V1 two observers briefly saw different signer counts on one group. They converged without weakening the two-signature requirement. Investigate bounded polling backoff with a signed, targeted Holochain wake-up signal and a periodic indexed read as a fallback. A signal can prompt a read but cannot supply proof of finality by itself.

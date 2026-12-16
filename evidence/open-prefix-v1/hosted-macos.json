@@ -1,0 +1,97 @@
+{
+  "scope": "single_host_open_prefix_replay",
+  "original_pin": "sha256:6059f4cd065d3869e6c7a502f426f60de0719df95bbeb28ffa976b14da3ba8bc",
+  "externally_pinned": true,
+  "final_model_id": "sha256:4766c7a118fb79607a55f8bcacbe7f5cb8a76f5f53212863f3ad3de6c947686d",
+  "final_weight_hash": "sha256:e9525201b659ade713cf381399ab0916960dfa32d3d6b3f7e136e62c279e8b89",
+  "approved_inputs": 24576,
+  "incorporated": 8,
+  "rounds": [
+    {
+      "generation": 1,
+      "model_id": "sha256:6109063e3f995aaca82282028e8b8ba290ba76b3c0ca51e764bf99d367655adb",
+      "weight_hash": "sha256:d0244121790b49ccd488fc59d2479076635bd766130fbca556e316119e5ab2e2",
+      "parent_model_id": "sha256:0208bc48018b124193c8eb888faf41029646c8c452ae96d692215fa5265f7c31",
+      "incorporated": 4,
+      "pages": 4,
+      "windows": 96,
+      "approved_inputs": 12288,
+      "cumulative_inputs": 12288,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.547066020868953,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.57114290587204
+        },
+        {
+          "candidate_loss": 5.556296600057766,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.5777994370879656
+        }
+      ],
+      "observed_overlap": {
+        "peak_workers": 4,
+        "peak_groups": 4,
+        "occupied_ns": 587191625,
+        "multiple_workers_ns": 573999584,
+        "multiple_groups_ns": 573999584
+      }
+    },
+    {
+      "generation": 2,
+      "model_id": "sha256:4766c7a118fb79607a55f8bcacbe7f5cb8a76f5f53212863f3ad3de6c947686d",
+      "weight_hash": "sha256:e9525201b659ade713cf381399ab0916960dfa32d3d6b3f7e136e62c279e8b89",
+      "parent_model_id": "sha256:6109063e3f995aaca82282028e8b8ba290ba76b3c0ca51e764bf99d367655adb",
+      "incorporated": 4,
+      "pages": 4,
+      "windows": 96,
+      "approved_inputs": 12288,
+      "cumulative_inputs": 24576,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.520215251887823,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.547066020868953
+        },
+        {
+          "candidate_loss": 5.5317189986851245,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.556296600057766
+        }
+      ],
+      "observed_overlap": {
+        "peak_workers": 4,
+        "peak_groups": 4,
+        "occupied_ns": 797402167,
+        "multiple_workers_ns": 759693917,
+        "multiple_groups_ns": 759693917
+      }
+    }
+  ],
+  "limitations": [
+    "Without an independently supplied pin, trust starts with the report's own policy.",
+    "Committee signatures attest to aggregate evidence. No individual update, checkpoint bytes, or numerical evaluations are independently reproduced here.",
+    "Unsigned observations can be checked for consistency only. Overlap compares first and last completed step timestamps from one host. It cannot establish physical device count, simultaneous CPU execution, or a speedup.",
+    "A valid prefix alone cannot establish that no later generation exists."
+  ]
+}

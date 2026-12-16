@@ -1,5 +1,9 @@
 # Parallel educational work on an approved parent
 
+## Selecting the protocol
+
+For continuous training across a changing number of pages, see [open training](OPEN_TRAINING.md). The separately endorsed prefix protocol signs plans from leaves to root, verifies updates in independent groups and approves one cumulative successor. The 16-offer harness below and its reserve-based handover are a different experimental charter. Earlier signatures still replay under their original rules.
+
 This is an isolated schema 5 experiment. The default learner and schema 1–4 verification remain in force on earlier networks. Only a dual-authorized [committee transition](PROTOCOL_TRANSITIONS.md) can authorize a different approval rule. Training, publication, inclusion and activation are separate events.
 
 ## From an offer to a lesson
@@ -15,7 +19,7 @@ This is an isolated schema 5 experiment. The default learner and schema 1–4 ve
 
 The scheduling page admits at most 64 candidate identities, including reserves. Overflow requires subdividing the *identity prefix*, never silently truncating the tail. Groups have a configurable width of 2–16. A final small group can contain a single identity. At least two distinct eligible contributors are required at the root. A group may report exclusions and an empty sum. Group and intermediate certificates are evidence for the reduction, with no independent activation authority.
 
-The local multi-conductor harness in [parallel_window.py](src/velveteen/parallel_window.py) uses one issuer and a single control mailbox for up to 16 work offers, a group width of three and batch size two. It opens collection for the expected cohort, or for a time-bounded smaller cohort once the minimum and reserves are available. The issuer and selected allocation reviewers verify work offers through Holochain. This lab path does not yet orchestrate arbitrary numbers of sharded windows. The separate sharded offer API and multi-page arithmetic are covered by isolated tests. Native end-to-end testing across many independently admitted pages remains necessary.
+The local multi-conductor harness in [parallel_window.py](src/velveteen/parallel_window.py) uses one issuer and a single control mailbox for up to 16 work offers, a group width of three and batch size two. It opens collection for the expected cohort, or for a time-bounded smaller cohort once the minimum and reserves are available. The issuer and selected allocation reviewers verify work offers through Holochain. That single-window path keeps its original limits. The separately signed [open protocol](OPEN_TRAINING.md) orchestrates multiple certified pages over Holochain. Large-scale physical testing remains necessary.
 
 Workers can train after their own schedule is available. The model uses a common parent and a collection cutoff. It does not rebase delayed gradients. A certified generation can exclude unaccepted work and late workers can offer again against the next parent. Unavailable voters, mismatched views or insufficient valid results can still halt a particular window. The experiment has no always-available global scheduler or asynchronous finality guarantee.
 
@@ -29,7 +33,7 @@ A signed count alone cannot show correct computation. [Independent reducers](HIE
 
 ## Reproduce the local checks
 
-The manual [native rehearsal](.github/workflows/parallel-lab.yml) runs regression, independently replays the [signed trial](evidence/parallel-v1/trial.json), builds the locked local Kitsune service and runs a smaller private network on each selected runner. Each platform gets a different network and fresh keys. The only approved internet acquisition in training is one serial pass over the three pinned public readers per host. Only aggregate post-run measurements are uploaded. An independent native run on each operating system cannot establish joint cross-platform schema 5 finality.
+The manual [native rehearsal](.github/workflows/parallel-lab.yml) runs regression, independently replays the [signed trial](evidence/parallel-v1/trial.json), builds the locked local Kitsune service and runs a smaller private network on each selected runner. Each platform gets a different network and fresh keys. The only approved internet acquisition in training is one serial pass over the three pinned public readers per host. Only sanitized post-run measurements and public signed test evidence may be uploaded. An independent native run on each operating system cannot establish joint cross-platform schema 5 finality.
 
 The private rehearsal requires the existing Python environment, pinned Holochain CLI and runtime, the installed JavaScript client, Rust and the [verified reader cache](INTERNET_EDUCATION.md#reproduce-the-offline-comparison). Set `ALICE` to the prepared Alice split and `READERS` to the directory containing the other two verified splits. Never use pilot identities or directories. Check that the selected ports are free. Use the same checkout in both terminals. The first command builds and starts the official Kitsune bootstrap service and embedded relay on loopback. Iroh adds its own relay path.
 

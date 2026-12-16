@@ -44,7 +44,7 @@ def test_late_member_verifies_prefix_before_only_latest_pull_and_rejects_bad_sig
         assert len(history) == 2 and providers == ["reachable"] and local is None
         received.append(history[-1]["manifest"]["model_id"])
         return new.install(generation_result.target, history)[1]
-    ch = SimpleNamespace(client=object(), network=t.network, registry=new, timeout=1, key="unused",
+    ch = SimpleNamespace(client=object(), network=t.network, registry=new, timeout=1, key="unused", transfer=Mock(),
                          check_consent=lambda: None, certified=lambda p, *_: p["generation"] < len(records),
                          finalized=lambda p: (records[p["generation"]], ["reachable"]), inherit=pull)
     monkeypatch.setattr(ot.admission, "request", lambda _, p, *args: requests.append(p["generation"]) or "proof")
@@ -58,6 +58,8 @@ def test_late_member_verifies_prefix_before_only_latest_pull_and_rejects_bad_sig
     assert ot.catch_up(ch)["generation"] == 2
     assert ot.catch_up(ch)["generation"] == 2
     assert received == [saved["manifest"]["model_id"]] and requests == [2]
+    ch.transfer.finish_parent.assert_called_once_with(keep_checkpoints=False)
+    ch.transfer._prune.assert_called_once()
 
 
 def test_continues_across_parents_until_stop_without_count_or_round_argument(monkeypatch):
@@ -84,7 +86,7 @@ def test_continues_across_parents_until_stop_without_count_or_round_argument(mon
 
     ot.learn(ch, learner, observed=stop_after_observation)
     assert installed == list(range(1, 258)) and submitted == list(range(257))
-    assert transfer.finish_parent.call_count == 256
+    assert transfer.finish_parent.call_count == 257
     ot.learn(ch, learner)
     assert len(submitted) == 257 and ch.control.is_set()
 
@@ -161,3 +163,36 @@ def test_capacity_is_private_device_sized_and_frozen_across_page_split(tmp_path,
     assert ot._capacity(dict(model_id=en.digest("next")), learner) == 12
     with pytest.raises(ValueError, match="conflicting"):
         ot.offer(ch, parent, learner)
+
+
+def test_full_local_checkpoint_cache_is_not_reported_as_missing_providers():
+    from velveteen.checkpoint_sync import CheckpointStorageFull
+    ch = SimpleNamespace(agent="learner", transfer=Mock(), resolve=Mock(), client=object(),
+                         registry=Mock(), bindings={"signed": "peer"})
+    ch.registry.replay.return_value = (None, {"model_id": en.digest("head")})
+    ch.transfer._pull.return_value = "{}"
+    ch.transfer._receive.side_effect = CheckpointStorageFull("local storage limit")
+    with pytest.raises(CheckpointStorageFull, match="local storage"):
+        ot.OpenChannel.inherit(ch, [{}], ["signed"])
+    ch.registry.install.assert_not_called()
+
+
+def test_profile_reads_isolate_failed_batch_without_replaying_authentication_failures(monkeypatch):
+    ch = object.__new__(ot.OpenChannel)
+    a, b = sorted(map(en.digest, ["left", "right"]))
+    ch.control, ch.bindings, ch.timeout, ch.client = Event(), {}, 0, object()
+    lookup = Mock(side_effect=[RuntimeError("remote read failed"), {a: {"holochain_agent_pubkey": "left"}},
+                               RuntimeError("session unavailable"), {b: {"holochain_agent_pubkey": "right"}}])
+    monkeypatch.setattr(ot.coordination, "profiles_by_id", lookup)
+    monkeypatch.setattr(ot, "time", SimpleNamespace(sleep=Mock()))
+    assert ch.resolve([a, b]) == {"left", "right"}
+    assert [call.args[1] for call in lookup.call_args_list] == [[a,b], [a], [b], [b]]
+    assert ch.resolve([b]) == {"right"} and lookup.call_count == 4
+    for err, expected in ((RuntimeError("InvalidTokenError"), 1), (ValueError("ambiguous profile"), 1),
+                          (RuntimeError("remote read failed"), 3)):
+        ch.bindings.clear()
+        lookup.reset_mock()
+        lookup.side_effect = err
+        with pytest.raises(type(err)):
+            ch.resolve([a])
+        assert lookup.call_count == expected and not ch.bindings

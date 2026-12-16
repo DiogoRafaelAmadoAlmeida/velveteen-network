@@ -10,7 +10,7 @@ from safetensors import SafetensorError
 from safetensors.torch import load_file, save_file
 
 from . import authority, coordination as hc, enrollment as en, scheduling
-from .checkpoint_sync import _durable_json
+from .checkpoint_sync import CheckpointStorageFull, _durable_json
 from .dataset import canonical_json
 from .identity import load_identity
 from .parallel_reduction import RULES, FANOUT, Reduction, depth, slot, verify_manifest
@@ -330,6 +330,7 @@ class Channel:
             self.resolve(providers)
             target = manifest["model_id"]
             self.transfer.available_providers = list(providers)
+            storage_error = None
             for agent in sorted(providers, key=lambda a: en.digest([self.agent, a, target])):
                 peer = self.bindings[agent]
                 try:
@@ -338,9 +339,13 @@ class Channel:
                     self.transfer.transferred_bytes = received
                     self.transfer.received += received
                     break
+                except CheckpointStorageFull as exc:
+                    storage_error = exc
                 except (KeyError, RuntimeError, OSError, TypeError, ValueError):
                     continue
             if local is None:
+                if storage_error is not None:
+                    raise storage_error
                 raise RuntimeError("no verified checkpoint provider available")
         self.auth, active = self.registry.install(local, records)
         self.transfer.last_sync = time.time()

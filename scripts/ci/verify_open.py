@@ -10,7 +10,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from velveteen import authority, education
+from velveteen import authority, education, open_receipt
 from velveteen.generations import _id
 from velveteen.open_registry import OPEN_RULES, OpenRegistry
 from velveteen.synchronization import RoundPolicy, SyncPolicy
@@ -141,13 +141,34 @@ def verify(report, *, pin=None):
                 ])
 
 
+def check_receipt(report, saved, agent):
+    """Match one local proof to a previously authenticated report and local identity."""
+    for row in report["rounds"]:
+        manifest = row["record"]["manifest"]
+        if manifest["model_id"] == saved["model"]:
+            for claim in row["observations"]:
+                if claim["agent"] == agent:
+                    status = open_receipt.verify(manifest, saved["proof"], agent,
+                                                 claim["work"], claim["contribution"])
+                    return dict(generation=manifest["generation"], agent=agent, status=status)
+    raise ValueError("no observation for the selected learner and model")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, nargs="?", default=DEFAULT)
     parser.add_argument("--pin", help="independently trusted original schema 3 policy digest")
+    parser.add_argument("--receipt", type=Path, help="local inclusion.json for a single learner and checkpoint")
+    parser.add_argument("--agent", help="expected local signing identity for --receipt")
     args = parser.parse_args(argv)
+    if args.receipt is not None or args.agent is not None:
+        if args.receipt is None or not _id(args.agent) or not _id(args.pin):
+            parser.error("checking a local receipt requires --receipt, --agent and an independent --pin")
     try:
-        summary = verify(load(args.report), pin=args.pin)
+        report = load(args.report)
+        summary = verify(report, pin=args.pin)
+        if args.receipt is not None:
+            summary["local_receipt"] = check_receipt(report, load(args.receipt), args.agent)
     except (OSError, KeyError, IndexError, ValueError, TypeError, AttributeError,
             OverflowError, RecursionError) as err:
         parser.exit(1, f"Report rejected ({type(err).__name__}). {err}\n")

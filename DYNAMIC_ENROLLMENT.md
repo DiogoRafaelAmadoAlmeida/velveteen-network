@@ -4,6 +4,8 @@ Schema 4 is experimental. The existing pilot has **not** migrated. A network mus
 
 For the isolated [prefix-index experiment](SHARDED_DISCOVERY.md), both validators must explicitly endorse the index version and registrar replica count. Its new DNA supports paged admission, keyed registration and threshold grants. The commands below describe the historical packaged hApp. Do not mix the two cells, tokens, signing decisions or registries.
 
+The separate [open-prefix rehearsal](OPEN_TRAINING.md) adds an explicit schema 5 delegation to the signed enrollment transition. Its private lab uses three signatures from four designated registrars for a lease. The same keys can review work only through the separate committee charter. Automatic grants are limited to the disposable test setup. A lease never starts the optimizer or guarantees a slot.
+
 ## New participant
 
 1. Complete step 01 on [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos). Use the installation's trusted network settings, including the existing educational network seed and original schema 3 policy pin `PIN`. A trust pin is the SHA-256 digest of the canonical policy, prefixed with `sha256:`. An arbitrary peer or DHT search cannot authenticate a first trust root. If your installation lacks a trusted pin, stop before joining.
@@ -86,7 +88,9 @@ Before signing, leave an unwanted proposal unused. After endorsement, the key jo
 
 Issuer selection hashes the original policy and participant ID over a sorted list of 1–64 non-voting issuer IDs. The adjacent `.enrollment.sqlite3` journal serializes duplicate requests and enforces a rolling issuance budget, by default 256 grants per hour per issuer. Preserve it with the key. A dishonest issuer could overissue or disregard a refusal. Key grinding and multiple real-world identities remain possible. Older charters without a signed time period keep their original per-epoch quota.
 
-There is no growing roster in the policy. There are practical limits on profile discovery, applications per partition and contributions per round. See [scalability](SCALABILITY.md). The signed lease travels within the dataset source string and approved education evidence. Both validators reconstruct assignments. Control records cannot count as generation votes. Saturation fails closed. Initial trust, independent vetting, grant issuance and renewals still require operator involvement.
+The original schema 3 roster of two to eight identities remains part of the trust history. New schema 4 leases do not extend that list. Schema 4 still accepts at most eight updates per approved generation. The open experiment has no fixed total contributor roster. Its one-to-three-person work pages can split across many prefixes, while issuance budgets, expiry, saturated keys, finite collection time and available reviewers limit participation. Renewals also consume issuance capacity. See [scalability](SCALABILITY.md).
+
+In the original schema 4 flow the signed lease travels within the dataset source string and approved education evidence. Both validators reconstruct assignments. Control records cannot count as generation votes. Saturation fails closed. Initial trust, independent vetting, grant issuance and renewals still require operator involvement.
 
 ## Test boundary
 

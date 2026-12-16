@@ -239,7 +239,7 @@
           <a class="button primary" href="#install-linux">Linux install guide</a>
           <a class="button" href="macos.html">macOS install guide</a>
         </div>
-        <p>Choose your network before step 02. For the original pilot, follow all six steps. Invited educational participants should complete step 01, then go to <a href="#education">Continuous education</a>. Returning users should reuse their existing installation and saved identities. See <a href="#research">private protocol trials</a> for separate research setups.</p>
+        <p>Choose your network before step 02. For the original pilot, follow all six steps. Invited educational participants should complete step 01, then go to <a href="#education">Continuous education</a>. Returning users should reuse their existing installation and saved identities. For a private experiment, see <a href="#research">protocol trials</a> or <a href="#open-training">join open training after V1</a>.</p>
         <div class="steps">
           <article id="install-linux" class="step platform-guide">
             <span class="step-number">01 · INSTALL · LINUX</span>
@@ -388,6 +388,16 @@ python scripts/enroll.py --help</pre>
         <p>These opt-in experiments leave the pilot and educational services unchanged. Use disposable identities, a new network seed and isolated local storage. Never use a live validator key for a trial.</p>
         <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PARALLEL_TRAINING.md">schema 5 training trial</a> uses the synchronization hApp on one host. Both original validators must sign the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PROTOCOL_TRANSITIONS.md">committee transition</a>. Groups train against one approved model, reviewers check counted sums, and a final quorum certifies the successor. This trial has a bounded collection window and no production migration.</p>
         <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SHARDED_DISCOVERY.md">paged discovery and admission trial</a> uses its own <code>velveteen_sharded_v1.happ</code> and versioned DNA. Keep its credentials and registry separate. See the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/GROWTH_REPORT.md">evidence and limits</a> and the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md">independent-device procedure</a>. Validation on participant-owned computers remains open.</p>
+        <article class="step wide" id="open-training">
+          <h3>Join an open training trial after V1</h3>
+          <p>Complete step 01, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/OPEN_TRAINING.md">open training guide</a>. The current host runs a private Holochain network on one computer. Wait for its first certified generation. Use a fresh sharded cell on that network, the original trusted policy digest and <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training">three verified local readers</a>.</p>
+          <p>Follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md#join-an-open-training-trial">cell and token instructions</a> before running this example in the activated environment. Leave <code>work/open-learner</code> unused for the first launch.</p>
+          <pre>python scripts/ci/join_open.py --root work/open-learner \
+  --admin-port 28630 --app-port 28631 --token work/open-cell/app.token \
+  --pin "${PIN:?}" --dashboard-port 8031 --alice "${ALICE:?}" --readers "${READERS:?}"</pre>
+          <p>Open <a href="http://127.0.0.1:8031/">the local dashboard</a>. Training starts off. Review sharing and choose <strong>Train Velveteen now</strong>. The learner seeks a grant, retrieves the approved checkpoint through Holochain and waits for a signed assignment.</p>
+          <p>Expand <strong>Training activity and retention</strong> to check your work ID, local steps and submission status when available. The approved generation total counts all incorporated work. It cannot prove that your specific update was included. Use <strong>Stop training now</strong> to pause. Closing the tab leaves the process running. After a restart, add <code>--resume</code> to the same command to keep your identity and previous choice.</p>
+        </article>
       </section>
       <section id="language-lab">
         <h2 class="section-title">Language development lab</h2>

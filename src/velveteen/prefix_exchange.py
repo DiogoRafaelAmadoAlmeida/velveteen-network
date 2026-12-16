@@ -53,7 +53,18 @@ class PrefixExchange:
         """Only pull children named by a verified parent layout and its quorum."""
         if self.channel.agent not in self._reviewers(plan):
             raise ValueError("only a selected parent reviewer can fetch children")
-        return self.tree.combine(plan, proof, lambda key: self._child(key, plan["children"][key]))
+        commitments = []
+
+        def fetch(key):
+            child = self._child(key, plan["children"][key])
+            commitments.append(digest(child[1]))
+            return child
+
+        total, result = self.tree.combine(plan, proof, fetch)
+        if digest(commitments) != result["inputs"]:
+            raise ValueError("child commitments differ from the approved ordering")
+        self.commitments = commitments
+        return total, result
 
     def _child(self, key, expected):
         ch = self.channel

@@ -98,3 +98,53 @@ test("legacy dynamic education keeps its original approval rule", () => {
   assert.match(details(), /Both validators required/);
   assert.doesNotMatch(details(), /Final committee/);
 });
+
+test("the certified plan and my prefix are separate from live counts and current workload", () => {
+  const { api, get, details } = dashboard();
+  const stats = { protocol: 5, proof_status: "verified", generation: 3, prefix_reduction: true,
+    prefix_summary: { assigned: 37, groups: 11, prefix: "0af", leaf_size: 4 },
+    group: "1", authorized: 4, scheduled: 4, total_groups: 1, step: 3, steps: 8,
+    work_id: "current-work", attempt: 0, local_receipt: "included", receipt_generation: 3 };
+  const job = { managed: true, enabled: true, phase: "training", status: "running", duration: 12, stats };
+  api.renderContributionStatus({ configured: true, enabled: true, job,
+    peer: { status: "connected", agent_id: "participant" }, network: { status: "local", connected_nodes: 1 } });
+  assert.match(details(), /Certified plan · assigned learners \| 37/);
+  assert.match(details(), /Certified plan · groups \| 11/);
+  assert.match(details(), /My identity prefix \| 0af/);
+  assert.match(details(), /Learners in this leaf \| 4/);
+  assert.match(details(), /Local steps \| 3 \/ 8/);
+  assert.match(details(), /Training now \| This machine training · peers unknown/);
+  assert.equal(get("#connected-nodes").textContent, "1");
+  assert.doesNotMatch(details(), /Scheduled in that window|Groups in this window/);
+  api.renderTrainingDetails({ ...job, phase: "published" });
+  assert.match(details(), /Submitted · awaiting committee decision/);
+  assert.match(details(), /My update \| Verified inclusion in V3/);
+});
+
+test("verified and missing receipts never turn an earlier assignment into current work", () => {
+  const { api, get, details } = dashboard();
+  const stats = { protocol: 5, proof_status: "verified", generation: 4, receipt_generation: 4,
+    prefix_reduction: true, incorporated_total: 9, completed_groups: 3,
+    prefix_summary: { assigned: 12, groups: 3, prefix: "b0", leaf_size: 5 },
+    work_id: "stale-work", group: "1", steps: 9, step: 9 };
+  for (const [receipt, text] of [
+    ["included", "Verified inclusion in V4"],
+    ["excluded", "Verified exclusion from V4"],
+    ["unavailable", "No verified inclusion or exclusion"],
+  ]) {
+    for (const phase of ["activated", "cooldown", "stopped"]) {
+      api.renderTrainingDetails({ managed: true, enabled: phase !== "stopped", phase, duration: 10,
+        stats: { ...stats, local_receipt: receipt } });
+      assert.ok(details().includes("My update | " + text));
+      assert.match(details(), /Incorporated in V4 \| 9/);
+      assert.doesNotMatch(details(), /Work ID|stale-work|Local steps|Not yet submitted|My identity prefix|Certified plan/);
+      assert.doesNotMatch(get("#education-overview").textContent, /Group 1|9 \/ 9/);
+    }
+  }
+  for (const mismatch of [{ receipt_generation: 5 }, { proof_status: "unavailable" }, { receipt_generation: 0 }]) {
+    api.renderTrainingDetails({ managed: true, phase: "activated", enabled: true,
+      stats: { ...stats, local_receipt: "included", ...mismatch } });
+    assert.match(details(), /No verified inclusion or exclusion/);
+    assert.doesNotMatch(details(), /Verified inclusion in V/);
+  }
+});

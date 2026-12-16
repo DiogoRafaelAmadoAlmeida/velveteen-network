@@ -1,5 +1,9 @@
 # Network benchmark report
 
+## Sharded open training
+
+The [new evidence and acceptance report](OPEN_TRAINING.md) separates three measurements. The [first native prefix](evidence/open-prefix-v1/native.json) records four accepted CPU lessons in four groups, including overlap on a ten-conductor Linux host. The [continuous Linux trial](evidence/open-prefix-v1/continuous.json) reached V2, with three then four overlapping trainers and four logged Stops. The [offline experiment](evidence/open-prefix-v1/offline-cpu-65.json) incorporated 65 local updates on two training processes and checked all 15 tensors against a flat reference. The [streaming stress test](tests/test_open_schedule.py) processed 10,240 signed synthetic offers without network transfers or learning. These populations cannot be added or used to infer a speedup. The paired runs below used the earlier single-window charter.
+
 ## Measured schema 5 training on Linux
 
 [Signed evidence](evidence/parallel-v1/trial.json) and [computed metrics](evidence/parallel-v1/metrics.json) come from one AlmaLinux 10.3 x86_64 laptop reporting an i7-7500U and 15.26 GiB usable RAM. The experiment ran a compact, randomly initialized, one-layer CPU decoder, 128-position context and 12 steps of two windows per update. It used the original synchronization hApp, private loopback Kitsune bootstrap and relay, Holochain 0.7.2, independent signing keys and separately running conductors. The same host also ran other development checks. These are elapsed times under contention. See [the acceptance report](PARALLEL_REPORT.md) for revisions and the [reproduction procedure](PARALLEL_TRAINING.md#reproduce-the-local-checks).

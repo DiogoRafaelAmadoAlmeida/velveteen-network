@@ -200,12 +200,29 @@ function scheduleContributionStatus(delay) {
   contributionTimer = window.setTimeout(loadContributionStatus, delay);
 }
 
+function currentCommitteeWork(job) {
+  return job.enabled && job.stats?.work_id &&
+    ["acquiring", "preparing", "training", "checking", "publishing", "published", "thermal"].includes(job.phase);
+}
+
+function localReceipt(stats) {
+  const generation = stats.receipt_generation;
+  if (stats.proof_status === "verified" && Number.isSafeInteger(generation) && generation > 0 &&
+      generation === stats.generation) {
+    if (stats.local_receipt === "included") return "Verified inclusion in V" + generation;
+    if (stats.local_receipt === "excluded") return "Verified exclusion from V" + generation;
+  }
+  return "No verified inclusion or exclusion";
+}
+
 function committeeDetails(job, network, number) {
   const stats = job.stats;
   const sampled = Number.isSafeInteger(network?.sampled_peers) && network.status === "online";
   const reached = sampled ? number(network.connected_nodes - 1) + " of " + number(network.sampled_peers) : "Not sampled";
   const proof = {verified: "Root and final certificates verified", seed: "Authorized seed", unavailable: "No verified result"};
-  const current = stats.work_id && job.enabled;
+  const current = currentCommitteeWork(job);
+  const plan = stats.prefix_summary;
+  const prefix = plan || stats.prefix_reduction || stats.local_receipt != null;
   const approved = stats.proof_status === "verified";
   const rows = [
     ["Model proof", proof[stats.proof_status]],
@@ -213,23 +230,33 @@ function committeeDetails(job, network, number) {
     ["Final committee", stats.quorum ? number(stats.quorum) + " of " + number(stats.panel_size) + " approvals required" : null],
     ["Registered profiles observed here", number(network?.known_profiles)],
     ["Recently reachable peers · sample", reached],
-    ["Authorized in last observed window", number(stats.authorized)],
-    ["Scheduled in that window", number(stats.scheduled)],
-    ["Reassignments in that window", number(stats.reassigned)],
+    ...(!prefix ? [
+      ["Authorized in last observed window", number(stats.authorized)],
+      ["Scheduled in that window", number(stats.scheduled)],
+      ["Reassignments in that window", number(stats.reassigned)],
+    ] : []),
     ["Training now", (job.phase === "training" ? "This machine training" : "Local training idle") + " · peers unknown"],
     ["Participants submitting", stats.submissions != null ? number(stats.submissions)
       : job.phase === "published" ? "This worker submitted · peers unknown" : "No verified count"],
-    ["Local work acceptance", stats.local_decided > 0
+    prefix ? ["My update", localReceipt(stats)] : ["Local work acceptance", stats.local_decided > 0
       ? number(stats.local_accepted) + " of " + number(stats.local_decided) + " decisions · " +
         number(100 * stats.local_accepted / stats.local_decided) + "%" : "No verified local decisions"],
   ];
   if (current) {
+    if (plan) {
+      rows.push(
+        ["Certified plan · assigned learners", number(plan.assigned)],
+        ["Certified plan · groups", number(plan.groups)],
+        ["My identity prefix", plan.prefix],
+        ["Learners in this leaf", number(plan.leaf_size)],
+      );
+    }
     rows.push(
       ["Work ID", stats.work_id],
       ["Assignment attempt", number(stats.attempt + 1)],
       ["Lease deadline", stats.deadline ? new Date(stats.deadline * 1000).toLocaleString() : null],
       ["Local steps", number(stats.step || 0) + " / " + number(stats.steps)],
-      ["Groups in this window", number(stats.total_groups)],
+      ...(!plan ? [["Groups in this window", number(stats.total_groups)]] : []),
       ["Approval", job.phase === "published" ? "Submitted · awaiting committee decision" : "Not yet submitted"],
     );
   }
@@ -253,13 +280,14 @@ function renderTrainingDetails(job) {
   const number = value => Number.isFinite(value) ? value.toLocaleString(undefined, {maximumFractionDigits: 1}) : "—";
   const active = job.phase === "training";
   const committee = stats.protocol === 5;
+  const current = committee && currentCommitteeWork(job);
   const overview = document.querySelector("#education-overview");
   overview.textContent = [
     job.enabled ? "Training enabled" : "Training disabled",
     stats.stage ? "Stage " + stats.stage + " · " + stats.subject : null,
     stats.generation != null ? "V" + stats.generation : null,
-    committee && stats.group ? "Group " + stats.group : null,
-    committee && stats.steps ? number(stats.step || 0) + " / " + stats.steps + " steps" : null,
+    current && stats.prefix_summary ? "Prefix " + stats.prefix_summary.prefix : current && stats.group ? "Group " + stats.group : null,
+    current && stats.steps ? number(stats.step || 0) + " / " + stats.steps + " steps" : null,
     job.enabled ? Math.floor(job.duration / 60) + "m " + job.duration % 60 + "s" : null,
   ].filter(Boolean).join("  /  ");
   const details = document.querySelector("#education-details");
@@ -272,7 +300,10 @@ function renderTrainingDetails(job) {
     ["Last synchronization", stats.last_sync ? new Date(stats.last_sync * 1000).toLocaleString() : null],
     ["Checkpoint cache · MiB", stats.disk_bytes == null ? null : number(stats.disk_bytes / 1048576)],
     ["Last checkpoint transfer · MiB", stats.sync_bytes == null ? null : number(stats.sync_bytes / 1048576)],
-    ["Study group", stats.group], ["Stream", stats.stream?.toString()], ["Assigned windows", stats.windows?.toString()],
+    ...(!committee || current ? [
+      ...(!stats.prefix_summary ? [["Study group", stats.group]] : []),
+      ["Stream", stats.stream?.toString()], ["Assigned windows", stats.windows?.toString()],
+    ] : []),
     ["Material", stats.dataset], ["Assignment", stats.assignment], ["Verified split", stats.verified_reader],
     ...(stats.assigned_source ? [
       ["Source receipt", stats.acquisition ? stats.acquisition + " · " + number(stats.acquired_bytes) + " bytes" : "No local receipt"],

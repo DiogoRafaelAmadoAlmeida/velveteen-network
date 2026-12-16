@@ -31,6 +31,10 @@ HEX = re.compile(r"[0-9a-f]{64}")
 REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 
 
+class CheckpointStorageFull(ValueError):
+    """Local retention budget cannot accommodate this verified inventory."""
+
+
 def _durable_json(path: Path, data: Any) -> None:
     temporary = path.with_suffix(".tmp")
     with temporary.open("wb") as stream:
@@ -305,7 +309,7 @@ class CheckpointSync:
                     and HEX.fullmatch(alternate.name.rsplit("-", 1)[-1])):
                 shutil.rmtree(alternate)
         if self._usage() + total - existing > self.storage:
-            raise ValueError("checkpoint cache is at its storage limit")
+            raise CheckpointStorageFull("checkpoint cache is at its storage limit")
         staging.mkdir(mode=0o700, exist_ok=True)
         complete = 0
         for name in FILES:

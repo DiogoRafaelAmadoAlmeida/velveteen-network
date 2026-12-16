@@ -1,6 +1,7 @@
 """One real CPU generation on synthetic lessons. Only zome delivery and polling delays are simulated."""
 import base64
 from collections import defaultdict
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
@@ -15,7 +16,7 @@ from test_open_allocation import Conductor
 from test_open_registry import lab, trial
 from test_parallel_handover import Clock
 from test_sharded_discovery import MemoryIndex
-from velveteen import coordination, discovery, education, open_admission, parallel_network, scheduling
+from velveteen import coordination, discovery, education, open_admission, open_receipt, parallel_network, scheduling
 from velveteen.catalog import SPLITS
 from velveteen.checkpoint_sync import CHUNK_BYTES, CheckpointSync
 from velveteen.config import TrainingConfig
@@ -24,6 +25,7 @@ from velveteen.federation import create_contribution
 from velveteen.open_registry import OpenRegistry
 from velveteen.open_training import Allocation, OpenChannel, Review
 from velveteen.prefix_reduction import plan_slot, result_slot
+from scripts.ci.verify_open import check_receipt
 
 
 def submit(t, channel, parent, lease):
@@ -102,7 +104,8 @@ def test_four_reviewers_certify_nested_pages_and_activate_identical_weights(tria
         assert root["assigned"] == 3 and len(root["children"]) == 2
         with ThreadPoolExecutor(max_workers=4) as pool:
             assert list(pool.map(lambda a: a.certify(), reviewers.values())) == [root] * 4
-            prefixes = {submit(t, channel(a, k), parent, leases[a]) for a, k in trainers.items()}
+            workers = {a: channel(a, k) for a, k in trainers.items()}
+            prefixes = {submit(t, ch, parent, leases[a]) for a, ch in workers.items()}
             assert len(prefixes) == 3 and sum(p.startswith(t.first) for p in prefixes) == 2
             branches = {p[:i] for p in prefixes for i in range(len(p))}
             assert any(sum(p[:-1] == b for p in prefixes) == 2 for b in branches if b)
@@ -145,6 +148,32 @@ def test_four_reviewers_certify_nested_pages_and_activate_identical_weights(tria
             assert ch.registry.checked_training_state()["active"] == active
             installed.append((active["model_id"], active["weight_hash"], active["education"]))
         assert installed == [installed[0]] * 4
+        # Verify a path to the authenticated manifest after all intermediate
+        # tensors have left the reviewers. Never trust a bare approval label.
+        for agent, worker in workers.items():
+            book, _ = Allocation(worker, parent).mine()
+            proof = open_receipt.collect(worker, parent, book["spec"]["shard"])
+            local = json.loads((worker.root / "update" / "manifest.json").read_text())
+            expected = (agent, book["assignments"][agent]["id"], local["contribution_id"])
+            assert open_receipt.verify(record["manifest"], proof, *expected) == "included"
+            claim = dict(agent=agent, work=expected[1], contribution=expected[2])
+            report = dict(rounds=[dict(record=record, observations=[claim])])
+            saved = dict(model=record["manifest"]["model_id"], proof=proof)
+            assert check_receipt(report, saved, agent) == dict(generation=1, agent=agent, status="included")
+            with pytest.raises(ValueError, match="no observation"):
+                check_receipt(report, saved, parent["model_id"])
+            for change in (
+                lambda p: p["nodes"].pop(),
+                lambda p: p["nodes"][-1]["inputs"].reverse(),
+                lambda p: p["receipts"][0].update(id=parent["model_id"]),
+                lambda p: p["nodes"][-1]["result"].update(tensors=parent["model_id"]),
+            ):
+                bad = deepcopy(proof)
+                change(bad)
+                with pytest.raises(ValueError):
+                    open_receipt.verify(record["manifest"], bad, *expected)
+            with pytest.raises(ValueError, match="different local"):
+                open_receipt.verify(record["manifest"], proof, *expected[:2], parent["model_id"])
 
 
 def test_reviewer_does_not_retry_retired_root_after_final_quorum():
