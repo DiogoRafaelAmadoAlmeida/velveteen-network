@@ -174,11 +174,13 @@ class SyncPolicy:
         """Check for a newer certificate immediately before a local publication."""
         return self._walk(client, verified_parent, [], None if self.rounds else MAX_GENERATIONS)
 
-    def _walk(self, client, parent, known, limit):
+    def _walk(self, client, parent, known, limit, *, audit=False):
         history = []
         page = {}
         while limit is None or len(history) <= limit:
             depth = len(history)
+            if audit and depth == len(known):
+                return history
             votes: dict[bytes, tuple[dict[str, Any], dict[str, Any]]] = {}
             parent_id = parent["model_id"]
             if self.rounds and hasattr(client, "generation_page"):
@@ -229,3 +231,41 @@ class SyncPolicy:
             history.append(record)
             parent = record["manifest"]
         raise ValueError("generation history exceeds the supported depth")
+
+
+class LineagePoll:
+    """Reuse only an in-process verified prefix. No persisted hint establishes trust."""
+
+    def __init__(self, policy):
+        self.policy = policy
+        self.fingerprint = None
+        self.offset = 0
+
+    @staticmethod
+    def fingerprint_of(chain):
+        import hashlib
+        state = hashlib.sha256()
+        for row in chain:
+            state.update(canonical_json(row) + b"\n")
+        return state.digest()
+
+    def discover(self, client, known):
+        if not self.policy.education or "legacy" not in self.policy.education or len(known) < 24:
+            return self.policy.discover(client, known)
+        if self.fingerprint != self.fingerprint_of(known):
+            history = self.policy.discover(client, known)
+            self.offset = 0
+        else:
+            # Always check the latest 12 parents. Cycle over earlier certificates in
+            # 12-entry pages, without trusting the bridge to validate their votes.
+            boundary = len(known) - 12
+            start = self.offset % boundary
+            segment = known[start:min(boundary, start+12)]
+            base = known[start-1]["manifest"] if start else self.policy.seed
+            self.policy._walk(client, base, segment, None, audit=True)
+            tip = known[boundary-1]["manifest"]
+            suffix = self.policy._walk(client, tip, known[boundary:], None)
+            history = known[:boundary] + suffix
+            self.offset = (start + len(segment)) % boundary
+        self.fingerprint = self.fingerprint_of(history)
+        return history

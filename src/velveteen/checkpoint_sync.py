@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import collections
 import fcntl
+import heapq
 from hashlib import sha256
 import json
 import os
@@ -21,7 +22,7 @@ from safetensors import SafetensorError
 from .checkpoint import file_sha256, read_checkpoint_metadata
 from .dataset import canonical_json, sha256_bytes
 from .generations import ActiveModelRegistry, _id, model_identity, signing_record
-from .synchronization import IDENTITY_FIELDS, SyncPolicy
+from .synchronization import IDENTITY_FIELDS, SyncPolicy, LineagePoll
 
 CHUNK_BYTES = 256 * 1024
 MAX_BYTES = 128 * 1024 * 1024
@@ -99,6 +100,8 @@ class CheckpointSync:
             raise ValueError("invalid checkpoint synchronization limits")
         self.registry = registry
         self.policy = policy
+        self.poll = LineagePoll(policy)
+        self.provider_rotation = 0
         self.directory = directory.resolve()
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.registry.path.parent.mkdir(parents=True, exist_ok=True)
@@ -241,7 +244,13 @@ class CheckpointSync:
         self.authorized = {row["holochain_agent_pubkey"] for row in profiles.values()} - {own_agent}
         others = ((agent, row) for agent, row in profiles.items() if row["holochain_agent_pubkey"] != own_agent)
         # Validators are likely to have independently built copies. Replicas may also serve.
-        self.providers = dict(sorted(others, key=lambda row: (row[0] not in self.policy.members, row[0]))[:16])
+        if self.policy.education and "legacy" in self.policy.education:
+            salt = f"{own_agent}:{self.provider_rotation}".encode()
+            self.providers = dict(heapq.nsmallest(16, others, key=lambda row: (
+                row[0] not in self.policy.members, sha256(salt + row[0].encode()).digest())))
+            self.provider_rotation += 1
+        else:
+            self.providers = dict(sorted(others, key=lambda row: (row[0] not in self.policy.members, row[0]))[:16])
 
     def _advertise(self, run: Path, manifest: dict[str, Any]) -> None:
         if not self.provide or manifest["model_id"] in self.served:
@@ -365,7 +374,7 @@ class CheckpointSync:
                     raise ValueError("the selected rollback checkpoint failed verification")
                 self._status("paused", message="Local rollback is selected.")
                 return active
-        chain = self.policy.discover(client, known)
+        chain = self.poll.discover(client, known)
         if chain != known or not cache.exists():
             _durable_json(cache, chain)
         if not chain:

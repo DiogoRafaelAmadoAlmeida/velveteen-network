@@ -177,3 +177,53 @@ def test_operator_upgrade_and_lease_commands(lab, tmp_path):
     assert operate("verify", *args, "--agent", lab.agents[2], "--lease", lease)["role"] == "contributor"
     with pytest.raises(ValueError):
         operate("verify", *args, "--agent", lab.agents[3], "--lease", lease)
+
+
+def test_incremental_poll_checks_tip_and_rotating_old_conflicts(lab, tmp_path):
+    from velveteen.synchronization import LineagePoll
+    from test_checkpoint_sync import Votes
+    policy, _ = transitioned(lab, tmp_path)
+    chain, votes, parent = [], Votes(), policy.seed
+    for _ in range(50):
+        row = certificate(policy, parent, lab.keys, dict.fromkeys(policy.members, "validator"))
+        chain.append(row)
+        votes.add(**row)
+        parent = row["manifest"]
+    poll = LineagePoll(policy)
+    assert poll.discover(votes, chain) == chain
+    other = {**chain[0]["manifest"], "weight_hash": en.digest("conflicting weights")}
+    other["model_id"] = _model_id(other)
+    alt = [sign_approval(other, k, v["losses"], v["individual"]) for k,v in zip(lab.keys[:2], chain[0]["approvals"])]
+    votes.add(other, alt)
+    with pytest.raises(ValueError, match="conflicting"):
+        poll.discover(votes, chain)
+    chain[20]["manifest"]["education"]["tokens"] += 1
+    with pytest.raises(ValueError, match="progression"):
+        poll.discover(votes, chain)
+
+
+def test_rotating_bounded_provider_samples(lab, tmp_path):
+    from velveteen.checkpoint_sync import CheckpointSync
+    policy, _ = transitioned(lab, tmp_path)
+    service = CheckpointSync(lab.registry, policy, tmp_path/"cache")
+    offers = {a: {"holochain_agent_pubkey": a} for a in list(policy.members) + [en.digest(i) for i in range(200)]}
+    service.update_peers(offers, "self")
+    old = set(service.providers)
+    service.update_peers(offers, "self")
+    assert set(policy.members) <= old & set(service.providers)
+    assert len(service.providers) == len(old) == 16 and old != set(service.providers)
+
+
+def test_private_adaptive_allocation_preserves_interrupted_size(tmp_path):
+    from velveteen.learning import workload_steps
+    slow, fast = tmp_path/"slow", tmp_path/"fast"
+    slow.mkdir()
+    fast.mkdir()
+    measurement = tmp_path/"capacity.json"
+    measurement.write_text(json.dumps({"seconds_per_step": 5}))
+    assert workload_steps(tmp_path, slow, 12, 15) == 3
+    measurement.write_text(json.dumps({"seconds_per_step": .2}))
+    assert workload_steps(tmp_path, slow, 12, 15) == 3
+    assert workload_steps(tmp_path, fast, 12, 15) == 12
+    with pytest.raises(ValueError):
+        workload_steps(tmp_path, slow, 2, 15)

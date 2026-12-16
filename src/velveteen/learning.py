@@ -22,6 +22,23 @@ from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .peer_transport import _bundle_manifest, _profile_map, publish_contribution_bundle
 
 
+def workload_steps(root, parent, maximum, seconds):
+    """Freeze local sizing before fetching so a restart never reshapes a lesson."""
+    decision = parent / "allocation.json"
+    if decision.exists():
+        saved = read(decision)
+        if saved.get("version") != 1 or type(saved["steps"]) is not int or not 1 <= saved["steps"] <= maximum:
+            raise ValueError("restore the interrupted allocation within the configured step limit")
+        return saved["steps"]
+    recent = read(root / "capacity.json", {})
+    duration = recent.get("seconds_per_step")
+    size = maximum
+    if type(duration) in (float, int) and 0 < duration <= 3600:
+        size = min(maximum, max(1, int(seconds / duration)))
+    _durable_json(decision, {"version": 1, "steps": size})
+    return size
+
+
 class _PauseMarker:
     def __init__(self, path: Path):
         self.path = path
@@ -506,7 +523,8 @@ class Learning:
             self.stats.update(dataset=RESOURCES[key]["title"], group=RESOURCES[key]["subject"],
                               stream=stream, cache_bytes=sum(p.stat().st_size for p in self.cache.rglob("*") if p.is_file()),
                               authorization="Validator" if self.validator else "Checking membership",
-                              windows=self.steps * self.batch, assigned_source=key)
+                              windows=read(self.root/active["model_id"][7:]/"allocation.json",
+                                           {"steps": self.steps})["steps"] * self.batch, assigned_source=key)
             if self.lease_epoch == enrollment.epoch(self.education, active["generation"]):
                 self.stats["authorization"] = f"Authorized · epoch {self.lease_epoch}"
 
@@ -523,7 +541,12 @@ class Learning:
         if (root/"ineligible").exists():
             self._status("ineligible", message="Local update failed independent evaluation. Waiting for a new parent.")
             return False
-        plan = assignment(self.education, active, self.agent, self.steps, self.batch, lease=self.lease)
+        adaptive = self.education["version"] == enrollment.VERSION
+        steps = (workload_steps(self.root, root, self.steps,
+                                min(self.training_timeout * .75, self.policy.rounds.collection_seconds))
+                 if adaptive else self.steps)
+        self.stats["windows"] = steps * self.batch
+        plan = assignment(self.education, active, self.agent, steps, self.batch, lease=self.lease)
         base = Path(active["run"])
         losses = None
         if not local.exists():
@@ -560,12 +583,15 @@ class Learning:
                 elapsed = max(0.001, time.monotonic()-started)
                 processed = step * width
                 entry = {"stage": plan["stage"], "dataset": data.manifest["dataset_id"], "processed": processed,
-                         "targets": targets, "complete": step == self.steps, "seen": seen if step == self.steps else [],
+                         "targets": targets, "complete": step == steps, "seen": seen if step == steps else [],
                          "available": available, "offset": plan["offset"]}
                 _durable_json(report, entry)
+                if adaptive and step == steps and processed > previous:
+                    _durable_json(self.root/"capacity.json", {"version": 1,
+                        "seconds_per_step": elapsed * width / (processed-previous)})
                 self.stats.update(processed=total+processed, rate=max(0,processed-previous)/elapsed,
                                   cpu=100*(time.process_time()-cpu)/elapsed, rss=_process_rss_mib(),
-                                  temperature=temperature(), step=step, steps=self.steps)
+                                  temperature=temperature(), step=step, steps=steps)
                 self._status("training", message="Learning " + CURRICULUM[plan["stage"]]["title"].lower())
                 if (self.stats["temperature"] or 0) >= self.thermal_limit:
                     raise InterruptedError("thermal limit")
@@ -593,9 +619,9 @@ class Learning:
                 create_contribution(base_run=base, dataset_dir=self.cache, identity_path=self.identity,
                     output_dir=local, network_parent_id=active["model_id"], cancel=cancel,
                     training_deadline=time.monotonic()+self.training_timeout, agent_name="Velveteen education v2" if "reader" in plan else "Velveteen education v1",
-                    training_config=TrainingConfig(steps=self.steps, batch_size=self.batch, num_threads=self.threads,
-                        learning_rate=5e-5, grad_clip=0.5, eval_interval=self.steps, eval_batches=1,
-                        checkpoint_interval=min(20, self.steps)),
+                    training_config=TrainingConfig(steps=steps, batch_size=self.batch, num_threads=self.threads,
+                        learning_rate=5e-5, grad_clip=0.5, eval_interval=steps, eval_batches=1,
+                        checkpoint_interval=min(20, steps)),
                     lesson=lesson, resume_dir=resume, report_step=record, before_sign=check)
             except ValueError:
                 if not (root / "ineligible").exists():

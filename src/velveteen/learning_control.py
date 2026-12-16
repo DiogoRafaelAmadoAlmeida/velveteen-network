@@ -155,7 +155,9 @@ class LearningControl:
                     stats.pop("withheld", None)
                 stats.update(dashboard_progress(state))
                 stats.update(latest_verified=sync.get("latest_generation"), sync=sync.get("status"),
-                             providers=len(sync.get("available_providers") or []))
+                             providers=len(sync.get("available_providers") or []),
+                             last_sync=sync.get("last_successful_sync"), sync_bytes=sync.get("transferred_bytes"),
+                             disk_bytes=sync.get("storage_bytes"))
         return {"id": pref.get("id"), "status": "running" if enabled or busy else "cancelled",
                 "enabled": enabled, "phase": phase, "message": message, "worker_online": online,
                 "duration": int(max(0, time.time()-pref["since"])) if enabled else 0,

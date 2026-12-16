@@ -1251,8 +1251,10 @@ def run_peer_node(
                     own_profile = {**refreshed, "action_hash": published["action_hash"]}
                 if synchronization is not None:
                     synchronization.update_peers(discovered, own_holochain_agent, own_agent_id)
+                sampled = (synchronization and synchronization.policy.education
+                           and "legacy" in synchronization.policy.education)
                 connected = _connected_agents(
-                    profiles=discovered,
+                    profiles=synchronization.providers if sampled else discovered,
                     trusted_agent_ids=trusted_agent_ids,
                     own_agent_id=own_agent_id,
                     open_network=open_network or synchronization is not None,
