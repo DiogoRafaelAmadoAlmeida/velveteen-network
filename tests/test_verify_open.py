@@ -75,6 +75,38 @@ def test_native_continuous_linux_replay_and_stop_observations():
     assert summary["final_weight_hash"] == "sha256:c1c9d73119d598559469f8754e7f62938749c488228e83fb1176c47746ac9d34"
 
 
+def test_native_growth_replays_both_certificates_and_matches_post_run_audit():
+    from scripts.ci.verify_open import DEFAULT
+    pin = "sha256:ef4f951d70cc11d56b40b7cca49812f28bc6f5a3d780db38a8e9e2e3251e20b1"
+    report = load(DEFAULT.with_name("growth.json"))
+    summary = verify(report, pin=pin)
+    assert summary["reported_stops"] == 9 and summary["reported_conductors"] == 15
+    assert summary["reported_late_joiners"] == 5 and summary["reported_inherited_bytes"] == 497_885
+    assert [r["incorporated"] for r in summary["rounds"]] == [4, 9]
+    assert summary["final_weight_hash"] == "sha256:c35b81a52a96a7695d3714c712b42492f81479a3e338435b2e0981885ed02682"
+    # Check consistency only. A public file cannot reproduce the numerical
+    # audit without each retained local receipt, signed update and checkpoint.
+    checked = load(DEFAULT.with_name("growth-audit.json"))
+    assert checked["original_pin"] == pin and summary["approved_inputs"] == checked["approved_inputs"] == 39_936
+    for row, metrics, obs in zip(checked["rounds"], summary["rounds"], report["rounds"], strict=True):
+        assert row["weight_hash"] == metrics["weight_hash"] and row["generation"] == metrics["generation"]
+        assert row["verified_updates"] == metrics["incorporated"] == row["individual_loss_pairs"]
+        assert row["aggregate_loss_pairs"] == 1 and row["flat_byte_equal_tensors"] == 15
+        assert metrics["observed_overlap"]["peak_groups"] == metrics["incorporated"]
+        assert max(r["first_step_ns"] for r in obs["observations"]) < min(r["last_step_ns"] for r in obs["observations"])
+
+
+def test_native_hosted_growth_replays_two_late_installations_and_both_cohorts():
+    from scripts.ci.verify_open import DEFAULT
+    pin = "sha256:94ef8b28f269b9eea4a0a85d122cfb05eeb56d8172b67d679d27072ca9576b55"
+    summary = verify(load(DEFAULT.with_name("hosted-growth.json")), pin=pin)
+    assert summary["reported_stops"] == 6 and summary["reported_conductors"] == 12
+    assert summary["reported_late_joiners"] == 2 and summary["reported_inherited_bytes"] == 199_154
+    assert summary["approved_inputs"] == 30_720 and summary["incorporated"] == 10
+    assert [(r["incorporated"], r["observed_overlap"]["peak_groups"]) for r in summary["rounds"]] == [(4, 4), (6, 6)]
+    assert summary["final_weight_hash"] == "sha256:6b10d15b086da87c20e82203c3d2f6a776ce2667fae0d6915d12e54430094992"
+
+
 def test_growth_report_checks_v1_inheritance_and_no_retroactive_contributions(trial):
     from scripts.ci.open_report import extract
     actors = {a: dict(agent=a, role="review", rounds=[]) for a in trial.reviewers}

@@ -2,7 +2,18 @@
 
 ## Sharded open training
 
-The [new evidence and acceptance report](OPEN_TRAINING.md) separates three measurements. The [first native prefix](evidence/open-prefix-v1/native.json) records four accepted CPU lessons in four groups, including overlap on a ten-conductor Linux host. The [continuous Linux trial](evidence/open-prefix-v1/continuous.json) reached V2, with three then four overlapping trainers and four logged Stops. The [offline experiment](evidence/open-prefix-v1/offline-cpu-65.json) incorporated 65 local updates on two training processes and checked all 15 tensors against a flat reference. The [streaming stress test](tests/test_open_schedule.py) processed 10,240 signed synthetic offers without network transfers or learning. These populations cannot be added or used to infer a speedup. The paired runs below used the earlier single-window charter.
+The [local growth trial](evidence/open-prefix-v1/growth.json) expanded from 10 to 15 Holochain conductors on one Linux laptop. The first generation incorporated four updates and the second incorporated nine. Five fresh trainers inherited 497,885 artifact bytes in total. V2 assigned three learners each to Alice, McGuffey and Aesop. All nine trainer intervals intersected for 215.36 ms. All nine learners and four reviewers installed the same approved V2.
+
+| Generation | Accepted / assigned | Work reviews by reviewer | Shared interval for all trainers | At least two groups training | Approved positions | Reading / knowledge loss after |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| V1 | 4 / 4 | 2, 3, 1, 2 | 394.16 ms | 1.120 s | 12,288 | 5.547123 / 5.556467 |
+| V2 | 9 / 9 | 5, 3, 5, 5 | 215.36 ms | 1.349 s | 27,648 | 5.520459 / 5.532148 |
+
+The study started at 5.571143 / 5.577799. The 156 optimizer steps covered 39,936 positions in 1,831.912 seconds from sandbox startup through the measurement period, or **78,481 approved positions per hour**. The second round included five staggered conductor launches. First-to-last installation among learners took 41.02 s for V1 and 38.20 s for V2. The [offline audit](evidence/open-prefix-v1/growth-audit.json) reproduced each update's loss pair, both aggregate loss pairs and all checkpoint tensors. This trial and the hosted one used different machines under different loads. The rates cannot establish a causal speedup.
+
+The [hosted growth trial](evidence/open-prefix-v1/hosted-growth.json) on Linux at `8019481` grew from four to six approved updates and from four to six overlapping trainers on the same host. Two new cells received 199,154 V1 artifact bytes in total. V1 and V2 recorded overlapping work in at least two groups for 0.157 and 0.282 seconds respectively. All six trainers recorded Stop. The two generations processed 30,720 approved positions in 922.941 seconds including startup, admission and shutdown waits, or **119,826 approved positions per hour**. Provisioning new cells, discovery, lead times and evaluation dominate this small model. This experiment measured cohort growth inside one lineage. A controlled speed comparison still requires equal workloads and comparable devices.
+
+The [acceptance report](OPEN_TRAINING.md) also covers the [first native prefix](evidence/open-prefix-v1/native.json) with four accepted CPU lessons in four groups on a ten-conductor Linux host. The [continuous Linux trial](evidence/open-prefix-v1/continuous.json) reached V2, with three then four overlapping trainers and four logged Stops. The [offline experiment](evidence/open-prefix-v1/offline-cpu-65.json) incorporated 65 local updates on two training processes and checked all 15 tensors against a flat reference. The [streaming stress test](tests/test_open_schedule.py) processed 10,240 signed synthetic offers without network transfers or learning. These populations cannot be added or used to infer a speedup. The paired runs below used the earlier single-window charter.
 
 ## Measured schema 5 training on Linux
 

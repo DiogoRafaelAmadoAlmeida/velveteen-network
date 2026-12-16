@@ -1,0 +1,23 @@
+{
+  "scope": "post_run_private_artifacts",
+  "original_pin": "sha256:ef4f951d70cc11d56b40b7cca49812f28bc6f5a3d780db38a8e9e2e3251e20b1",
+  "approved_inputs": 39936,
+  "rounds": [
+    {
+      "generation": 1,
+      "verified_updates": 4,
+      "flat_byte_equal_tensors": 15,
+      "individual_loss_pairs": 4,
+      "aggregate_loss_pairs": 1,
+      "weight_hash": "sha256:c5103466bb7c382b9e404dd426ab515c78fe7a1fb8ed652f4bc6df3feceb6bab"
+    },
+    {
+      "generation": 2,
+      "verified_updates": 9,
+      "flat_byte_equal_tensors": 15,
+      "individual_loss_pairs": 9,
+      "aggregate_loss_pairs": 1,
+      "weight_hash": "sha256:c35b81a52a96a7695d3714c712b42492f81479a3e338435b2e0981885ed02682"
+    }
+  ]
+}
