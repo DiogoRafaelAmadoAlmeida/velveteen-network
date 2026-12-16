@@ -25,7 +25,7 @@
 | 7 · Validation committees | Partially implemented | [Authorized shadow review](DISTRIBUTED_VALIDATION.md), 12 test keys and nine independent CPU evaluations. No live authority transfer or replacement policy. |
 | 8 · Hierarchical aggregation | Partially implemented | [Flat and counted tree](HIERARCHICAL_AGGREGATION.md) matched exactly on three real deltas. Remote intermediate sums and replacement remain. |
 | 9 · Parallel training groups | Partially implemented | Concurrent peer workers used different streams. Controlled specialist arms ran serially. No independently scheduled network subgroups. |
-| 10 · Balancing | Partially implemented | Local timing adapts the step count. Retries retain it. Less advanced streams are preferred. No device-aware global reassignment after failure. |
+| 10 · Balancing | Partially implemented | Local timing adapts the step count. Retries retain it. A [paired simulation](NETWORK_BENCHMARKS.md#lesson-distribution-after-dropout) measured returns to abandoned streams. No guaranteed device-aware reassignment. |
 | 11 · Cumulative intelligence | Partially implemented | Signed weights and curriculum converge. Durable skill improvement across generations remains unproven. |
 | 12 · Checkpoint distribution | Partially implemented | Latest-only inheritance and bounded providers. A schema 4 fault-injection test resumed after provider loss, rejected corruption and completed from a third provider. Forced live failover and large-scale replication remain unverified. |
 | 13 · Scalability | Partially implemented | Bounded repeated polling, sampled probes and streaming sums. Global profile and contribution reads, cold replay and the two voters still limit growth. |

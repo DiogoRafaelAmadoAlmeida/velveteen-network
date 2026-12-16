@@ -57,6 +57,7 @@ def verify_training(network):
             or local["processed"] != windows * tip["architecture"]["context_length"]):
         raise ValueError("late lesson differs from certified assignment")
     print("V3 inputs", education["tokens"], "late reader", late_plan["reader"], "weights", tip["weight_hash"])
+    return tip
 
 
 def verify_reviews(reviews, readers, sources):
@@ -89,8 +90,21 @@ def verify(root):
     verify_reviews(load("reviews.json"), readers, set(SPLITS))
     if (root/"nine-grants.json").is_file():
         verify_control(load("nine-grants.json"))
-    if (root/"training.json").is_file():
-        verify_training(load("training.json"))
+    trial = load("training.json")
+    tip = verify_training(trial)
+    metrics = load("metrics.json")
+    if metrics["model_id"] != tip["model_id"]:
+        raise ValueError("counters refer to another trial")
+    if __package__:
+        from .growth_metrics import allocation
+    else:
+        from growth_metrics import allocation
+    policy = SyncPolicy.parse(trial["policy"])
+    expected = [allocation(policy.education, loss, balanced=paired)
+                for loss in (.1, .3, .5) for paired in (False, True)]
+    if metrics["simulation_only"] != expected:
+        raise ValueError("could not reproduce the paired workload simulation")
+    print("Replayed six simulated lesson allocation conditions.")
     if (root/"committee.json").is_file():
         verify_reviews(load("committee.json"), readers, {"pg-reader-14668"})
 

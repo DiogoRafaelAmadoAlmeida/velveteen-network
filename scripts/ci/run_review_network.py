@@ -64,7 +64,18 @@ def run(root, port, seed, study):
             # Independent sandboxes take turns on this host. The fourth member remains offline.
             reviewer = Node(root/f"reviewer-{i}", port+4+i*2, net, reserved=key)
             nodes.append(reviewer)
-            authorized, _, _ = wait("review authority", lambda: cm.discover(reviewer.client, network), 480)
+            def discover_authority():
+                return cm.discover(reviewer.client, network)
+
+            try:
+                authorized, _, _ = wait("review authority", discover_authority, 120)
+            except TimeoutError:
+                # A sandbox can join before its native relay is reachable. Reconnect
+                # that same cell once, preserving its key and all signing decisions.
+                print("Reconnecting isolated reviewer", i+1, flush=True)
+                reviewer.disconnect()
+                reviewer.reconnect()
+                authorized, _, _ = wait("review authority after reconnect", discover_authority, 360)
             losses = evaluate_individual(seed, fixture, parent["model_id"], holdouts,
                          manifest["agent_id"], cid, network.rounds.max_update_norm, network.rounds.min_improvement)
             cm.publish_review(reviewer.client, authorized, parent, cid, digest(losses), reviewer.key)

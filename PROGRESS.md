@@ -22,6 +22,8 @@ Delivery at `df3a646` — public [Pages](https://github.com/DiogoRafaelAmadoAlme
 
 Additional regression — 90 Linux tests passed, one Apple Silicon-only skip in 26.34 s. Both Node tests, dashboard syntax, historical V1–V3 and both schema 4 trial signatures passed. The new fault-injection test lost one provider, rejected a corrupt next chunk, resumed on a third and verified identical curriculum without fetching a verified chunk twice.
 
+After `c4549da`, the six paired dropout simulations reproduce from the signed trial policy. Two-choice scheduling balanced streams more evenly but increased overlapping windows. A first Holochain review sandbox failed closed when its first reviewer could see no charter. The harness now permits one same-cell reconnect. The initial hosted Linux job passed all unit, onboarding and syntax checks. GitHub cancelled the Mac job before allocation after 15 minutes, reporting hosted arm64 capacity constraints. The dependent exchange did not run.
+
 ## Previous continuous education handoff
 
 Continuous decentralized education is implemented in [9e8d5da](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/9e8d5da34072543a653667cc5438f548d5dc1795) on `main`, following `adb842e`. See [operator setup](CONTINUOUS_EDUCATION.md), [design](ARCHITECTURE.md#continuous-education-and-trust-policy-schema-3), [measured language results](LANGUAGE_DEVELOPMENT.md#approved-network-trial) and [public evidence](evidence/continuous-education-v1/). The original pilot remains a separate network. No production migration, replacement checkpoint or login service was installed.
