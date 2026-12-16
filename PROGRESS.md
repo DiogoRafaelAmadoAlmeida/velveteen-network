@@ -8,7 +8,7 @@ The language-acquisition pilot is implemented in the existing `main` checkout. I
 
 ### Checkout and preserved state
 
-- The project was at handoff commit `a401d0b4f9268f206530eefcf5c08d749dc9bfe3`. Implementation is committed as `c9559a784238c6b609e0abf7069f8f4253c3ca35` on `main`, tracking the existing `origin` repository. A documentation-only commit updates this handoff.
+- The project was at handoff commit `a401d0b4f9268f206530eefcf5c08d749dc9bfe3`. The implementation is committed as `c9559a784238c6b609e0abf7069f8f4253c3ca35`, with subsequent handoff updates on `main` tracking the existing `origin` repository.
 - The prior automatic decentralized-contribution milestone and its recorded Linux and native macOS acceptance results remain intact. The implementation uses the same checkout and does not replace those results.
 - No Holochain conductors or existing services were started, stopped or reconfigured. The seed checkpoint, local identities, signed policies, registries, training history, runtime data and network contributions were not modified by the language experiment. Raw public-domain downloads and experimental full checkpoints remain in ignored local work and artifact directories.
 - The existing two-validator approval threshold, model publication process and decentralized architecture remain unchanged. The new educational model has not been published, approved or activated.
@@ -23,7 +23,7 @@ The language-acquisition pilot is implemented in the existing `main` checkout. I
 
 ### Experiment results
 
-The from-scratch experimental model has 5,263,360 parameters, six decoder blocks, a 256-wide embedding, a 128-token context and a 2,048-token chat vocabulary. It used float32 on a Linux Intel Core i7-7500U with two physical cores and two CPU threads. The project's i7-7600U was not directly benchmarked. This language code has not yet run on a hosted Apple Silicon runner or a physical Apple Silicon participant device.
+The from-scratch experimental model has 5,263,360 parameters, six decoder blocks, a 256-wide embedding, a 128-token context and a 2,048-token chat vocabulary. It used float32 on a Linux Intel Core i7-7500U with two physical cores and two CPU threads. The project's i7-7600U was not directly benchmarked. The hosted Apple Silicon workflow passed the platform test suite, but the language experiment and performance benchmark have not been run on an Apple Silicon runner or participant device.
 
 | Phase | Training | Independent Wizard holdout | Answer and retention checks |
 | --- | --- | --- | --- |
@@ -40,7 +40,8 @@ The measurements are early baselines from one English novel, one public literary
 - The full Python suite passed 51 tests with one platform-specific skip. The temporary loopback HTTP tests were run with the local-socket permission that the sandbox blocks.
 - The Holochain client Node suite passed both tests. Dashboard JavaScript syntax, Python compile checks, CLI curriculum listing, `git diff --check`, HTML internal links, and shell syntax in both onboarding guides passed.
 - The language-lab sections in `docs/index.html` and `docs/macos.html` are byte-identical. The staged content was checked for credentials and machine-specific absolute paths.
-- Push of commits `c9559a7` and this handoff update triggers the existing native Linux and Apple Silicon workflow. Those new hosted runs are pending and should be checked after publication.
+- The [native platform and peer-exchange workflow](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49687144784) passed on Linux x86_64 and native Apple Silicon ARM64, including the learning-lineage comparison. Both platform jobs passed the 51-test Python suite with one platform-specific skip, the Holochain client tests and the network integration drills.
+- The [onboarding Pages workflow](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49687144891) also passed. These hosted checks validate the code and network integration. They do not measure language quality or Apple Silicon training speed.
 
 ### Recommended next milestone
 
