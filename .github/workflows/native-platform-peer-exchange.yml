@@ -92,6 +92,7 @@ jobs:
           .venv/bin/python -c 'from velveteen.education import CATALOG; assert len(CATALOG["lessons"]) == 7'
           .venv/bin/python scripts/language/education_material.py artifacts/education-evaluation
           .venv/bin/python scripts/ci/verify_education_evidence.py
+          .venv/bin/python scripts/ci/verify_growth.py
           .venv/bin/python -m pytest tests/test_education_onboarding.py tests/test_continuous_education.py
 
       - name: Run unit tests including the native Apple Silicon check

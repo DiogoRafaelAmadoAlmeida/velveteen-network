@@ -1,0 +1,61 @@
+# Growth milestone acceptance report
+
+**Research implementation, no live deployment.** The existing pilot, original validator keys, model, tokenizer, optimizer history and educational progress are unchanged. No new peer protocol or centralized service was introduced. [Holochain is the sole participant communication mechanism](ARCHITECTURE.md#permanent-holochain-communication-boundary). This report distinguishes activation evidence, offline arithmetic and demand projections.
+
+## Measured boundaries
+
+- **Genuine learning.** Five educational peers on a single Linux host converged on V3 in the compact trial. Four trained for the final parent. A second late joiner synchronized without training. V1, V2 and V3 incorporated 3, 3 and 4 updates, totaling 30,720 approved input positions. [Signed generations](evidence/growth-v1/network.json) record the same final weight hash for all five. The previous [schema 3 SFT trial](LANGUAGE_DEVELOPMENT.md#approved-network-trial) reached V3 with 21,504 approved inputs. The separate [earlier schema 2 test](PROGRESS.md#nine-trained-generations-on-independent-linux-conductors) trained nine consecutive generations. A historical V101 experiment trained only its final step after 100 synthetic ancestors.
+- **New identities.** The compact network started with two validators and one contributor. A previously unknown key joined after V2, inherited its curriculum without installing V1 weights, used the dashboard's loopback start action, downloaded and verified McGuffey (121,639 bytes), trained 3,072 input positions and published while one validator service was interrupted. After recovery both validators included it in V3. The second newcomer inherited V3. Stop was confirmed on all learners. The run lasted 802.83 seconds. The harness called the dashboard endpoint directly. The earlier browser-closure test was on schema 3.
+- **Control traffic.** The first training trial used local fixtures for transition and grant preparation and Holochain for proof discovery and model exchange. The separate [four-conductor drill](evidence/growth-v1/coordination.json) posted both endorsements, an application, a grant and a nonrenewal through the synchronization hApp. The applicant checked the grant at parent 31 and its expiry at 32. The fixture did not train 32 generations. Automated tests authorized 12 concurrent unique requests plus retries and rejected the next request at a configured quota.
+- **Scale.** [Synthetic signed V10,000](NETWORK_BENCHMARKS.md) took 44.27 seconds for the initial local check and 5.44 seconds unchanged. The largest demand simulation modeled one million participants. V100,000 and V1,000,000 storage values are projections. No public Holochain service was load-tested.
+- **Language.** [The controlled study](LANGUAGE_DEVELOPMENT.md#controlled-reader-comparison) used Alice, McGuffey and Aesop. Mixed training improved held-out Wizard bits per byte to 3.2354 from 3.2428 for Alice-only training. Exact answers remained 0/70. Some subjects regressed. Neither increased training inputs nor agreement on weights establishes intelligence.
+
+## Objective ledger
+
+| Objective | Classification | Evidence and remaining limits |
+| --- | --- | --- |
+| 0 · Resume and architecture audit | Implemented and experimentally verified | [Baseline and decisions](SCALABILITY.md) recorded before protocol work. Live data stayed untouched. |
+| 1 · CPU-first model and Holochain boundary | Implemented and covered by automated tests | Permanent instructions, historical signature replay, loopback and onboarding tests. No pretrained model or external inference. |
+| 2 · Dynamic enrollment | Partially implemented | Joint transition, delegated grants, expiration, renewal, issuer budgets, binding and nonrenewal. No fixed member list for new applicants. Human vetting, issuer availability, identity grinding and delayed revocation remain. |
+| 3 · Continuous internet lessons | Implemented and experimentally verified | Signed late update with a fresh download. Requires consent, authorization, a reachable source or cache and validation quorum. |
+| 4 · Approved sources | Partially implemented | [Three texts from one provider](INTERNET_EDUCATION.md). Other publishers, revision-specific licensing and catalog rotation remain. |
+| 5 · Curriculum and language | Partially implemented | Seven stages, replay and retention checks. No reliable comprehension, instruction following, conversation or promotion demonstrated. |
+| 6 · Distributed educational work | Partially implemented | Assignment v2 and 24 deterministic streams, overlap-aware cursor advancement. No exclusive scheduling or global coverage guarantee. |
+| 7 · Validation committees | Partially implemented | [Authorized shadow review](DISTRIBUTED_VALIDATION.md), 12 test keys and nine independent CPU evaluations. No live authority transfer or replacement policy. |
+| 8 · Hierarchical aggregation | Partially implemented | [Flat and counted tree](HIERARCHICAL_AGGREGATION.md) matched exactly on three real deltas. Remote intermediate sums and replacement remain. |
+| 9 · Parallel training groups | Partially implemented | Concurrent peer workers used different streams. Controlled specialist arms ran serially. No independently scheduled network subgroups. |
+| 10 · Balancing | Partially implemented | Local timing adapts the step count. Retries retain it. Less advanced streams are preferred. No device-aware global reassignment after failure. |
+| 11 · Cumulative intelligence | Partially implemented | Signed weights and curriculum converge. Durable skill improvement across generations remains unproven. |
+| 12 · Checkpoint distribution | Partially implemented | Latest-only weight inheritance, bounded providers, integrity, bandwidth and partial resume. Large-population replication and forced schema 4 provider loss remain unverified. |
+| 13 · Scalability | Partially implemented | Bounded repeated polling, sampled probes and streaming sums. Global profile and contribution reads, cold replay and the two voters still limit growth. |
+| 14 · Fault recovery | Partially implemented | Validator service restart and delayed contribution recovery. Partition healing, issuer outage and multi-day churn need further trials. |
+| 15 · Safety, privacy and quality | Partially implemented | Pinned public HTTPS sources, integrity, text filters and disjoint holdouts. No proof against poisoning, privacy leakage or collusion. |
+| 16 · Continuous and offline operation | Partially implemented | Persistent consent, cached lessons and restart recovery. Fully disconnected training and later reconciliation remain open. |
+| 17 · Dashboard | Partially implemented | Existing controls, enrollment, sampled reachability, assignments, retention, caches, approvals and worker resources. No comprehensive network traffic meter. |
+| 18 · Resource efficiency | Partially implemented | Thread, batch, memory, disk, temperature and transfer bounds. Duration, shared-host contention and long-lived journal growth remain risks. |
+| 19 · Education versus search | Implemented and covered by automated tests | Catalog-bound acquisition only. No chat-triggered browsing, chat training or external model API. |
+| 20 · Large population stress | Experimentally simulated | 18 demand scenarios through one million at 10%, 30% and 50% disconnection. No measured million-peer throughput. |
+| 21 · End-to-end acceptance | Partially implemented | Real late join, inheritance, approved work, validator restart and stop. Unattended device-level, browser and source-failure combinations remain. |
+| 22 · Scientific comparison | Partially implemented | Equal input budgets and common SFT seed. Different supervised masks, one run, no per-arm network cost or physical parallel speedup. |
+| 23 · Versioning and continuity | Partially implemented | Signed schema 3 to 4 boundary, protected historical verification and staged consent. Further changes require a safe authorized transition. |
+| 24 · Documentation and delivery | Partially implemented | [Operator steps](DYNAMIC_ENROLLMENT.md), platform pages, scripts and [handoff](PROGRESS.md#session-handoff). Native hosted and participant-owned machines are separate checks. |
+| 25 · Phased implementation | Partially implemented | Recoverable commits and evidence. Remaining network-scale phases require additional protocol work. |
+| 26 · Acceptance report | Implemented and covered by automated tests | Signed results replay with the command below. Timing, environment and observations are reported separately from signatures. |
+
+## Verify or repeat
+
+Use an activated checkout with the installed client and existing Holochain tools. The first two commands are offline. Real drills require unused local ports, new private directories, disposable network settings and working Holochain infrastructure. Each command creates its own sandbox. Never point one at a live registry. The training drill also needs verified [reader splits](INTERNET_EDUCATION.md#reproduce-the-offline-comparison). Fresh identities change assignments, timing and weight hashes.
+
+```sh
+python scripts/ci/verify_education_evidence.py
+python scripts/ci/verify_growth.py
+python scripts/ci/run_coordination.py --root work/new-admission --port 32260 --applicants 9
+python scripts/ci/run_enrollment.py --root work/new-enrollment --port 32500 --alice "${ALICE:?}" --readers "${READERS:?}"
+python scripts/ci/run_review_network.py --root work/new-review --port 32700 --seed "${SFT:?}" --study "${STUDY:?}"
+```
+
+The verifiers authenticate public certificates and compare recorded measurements. They cannot reconstruct a training run from signatures, prove how many independent people participated, or authenticate operating-system timings. Private signing material, identities' local journals, raw downloads and weights stay outside Git.
+
+## Next milestone
+
+Build and exercise **paged Holochain profile and application indexes plus signed admission windows** before increasing the round size. Retain the current hApp for compatibility tests. Measure high-churn replay and saturation in an isolated Holochain environment. Then test remote counted aggregation, committee availability and rollback on independent hosts. Keep both original approvals until an explicit, independently tested and cryptographically authorized transition exists.

@@ -1,0 +1,493 @@
+{
+  "seed": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+  "catalog": "sha256:edd0e7591542f289639a13a37c1a074ce86dca66955dfa6e25bce647e231382c",
+  "datasets": {
+    "pg-alice-11": "sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c",
+    "pg-reader-14668": "sha256:d8588bcf994f15b83f9a4ab43e5e1072f50f0fd236799c2e456e49a49c2b410b",
+    "pg-aesop-21": "sha256:99873dc06bb334dd69c8e7a1bf913083410f2f8c1629f632e76df028fa8c5dec"
+  },
+  "per_arm_inputs": 9216,
+  "configuration_per_group": {
+    "steps": 12,
+    "batch_size": 2,
+    "gradient_accumulation": 1,
+    "learning_rate": 5e-05,
+    "min_lr_ratio": 0.1,
+    "warmup_steps": 2,
+    "weight_decay": 0.01,
+    "grad_clip": 0.5,
+    "eval_interval": 12,
+    "eval_batches": 4,
+    "checkpoint_interval": 12,
+    "seed": 17,
+    "num_threads": 1
+  },
+  "approved_inputs": 0,
+  "baseline": {
+    "exact": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "development_answers": [
+      {
+        "nll": 6.9488245292946145,
+        "targets": 27
+      },
+      {
+        "nll": 6.779443359375,
+        "targets": 40
+      },
+      {
+        "nll": 5.752813279628754,
+        "targets": 48
+      },
+      {
+        "nll": 6.866121821933323,
+        "targets": 54
+      },
+      {
+        "nll": 7.202140163730931,
+        "targets": 37
+      },
+      {
+        "nll": 8.188494466966198,
+        "targets": 31
+      },
+      {
+        "nll": 7.516343492450136,
+        "targets": 33
+      }
+    ],
+    "losses": {
+      "Alice": {
+        "tokens": 8576,
+        "mean_negative_log_likelihood": 6.770346940453373,
+        "perplexity": 871.6142397792628,
+        "utf8_bytes": 29899,
+        "bits_per_byte": 2.8016480189781108
+      },
+      "Wizard": {
+        "tokens": 14720,
+        "mean_negative_log_likelihood": 6.710720228112263,
+        "perplexity": 821.1618503710641,
+        "utf8_bytes": 43452,
+        "bits_per_byte": 3.2797573305273127
+      },
+      "reading": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.58480978012085,
+        "perplexity": 724.0133128426326,
+        "utf8_bytes": 972,
+        "bits_per_byte": 2.5020240105290523
+      },
+      "knowledge": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.490350723266602,
+        "perplexity": 658.7543631864653,
+        "utf8_bytes": 952,
+        "bits_per_byte": 2.5179419971998183
+      }
+    },
+    "rss_mib": 287.17578125
+  },
+  "elapsed": 387.8125543589704,
+  "cpu_seconds": 306.414507883,
+  "output_bytes": 231967432,
+  "A": {
+    "exact": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "development_answers": [
+      {
+        "nll": 6.952265916047273,
+        "targets": 27
+      },
+      {
+        "nll": 6.866386890411377,
+        "targets": 40
+      },
+      {
+        "nll": 6.024359504381816,
+        "targets": 48
+      },
+      {
+        "nll": 6.8843578762478295,
+        "targets": 54
+      },
+      {
+        "nll": 7.0959432447278825,
+        "targets": 37
+      },
+      {
+        "nll": 8.139710395566878,
+        "targets": 31
+      },
+      {
+        "nll": 7.45215080723618,
+        "targets": 33
+      }
+    ],
+    "losses": {
+      "Alice": {
+        "tokens": 8576,
+        "mean_negative_log_likelihood": 6.674281077598458,
+        "perplexity": 791.7780222541659,
+        "utf8_bytes": 29899,
+        "bits_per_byte": 2.761894851714149
+      },
+      "Wizard": {
+        "tokens": 14720,
+        "mean_negative_log_likelihood": 6.635192456452743,
+        "perplexity": 761.425592990929,
+        "utf8_bytes": 43452,
+        "bits_per_byte": 3.242844338428343
+      },
+      "reading": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.457685947418213,
+        "perplexity": 637.5839453972803,
+        "utf8_bytes": 972,
+        "bits_per_byte": 2.45372088677099
+      },
+      "knowledge": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.36721658706665,
+        "perplexity": 582.4344151400516,
+        "utf8_bytes": 952,
+        "bits_per_byte": 2.4701719111064224
+      }
+    },
+    "rss_mib": 446.1328125,
+    "train_seconds": 17.161409070016816,
+    "targets": 7746,
+    "cpu_percent": 86.22227817827941
+  },
+  "B": {
+    "exact": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "development_answers": [
+      {
+        "nll": 6.9543394512600365,
+        "targets": 27
+      },
+      {
+        "nll": 6.758397245407105,
+        "targets": 40
+      },
+      {
+        "nll": 5.687912742296855,
+        "targets": 48
+      },
+      {
+        "nll": 6.751011919092249,
+        "targets": 54
+      },
+      {
+        "nll": 7.14812134407662,
+        "targets": 37
+      },
+      {
+        "nll": 8.207877312937091,
+        "targets": 31
+      },
+      {
+        "nll": 7.4496087738961885,
+        "targets": 33
+      }
+    ],
+    "losses": {
+      "Alice": {
+        "tokens": 8576,
+        "mean_negative_log_likelihood": 6.686515950444919,
+        "perplexity": 801.5248295684303,
+        "utf8_bytes": 29899,
+        "bits_per_byte": 2.7669577838761517
+      },
+      "Wizard": {
+        "tokens": 14720,
+        "mean_negative_log_likelihood": 6.619913267052692,
+        "perplexity": 749.8800549839794,
+        "utf8_bytes": 43452,
+        "bits_per_byte": 3.235376878642223
+      },
+      "reading": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.434347152709961,
+        "perplexity": 622.8758073140381,
+        "utf8_bytes": 972,
+        "bits_per_byte": 2.444852866784575
+      },
+      "knowledge": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.339607238769531,
+        "perplexity": 566.5737394765813,
+        "utf8_bytes": 952,
+        "bits_per_byte": 2.4594608200488275
+      }
+    },
+    "rss_mib": 457.2734375,
+    "train_seconds": 36.305392445996404,
+    "targets": 6121,
+    "cpu_percent": 52.020110160767395
+  },
+  "individual": {
+    "pg-alice-11": {
+      "input": 3072,
+      "targets": 2064,
+      "train_and_sign_seconds": 14.892556028906256,
+      "norm": 0.4673124928453194,
+      "independent": [
+        {
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 6.634240127191311,
+          "candidate_loss": 6.5348984322896815
+        },
+        {
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 6.533741254369525,
+          "candidate_loss": 6.436096520436742
+        }
+      ]
+    },
+    "pg-reader-14668": {
+      "input": 3072,
+      "targets": 1812,
+      "train_and_sign_seconds": 11.150853418977931,
+      "norm": 0.520612209008394,
+      "independent": [
+        {
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 6.634240127191311,
+          "candidate_loss": 6.516355747129859
+        },
+        {
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 6.533741254369525,
+          "candidate_loss": 6.421950512497895
+        }
+      ]
+    },
+    "pg-aesop-21": {
+      "input": 3072,
+      "targets": 2245,
+      "train_and_sign_seconds": 16.77601941791363,
+      "norm": 0.4774378957112591,
+      "independent": [
+        {
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 6.634240127191311,
+          "candidate_loss": 6.514072418212891
+        },
+        {
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 6.533741254369525,
+          "candidate_loss": 6.425144740513393
+        }
+      ]
+    }
+  },
+  "C": {
+    "exact": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "development_answers": [
+      {
+        "nll": 6.983637739110876,
+        "targets": 27
+      },
+      {
+        "nll": 6.789546346664428,
+        "targets": 40
+      },
+      {
+        "nll": 5.693295160929362,
+        "targets": 48
+      },
+      {
+        "nll": 6.822697427537706,
+        "targets": 54
+      },
+      {
+        "nll": 7.228589728071883,
+        "targets": 37
+      },
+      {
+        "nll": 8.26142071139428,
+        "targets": 31
+      },
+      {
+        "nll": 7.532982045953924,
+        "targets": 33
+      }
+    ],
+    "losses": {
+      "Alice": {
+        "tokens": 8576,
+        "mean_negative_log_likelihood": 6.7103212271163715,
+        "perplexity": 820.8342713315056,
+        "utf8_bytes": 29899,
+        "bits_per_byte": 2.776808683219182
+      },
+      "Wizard": {
+        "tokens": 14720,
+        "mean_negative_log_likelihood": 6.644105347343113,
+        "perplexity": 768.2424299572542,
+        "utf8_bytes": 43452,
+        "bits_per_byte": 3.2472003714978523
+      },
+      "reading": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.47230339050293,
+        "perplexity": 646.9722417087879,
+        "utf8_bytes": 972,
+        "bits_per_byte": 2.4592750629418667
+      },
+      "knowledge": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.3747663497924805,
+        "perplexity": 586.8482976951881,
+        "utf8_bytes": 952,
+        "bits_per_byte": 2.4731008536931633
+      }
+    },
+    "rss_mib": 562.1796875,
+    "reduction_seconds": 3.180241198046133,
+    "eligible": 3,
+    "weight_hash": "sha256:0997e5133d315838aef6d5ca2bb263ab25f962b9f7d23fe5a18fd3e679bd1aa8"
+  },
+  "D": {
+    "exact": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "development_answers": [
+      {
+        "nll": 6.983637739110876,
+        "targets": 27
+      },
+      {
+        "nll": 6.789546346664428,
+        "targets": 40
+      },
+      {
+        "nll": 5.693295160929362,
+        "targets": 48
+      },
+      {
+        "nll": 6.822697427537706,
+        "targets": 54
+      },
+      {
+        "nll": 7.228589728071883,
+        "targets": 37
+      },
+      {
+        "nll": 8.26142071139428,
+        "targets": 31
+      },
+      {
+        "nll": 7.532982045953924,
+        "targets": 33
+      }
+    ],
+    "losses": {
+      "Alice": {
+        "tokens": 8576,
+        "mean_negative_log_likelihood": 6.7103212271163715,
+        "perplexity": 820.8342713315056,
+        "utf8_bytes": 29899,
+        "bits_per_byte": 2.776808683219182
+      },
+      "Wizard": {
+        "tokens": 14720,
+        "mean_negative_log_likelihood": 6.644105347343113,
+        "perplexity": 768.2424299572542,
+        "utf8_bytes": 43452,
+        "bits_per_byte": 3.2472003714978523
+      },
+      "reading": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.47230339050293,
+        "perplexity": 646.9722417087879,
+        "utf8_bytes": 972,
+        "bits_per_byte": 2.4592750629418667
+      },
+      "knowledge": {
+        "tokens": 256,
+        "mean_negative_log_likelihood": 6.3747663497924805,
+        "perplexity": 586.8482976951881,
+        "utf8_bytes": 952,
+        "bits_per_byte": 2.4731008536931633
+      }
+    },
+    "rss_mib": 564.4296875,
+    "reduction_seconds": 5.977487877011299,
+    "eligible": 3,
+    "weight_hash": "sha256:0997e5133d315838aef6d5ca2bb263ab25f962b9f7d23fe5a18fd3e679bd1aa8"
+  },
+  "max_abs_difference": 0.0
+}

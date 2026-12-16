@@ -10,6 +10,10 @@ The first implementation is a CPU-first research prototype. It contains an indep
 
 ## Current status
 
+**Experimental enrollment on an existing lineage.** [Schema 4](DYNAMIC_ENROLLMENT.md) lets a new key discover a transition signed by both original validators and request a time-limited contribution grant from a delegated issuer. All participant communication uses Holochain, including policy discovery and grants. Native networking, loopback controls and [approved external HTTPS readers](INTERNET_EDUCATION.md) remain available. No existing network has been migrated.
+
+The [acceptance report](GROWTH_REPORT.md) separates the compact five-peer V3 training trial, [reader comparison](LANGUAGE_DEVELOPMENT.md#controlled-reader-comparison), [committee experiment](DISTRIBUTED_VALIDATION.md), [counted aggregation](HIERARCHICAL_AGGREGATION.md) and [simulated demand](NETWORK_BENCHMARKS.md). Run `python scripts/ci/verify_growth.py` in the activated environment to replay the public certificates. The [scalability audit](SCALABILITY.md) records remaining limits, including global profile reads and two required validators.
+
 For the educational network, complete step 01 on [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos), then follow the [enrollment and service commands](CONTINUOUS_EDUCATION.md). Both platforms use Python 3.12 with the platform lock, Git, curl, Node.js 20+, npm, client 0.21.0 and Holochain 0.7.2. Verify the enabled ID with `node holochain/client/check-apps.mjs 8906` for the educational example or substitute your actual admin port. Do not mix the original pilot seed with the educational registry.
 
 After enrollment, connect the dashboard to Holochain, review sharing consent and click **Train Velveteen now** once. The existing peer learner continues through training, validation, waiting, synchronization and cooling without a round limit. **Stop training now** persists across service restarts. Closing the tab leaves the peer running. See **Training activity and retention** for measured local work and separately certified network progress. Normal chats stay private.
@@ -96,7 +100,7 @@ Generation options such as `max_new_tokens`, `temperature`, `top_k`, `top_p`, an
 
 The local collaboration workflow lets each agent fine-tune the same parent checkpoint on a prepared local dataset, export a signed Safetensors delta bundle, and let an aggregator combine compatible updates.
 
-Create an Ed25519 identity on each participant machine. Keep the private key private and share only the displayed agent ID:
+Create an Ed25519 identity on each participant machine. Keep the key local. Use the signed Holochain profile to advertise the public ID.
 
     velveteen identity create --output artifacts/agents/agent-a.ed25519
     velveteen identity show --key artifacts/agents/agent-a.ed25519
@@ -105,7 +109,7 @@ Each participant starts from the same base checkpoint and uses a prepared datase
 
     velveteen contribute --base-run artifacts/seed-run --dataset data/processed/agent-a --identity artifacts/agents/agent-a.ed25519 --output artifacts/contributions/agent-a --name agent-a --steps 10 --seed 41
 
-Exchange the complete contribution directory, which contains `manifest.json` and `update.safetensors`. The manifest signature binds the public-key identity, parent checkpoint, model configuration, tokenizer, dataset provenance hashes, training metadata, and delta hash. Treat update bundles as potentially sensitive: model updates can reveal information about their training data.
+For peer exchange use only the Holochain transfer service below. A received local directory contains `manifest.json` and `update.safetensors`. The manifest signature binds the public-key identity, parent checkpoint, model configuration, tokenizer, dataset provenance hashes, training metadata, and delta hash. Treat update bundles as potentially sensitive: model updates can reveal information about their training data.
 
 The aggregator verifies each signature, requires an explicit `--trusted-agent` allowlist, checks parent/config/tokenizer compatibility and tensor bounds, computes a deterministic uniform mean, then evaluates the candidate against a prepared validation dataset. It writes a new checkpoint branch without overwriting the parent:
 
@@ -181,7 +185,7 @@ Contribute from the dashboard or the CLI. The dashboard stores the update locall
 
 `velveteen peer sync` asks reachable peers for eligible contributions; keep `velveteen peer run` active on the receiving machine so it can accept the transfer signals and write the files. Bundles are limited to 128 MiB and use 256 KiB chunks, with a 1 MiB manifest cap. An acknowledgement lets senders stop retrying a completed transfer. If the source agent is offline, the request cannot complete; a validated peer that already has a local copy can relay it while online.
 
-`Nodes connected` is based on Holochain remote-call presence probes to discovered peers (or allowlisted peers in closed mode), plus the local agent. It measures responsive Holochain conductors, not active training. Transfer requests and public contribution metadata are visible to the shared Holochain network; signed deltas may reveal information about their training data. Open membership still allows Sybil participation and has no distributed denial-of-service protection. This is a research path, not a production-ready public network.
+`Nodes connected` is based on Holochain remote-call presence probes to a rotating sample on schema 4 (all eligible discovered peers in earlier modes), plus the local agent. It measures responsive Holochain conductors, not active training. Transfer requests and public contribution metadata are visible to the shared Holochain network; signed deltas may reveal information about their training data. Open membership still allows Sybil participation and has no distributed denial-of-service protection. This is a research path, not a production-ready public network.
 
 Run component tests:
 
@@ -307,14 +311,14 @@ Verify the packaged hApp before generating a sandbox. The expected digest for th
 | Linux x86_64 | `sha256sum holochain/happ/velveteen_sync.happ` |
 | macOS Apple Silicon | `shasum -a 256 holochain/happ/velveteen_sync.happ` |
 
-A validator exports the public trust configuration from its existing learning registry. Confirm the full SHA-256 file digest and network seed with both validators over a trusted channel. Keep a backup of this policy separate from the model cache.
+A validator exports the public trust configuration from its existing learning registry. This legacy procedure assumes a locally pinned network seed and policy digest. Compare the export with that pin. Use [Holochain discovery](DYNAMIC_ENROLLMENT.md) for upgraded educational networks. Keep a backup of this policy separate from the model cache.
 
     cd /path/to/existing/velveteen-network
     . .venv/bin/activate
     velveteen generation --registry artifacts/active-learning.json export-sync-policy > sync-policy.json
     python -c "from hashlib import sha256; from pathlib import Path; print(sha256(Path('sync-policy.json').read_bytes()).hexdigest())"
 
-Each participant saves that exact file as `sync-policy.json` in the new checkout. In Terminal 1, set `NETWORK_SEED` to the pilot's existing learning network seed if continuing its lineage after a coordinated upgrade, or to a new shared value for a fresh test network. For a new validator pair, export the policy after initializing the two registries as described below. Keep its membership and seed separate from the existing pilot. Use a fresh sandbox only for the fresh test network below. A fresh sandbox creates a new Holochain identity. Continuing a network with the original identity requires a verified coordinator update of the existing cell and a backup of its state. The fresh setup does not migrate that cell.
+This legacy example uses the participant's existing trusted local `sync-policy.json`. In Terminal 1, set `NETWORK_SEED` to the pilot's existing learning network seed if continuing its lineage after a coordinated upgrade, or to a new shared value for a fresh test network. For a new validator pair, export the policy after initializing the two registries as described below. Keep its membership and seed separate from the existing pilot. Use a fresh sandbox only for the fresh test network below. A fresh sandbox creates a new Holochain identity. Continuing a network with the original identity requires a verified coordinator update of the existing cell and a backup of its state. The fresh setup does not migrate that cell.
 
     cd ~/velveteen-sync
     NETWORK_SEED='replace-with-your-coordinated-test-network-seed'
@@ -358,7 +362,7 @@ Open [the local synchronization dashboard](http://127.0.0.1:8010). It can wait f
 
 ### Start a fresh two-validator pilot
 
-On each of the two new validators, use Step 02 of the platform guide to download the seed into the parallel checkout. Prepare the local training data and the agreed independent holdout as described in the autonomous two-node pilot above. Both validators must have the same seed and holdout. In Terminal 3, activate the parallel environment and inspect the local public signing ID. Exchange the two public IDs and set `LOCAL_AGENT` and `PEER_AGENT` accordingly.
+On each of the two new validators, use Step 02 of the platform guide to download the seed into the parallel checkout. Prepare the local training data and the agreed independent holdout as described in the autonomous two-node pilot above. Both validators must have the same seed and holdout. In Terminal 3, activate the parallel environment and inspect the local public signing ID. Read registered Holochain profiles and set `LOCAL_AGENT` and `PEER_AGENT` accordingly.
 
     cd ~/velveteen-sync
     . .venv/bin/activate
@@ -434,7 +438,7 @@ For a new schema 2 network, follow the synchronization setup above in a separate
       --round-max-update-norm 10 --round-min-improvement 0.000001
     velveteen generation --registry artifacts/sync-active.json export-sync-policy > sync-policy.json
 
-Both validators compare the exported file digests and distribute the verified public policy. Start the validator peer command above with `--learning-rounds 0` for continuing rounds. On every training participant, preserve the signing key, its adjacent `.round-journal` directory and the original conductor across restarts. An existing registry pins its policy for its entire lineage. Keep the existing installation when setting up a separate schema 2 network.
+Both validators check their exports against the existing local trust settings. This legacy mode requires a locally provisioned policy. Start the validator peer command above with `--learning-rounds 0` for continuing rounds. On every training participant, preserve the signing key, its adjacent `.round-journal` directory and the original conductor across restarts. An existing registry pins its policy for its entire lineage. Keep the existing installation when setting up a separate schema 2 network.
 
 A new contributor follows the enrollment and dashboard steps under **Resilient checkpoint synchronization preview** with the same hApp, network seed and verified policy. Leave its sync registry and model cache empty. Prepare a local dataset using Step 04 of your platform guide, then run this in Terminal 3. The dataset path below assumes the output directory from the guide is `data/processed/my-data`; substitute the directory you actually prepared.
 

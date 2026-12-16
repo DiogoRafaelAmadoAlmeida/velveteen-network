@@ -178,3 +178,23 @@ The run took 860.26 seconds including evaluation. It processed 98,304 inputs wit
 Run `python scripts/ci/verify_education_evidence.py` to validate the public certificate chain, progression, exclusions by membership, final-model references and study identifiers offline. The certificates authenticate validator decisions. Service samples and private-exam aggregates are observations, outside the signed decisions.
 
 For a new isolated drill, prepare the SFT run and verified Alice split above, install the pinned client and Holochain tools, and choose a fresh ignored directory and unused ports. From the project root run `python scripts/ci/run_education.py --root "$NEW_DIRECTORY" --seed-run "$SFT" --source "$ALICE" --browser`. The default contributor dashboard uses loopback port 28662. Give consent and click Train once. To exercise manual cancellation, interrupt an active third lesson and resume it. Omitting `--browser` uses the dashboard API for the initial start. The drill ends at V3 by design. The service itself has no such limit. Use `python scripts/language/approved_study.py --registry "$NEW_DIRECTORY/validator-a/active.json" --generation 3 --alice "$ALICE" --wizard "$WIZARD" --output "$NEW_DIRECTORY/approved.json"` for independent literary scoring. Keep raw logs, local credentials, individual registries and unreleased exams private.
+
+## Controlled reader comparison
+
+[Reproduce the study](INTERNET_EDUCATION.md#reproduce-the-offline-comparison) from the verified 5,263,360-parameter SFT checkpoint above. The seed, tokenizer, four validation partitions and public probes were held fixed. Each arm used 9,216 input positions at context 128, batch two, seed 17 and one CPU thread. A and B ran 36 optimizer steps. C and D reused the same three 12-step signed updates from the common seed. These groups ran serially to isolate the numerical comparison. There were **zero network approvals** in this offline study.
+
+| Condition | Alice b/B | Wizard b/B | Reading b/B | Knowledge b/B | Wizard loss | Wizard perplexity | Answer loss | Exact |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SFT baseline | 2.801648 | 3.279757 | 2.502024 | 2.517942 | 6.71072 | 821.2 | 6.940976 | 0/70 |
+| A · Alice and original lessons | 2.761895 | 3.242844 | 2.453721 | 2.470172 | 6.63519 | 761.4 | 6.978123 | 0/70 |
+| B · mixed readers and denser exercises | 2.766958 | 3.235377 | 2.444853 | 2.459461 | 6.61991 | 749.9 | 6.890516 | 0/70 |
+| C · flat mean of specialist updates | 2.776809 | 3.247200 | 2.459275 | 2.473101 | 6.64411 | 768.2 | 6.940719 | 0/70 |
+| D · counted groups of two and one | 2.776809 | 3.247200 | 2.459275 | 2.473101 | 6.64411 | 768.2 | 6.940719 | 0/70 |
+
+Lower is better for bits per UTF-8 byte (b/B), loss and perplexity. Answer loss is the target-token-weighted negative log likelihood over 70 public development answers including end markers. [The measurements](evidence/growth-v1/readers.json) include seven subject breakdowns and underlying token counts. All exact-answer groups, including instructions and conversation, stayed at zero. No private exam was opened.
+
+B improved held-out Wizard prediction and both development text losses compared with A. A retained a small advantage on Alice. Compared with the seed, B worsened foundational answer loss from 6.9488 to 6.9543 and knowledge answer loss from 8.1885 to 8.2079. The mixed reader condition also increased supervised exercise density and used 6,121 target positions against 7,746 in A. This single run cannot isolate the effect of new books, demonstrate understanding, rule out forgetting or justify promotion.
+
+All three signed specialist updates passed both independent gates. Averaging reproduced less of the gain than serial training. Flat and counted reductions produced identical weights and scores, taking 3.18 s and 5.98 s respectively. The run used 306.41 CPU seconds over 387.81 s elapsed and wrote 231,967,432 bytes. Sampled resident memory at arm evaluations reached 564.43 MiB. A and B trained for 17.16 and 36.31 elapsed seconds (about 537 and 254 input positions per second). Other processes competed for CPU. This is insufficient to establish a throughput advantage. No interparticipant bandwidth was consumed by the offline comparison.
+
+The separate [network trial](GROWTH_REPORT.md) exercised the worker with a disposable compact decoder. Its approval counts must never be added to the SFT study or the previous schema 3 lineage.

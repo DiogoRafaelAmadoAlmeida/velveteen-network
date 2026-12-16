@@ -1,0 +1,174 @@
+{
+  "scope": "offline single-process repeated CPU reviews",
+  "policy": {
+    "schema": 3,
+    "education_policy": {
+      "version": "velveteen-education-v1",
+      "catalog": "sha256:f2717772f4b8919c086a51f608c4808d94e30affae63beb7f051a7e58a75d784",
+      "roster": [
+        "sha256:659c7258016f5125fd1bc2ce8806077887b8b167f262b1195bd4083051a82d73",
+        "sha256:fbebfbf712bbc23367b8eb4381cefb028a64e2f413a504703a6c3ba46c0d3b44"
+      ],
+      "retention_tolerance": 0.0
+    },
+    "round_policy": {
+      "max_contributors": 8,
+      "min_improvement": 1e-06,
+      "max_update_norm": 10.0,
+      "collection_seconds": 120,
+      "max_age_seconds": 86400,
+      "reconcile_partial": true
+    },
+    "seed": {
+      "version": 1,
+      "architecture": {
+        "vocab_size": 2048,
+        "context_length": 128,
+        "d_model": 256,
+        "n_layers": 6,
+        "n_heads": 4,
+        "ff_multiplier": 4,
+        "dropout": 0.0,
+        "rope_base": 10000.0,
+        "architecture_version": "velveteen-decoder-v1"
+      },
+      "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "weight_hash": "sha256:5bda7218eba503d8f02f14d5d0f8d163636af8948155d518a5f37b8b2848b52a",
+      "parent_model_id": null,
+      "model_id": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "generation": 0
+    },
+    "members": [
+      "sha256:659c7258016f5125fd1bc2ce8806077887b8b167f262b1195bd4083051a82d73",
+      "sha256:fbebfbf712bbc23367b8eb4381cefb028a64e2f413a504703a6c3ba46c0d3b44"
+    ],
+    "evaluation_dataset_ids": [
+      "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+      "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a"
+    ]
+  },
+  "charter": {
+    "version": "velveteen-review-policy-v1",
+    "network": "sha256:68f4e230e69379a709af554022abc1c2a595b83830fa8913772140c439ef5b22",
+    "eligible": [
+      "sha256:130b9ab48c70e06252f117e68a8197b39ab4f9c1b3db7e66bedd5747d6a8a752",
+      "sha256:2fd6d647dcbb9d37831b7bd563014096b86187baed55620b9550b8e21a2281f0",
+      "sha256:4a812b9451a4846665bbb544efe406ffc301ce95df3f0dc08dbc2656bbc66388",
+      "sha256:58bde81da1b9b6fca1731c200af828c83557dbcc9a4ffda2433e7a4ad4dacd35",
+      "sha256:591754b5bd3b8ee78f03f4a158c41fbdd71604eb1a8bae4d53d7f849fb3ad3ac",
+      "sha256:69650a640e12e835f82592007339f688cb620b4f09b8a4e4d20562d18bf0a863",
+      "sha256:7cdb27f77f860b591a9fd044eddfff32eaed9a1f8bc23c85689bf958b986b94a",
+      "sha256:848cbce5a6c65a7ef02df5ca669edeeb5012f3a7dea1c105590f1a97dc796447",
+      "sha256:984afc68dde5282dba106fb0f6b6006328160beb1af58a6f911b236255e9986c",
+      "sha256:b0a4c4b3a7e1a4e54da475d779f731fb5c99f255bb73817fbd50b2214221a96f",
+      "sha256:baefd15ea6ec95601f4d5f3946292b2263f83144f5769e635878de3544e7ec71",
+      "sha256:bf7ddb1d0f59a45d90dcde735cbc4b8e59bb7da4e5147668560600b79dafbf38"
+    ],
+    "size": 4,
+    "quorum": 3,
+    "faults": 1,
+    "panels": 4,
+    "start": 0,
+    "end": 32
+  },
+  "delegations": [
+    "85bb1450b216b73349b127b043a0653a2eb067560964f3514340fa5be823c0c87f7365a9c67dd8e1a836a4a94bba9b1c9901cedb9014c83236f3d8d12fa6826c2bcfffac2621d0d50bbd1beb145a20ac5ca3dfdde8f5768b083948dd3bf1ff01",
+    "775e917de50f9f4b7f2d7174cf6977834462f9076b29f232cb2e06729375412e7b782007a43a504fd17aa708c100df2abcc8ccbc84d52d14e73e998a571a3bd8edc6689dfaf8508efb417a27b687c1c8581f6d358b3b44979db92ceaecd78704"
+  ],
+  "certificates": [
+    {
+      "source": "pg-alice-11",
+      "measurements": [
+        {
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 6.634240127191311,
+          "candidate_loss": 6.5348984322896815
+        },
+        {
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 6.533741254369525,
+          "candidate_loss": 6.436096520436742
+        }
+      ],
+      "statement": {
+        "charter": "sha256:9c0f69620e9260bd2d4e2110f133464114d3aa11cbcf8ef44197e19d7cb0a32e",
+        "parent": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+        "generation": 0,
+        "panel": 4,
+        "subject": "sha256:7ac3c18aab8b38771bfd538c68a288bd505662fde0540a804f4c7e62920f2547",
+        "evaluation": "sha256:6748d60054b291d19b7eea122ee07ed5a30d28a5cd49914cc5468835ef39b5b9"
+      },
+      "signatures": [
+        "1db31413e1b202e4762260102a07a7572b0d524e665d9c1045a3c07b50e127caa29eac70bf99ba3dc88364f9d467e224042ede9ef7a23dcf28f1a57969b70b339e82430d86b36c2ff31a1f6ebba35a2b8966ea62fe907145280a6218775f7703",
+        "47792af27e5aab0c1c287d21196393adeb231e393c62ec64e00e9c75d9df23f9e8c9956254609c7ce0b842a94c3767e510888da5f68cc6ee6258bfcef39e3d3a12342152e9ce15196b1098a6d3356267f4d1ef9ac0be2bca6969847fea146906",
+        "f7beffecf377263dcc40c68ddcdde32169b42f3d0dbc0c1986701ef46fc6f7ca64aee1bfdd6d75853d4a5630fe6419e59bfd9053fba6be861fd8d2918b70bc495eb707f98e659c4581c790ea7e2dd33774a29b0fb6acb64bda267fbb2d03c701"
+      ],
+      "missing": [
+        "sha256:7cdb27f77f860b591a9fd044eddfff32eaed9a1f8bc23c85689bf958b986b94a"
+      ]
+    },
+    {
+      "source": "pg-reader-14668",
+      "measurements": [
+        {
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 6.634240127191311,
+          "candidate_loss": 6.516355747129859
+        },
+        {
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 6.533741254369525,
+          "candidate_loss": 6.421950512497895
+        }
+      ],
+      "statement": {
+        "charter": "sha256:9c0f69620e9260bd2d4e2110f133464114d3aa11cbcf8ef44197e19d7cb0a32e",
+        "parent": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+        "generation": 0,
+        "panel": 4,
+        "subject": "sha256:e510f6bc6757b78056f4e20618b8f605a805474368d3845e213855928c94c9db",
+        "evaluation": "sha256:8447827ed60dfd3902f0a5cea76072d60c92cc45f13fea070c517214a86d2cc3"
+      },
+      "signatures": [
+        "1db31413e1b202e4762260102a07a7572b0d524e665d9c1045a3c07b50e127ca65a467c3d2092ee9fafc58ed077dab86aa0527458cff5610d1633b6f6d781a93b18409db5c49ebffb32e08a3d5821ea43cd96a66082a8178636da4b6a9949107",
+        "47792af27e5aab0c1c287d21196393adeb231e393c62ec64e00e9c75d9df23f99d9d034b9fc677f6c5bafac046fc0be8193bfcb53cdb221e8ca6df85559dede5d149a8c425466361be09ab4c627860c057e3361eae27283866da6c57acbcf80c",
+        "f7beffecf377263dcc40c68ddcdde32169b42f3d0dbc0c1986701ef46fc6f7ca4532d6d7763cc070e3fd33a899e99a4a61405a5aa89591d1d12509e4e8a809426ccce78f923759315c272fa7b18abfbab2dd92003c4f773bfa983c0d21b09208"
+      ],
+      "missing": [
+        "sha256:7cdb27f77f860b591a9fd044eddfff32eaed9a1f8bc23c85689bf958b986b94a"
+      ]
+    },
+    {
+      "source": "pg-aesop-21",
+      "measurements": [
+        {
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 6.634240127191311,
+          "candidate_loss": 6.514072418212891
+        },
+        {
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 6.533741254369525,
+          "candidate_loss": 6.425144740513393
+        }
+      ],
+      "statement": {
+        "charter": "sha256:9c0f69620e9260bd2d4e2110f133464114d3aa11cbcf8ef44197e19d7cb0a32e",
+        "parent": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+        "generation": 0,
+        "panel": 2,
+        "subject": "sha256:743abcf76baeeb785eac26af08f6f5bed86c9738f126517cc85281e0cdc4563d",
+        "evaluation": "sha256:0c9f83a6abfa575c71780dd7a19aa59b74481487a7fa184bc6878e898b9be632"
+      },
+      "signatures": [
+        "24385945b4872684a8a5f1c0091116672d4b6d23362843892e51041fa02f569334cdd8a97b916369d6e059ad59511c22b7dd9d5fa9d0900a1220ff3141983ac8b9d22117ff1a6987e606d0a74f7ed285b005f8a2dd4e5ca27e94449f04857505",
+        "8ad73167cc0e195e882f05d542a8db63c62f272fdf8e23effa95e9e2ac2ab18917779399fbc071405904ba2c03a477252be9a7f8261bebd0d69e1785fbb8673a35308460175e223e125d78f4e6451e57832040858cf0795e2e7ccd1aa1564f02",
+        "fdfb07a6a3ee9d960406e2444fbdc2953c6a46f09f72de82d396d20f159a35fd5c8f233ce10762c8b82d2fd9763ce7ea245c23212e4ddde8f4ca9b0ce534d2d020abf800bed6c8e4901b1c9d3ca115137fb54626771f5cfb3880258daa93dc03"
+      ],
+      "missing": [
+        "sha256:58bde81da1b9b6fca1731c200af828c83557dbcc9a4ffda2433e7a4ad4dacd35"
+      ]
+    }
+  ],
+  "seconds": 49.4521594659891
+}

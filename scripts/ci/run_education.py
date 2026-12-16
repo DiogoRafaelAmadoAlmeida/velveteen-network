@@ -39,7 +39,7 @@ def start(node, policy, evaluation, source, port):
     # Pre-verified local source keeps test traffic independent of mirror availability.
     material = root/"material"
     material.mkdir(exist_ok=True)
-    if not (material/"alice").exists():
+    if source is not None and not (material/"alice").exists():
         (material/"alice").symlink_to(source.resolve(), target_is_directory=True)
     args = [sys.executable, "-m", "velveteen", "peer", "run", *node.args, "--identity", str(node.key),
             "--active-registry", str(node.registry.path), "--sync-policy", str(target),
