@@ -59,6 +59,27 @@ python scripts/ci/verify_parallel.py evidence/parallel-v1/control-four.json \
   --pin sha256:58ea20d5204238888335f01ca2271207450d5246cbb602129e9828f37e0a79ca
 ```
 
+## Native platform rehearsals
+
+The [recovery revision workflow](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49870307393) ran on `7623cac` with Python 3.12, CPU Torch, Holochain 0.7.2 and a private native Kitsune network on each host. Each independently began with four workers, four reviewers and two original authorities. A standalone fifth worker entered with an empty registry, verified the original pin and dual endorsement, inherited V2 and contributed to V3. Both ran the same per-update budget and test consent procedure. Both replayed the original Linux evidence, then independently verified their new lineage against the operator’s original policy digest.
+
+| Measurement | [Ubuntu 24.04 x86_64](evidence/parallel-v1/hosted-recovery-linux.json) | [macOS 15 Apple Silicon](evidence/parallel-v1/hosted-recovery-macos.json) |
+| --- | ---: | ---: |
+| Conductors / measured actors at V3 | 11 / 10 | 11 / 10 |
+| Total time, s | 601.51 | 947.35 |
+| Round entry through final install, s | 424.29 | 604.66 |
+| Approved updates by generation | 4, 3, 5 | 4, 3, 5 |
+| Approved input positions | 36,864 | 36,864 |
+| Approved positions/h during rounds | 312,785 | 219,481 |
+| Peak workers by generation | 1, 2, 5 | 4, 1, 3 |
+| Peak groups by generation | 1, 1, 2 | 2, 1, 2 |
+| Final certificates, signatures observed | 4, 4, 4 | 3, 3, 3 |
+| Expiry to replacement publication, s | 4.69 | 32.32 |
+| Inherited V2 artifact bytes | 99,577 | 99,573 |
+| Confirmed Stop states | 5 | 5 |
+
+The Linux V3 weight digest was `sha256:efb6c90f7ca444f1f75fba648504136926a7a20269f2320a0a5c55110c90b0ad`. The macOS V3 digest was `sha256:2b7005cd303c9dc6c66e05c4ec7be3ddb2857a46383322d3c809fe57e8940480`. These hosts used different keys, schedules, policy pins and networks. Both converged internally. This comparison measures neither cross-host consensus nor the speed of one operating system relative to the other. See the [complete accounting](PARALLEL_REPORT.md#native-checks) for earlier failures and the shared historical workflow.
+
 ## Parallel training with finite review capacity · synthetic
 
 [Paired event results](evidence/parallel-v1/simulation.json) cover 9 offered populations, 3 independent disconnection probabilities and 3 policies. These **81 simulations** generated zero real model updates and contacted no services. Run the scripts from the activated environment with fresh output paths.

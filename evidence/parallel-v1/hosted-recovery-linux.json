@@ -1,0 +1,398 @@
+{
+  "scope": "single_host_report_replay",
+  "partial": false,
+  "environment": "linux",
+  "setup_head": "7623cac6864e05ffb9a71b2e98fd5afb9e1296f7",
+  "commit": "7623cac6864e05ffb9a71b2e98fd5afb9e1296f7",
+  "pin": "sha256:104e5fd621a0eec1884375b4172767e4a040293742427e2cc4cc8bb47bc593bd",
+  "externally_pinned": true,
+  "conductors": 11,
+  "measured_actors": 10,
+  "initial_trainers": 4,
+  "seconds": 601.5071002750001,
+  "training_through_installation_seconds": 424.286927197,
+  "incorporated": 12,
+  "approved_inputs": 36864,
+  "contributions_per_hour_including_setup": 71.81960109905536,
+  "inputs_per_hour_including_setup": 220629.8145762981,
+  "inputs_per_hour_during_rounds": 312784.56038401916,
+  "inherited_bytes": 99577,
+  "rounds": [
+    {
+      "generation": 1,
+      "model": "sha256:b5393d1f976cfa75715103b87e18b1f699c0ad8e58111dd9612d6ea47a4b45bf",
+      "weight_hash": "sha256:15949fdf5578c8d581585e800c20452914d392762a340864192345dcefce71f6",
+      "installed_actors": 9,
+      "authorized": 4,
+      "incorporated": 4,
+      "group_tasks": [
+        2,
+        2
+      ],
+      "readers": {
+        "pg-reader-14668": 2,
+        "pg-alice-11": 1,
+        "pg-aesop-21": 1
+      },
+      "reduction_nodes": 1,
+      "depth": 1,
+      "signed_delta_bytes": 345568,
+      "final_signatures": 4,
+      "overlap": {
+        "peak_workers": 1,
+        "peak_groups": 1,
+        "occupied_ns": 266813932,
+        "multiple_workers_ns": 0,
+        "multiple_groups_ns": 0
+      },
+      "reassignment_seconds": null,
+      "reviewed_nodes": 6,
+      "max_sampled_rss_mib": 351.9296875,
+      "mean_sampled_cpu_percent": 77.61961935490027,
+      "round_span_seconds": 174.01126552700003,
+      "allocation_seconds": {
+        "p50": 52.664667140999995,
+        "p95": 54.14790402199998,
+        "p99": 54.14790402199998
+      },
+      "finality_seconds": {
+        "p50": 69.02970495599999,
+        "p95": 76.270851472,
+        "p99": 76.270851472
+      },
+      "finality_to_install_seconds": {
+        "p50": 0.23941042100000232,
+        "p95": 104.59808216300002,
+        "p99": 104.59808216300002
+      },
+      "installation_seconds": {
+        "p50": 0.015861588000007032,
+        "p95": 0.31125818099997105,
+        "p99": 0.31125818099997105
+      },
+      "approved_inputs": 12288,
+      "cumulative_inputs": 12288,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.547123036486037,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.571142844032976,
+          "improvement": 0.024019807546938665,
+          "best_individual": 5.545992061843021,
+          "worst_individual": 5.54947830091977
+        },
+        {
+          "candidate_loss": 5.556466766325863,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.577799310851861,
+          "improvement": 0.021332544525998642,
+          "best_individual": 5.5552891097123025,
+          "worst_individual": 5.558823184118892
+        }
+      ],
+      "control_reads": 695,
+      "control_writes": 21,
+      "published_control_bytes": 51498,
+      "received": 2805764
+    },
+    {
+      "generation": 2,
+      "model": "sha256:a1d6a05ef858345b14d078944373b00b5e78903d6e7314b0771e7e79aed7a4a0",
+      "weight_hash": "sha256:0c5eb6062d6efdb514441677e9f852ccafce07e1320152ab9bfee023d0fd67d2",
+      "installed_actors": 9,
+      "authorized": 4,
+      "incorporated": 3,
+      "group_tasks": [
+        3
+      ],
+      "readers": {
+        "pg-alice-11": 2,
+        "pg-aesop-21": 1
+      },
+      "reduction_nodes": 0,
+      "depth": 0,
+      "signed_delta_bytes": 259176,
+      "final_signatures": 4,
+      "overlap": {
+        "peak_workers": 2,
+        "peak_groups": 1,
+        "occupied_ns": 126003568,
+        "multiple_workers_ns": 39524539,
+        "multiple_groups_ns": 0
+      },
+      "reassignment_seconds": 4.688121795654297,
+      "reviewed_nodes": 2,
+      "max_sampled_rss_mib": 356.8671875,
+      "mean_sampled_cpu_percent": 83.69209128259116,
+      "round_span_seconds": 221.63817383599996,
+      "allocation_seconds": {
+        "p50": 26.482454912000037,
+        "p95": 42.48790580999997,
+        "p99": 42.48790580999997
+      },
+      "finality_seconds": {
+        "p50": 190.96654453699995,
+        "p95": 207.370701929,
+        "p99": 207.370701929
+      },
+      "finality_to_install_seconds": {
+        "p50": 0.24654929899998024,
+        "p95": 13.467980593999982,
+        "p99": 13.467980593999982
+      },
+      "installation_seconds": {
+        "p50": 0.027368799999976545,
+        "p95": 0.31012518300008196,
+        "p99": 0.31012518300008196
+      },
+      "approved_inputs": 9216,
+      "cumulative_inputs": 21504,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.519924299091312,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.547123036486037,
+          "improvement": 0.027198737394725114,
+          "best_individual": 5.519265960415083,
+          "worst_individual": 5.521091758782137
+        },
+        {
+          "candidate_loss": 5.532116547735425,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.556466766325863,
+          "improvement": 0.0243502185904374,
+          "best_individual": 5.531420639653487,
+          "worst_individual": 5.532999506164361
+        }
+      ],
+      "control_reads": 1612,
+      "control_writes": 18,
+      "published_control_bytes": 43001,
+      "received": 1861212
+    },
+    {
+      "generation": 3,
+      "model": "sha256:c98de0b050a6c526c34bca080aab7b4d2d36d53b7a2eb1f405a36eaeb9def703",
+      "weight_hash": "sha256:efb6c90f7ca444f1f75fba648504136926a7a20269f2320a0a5c55110c90b0ad",
+      "installed_actors": 10,
+      "authorized": 5,
+      "incorporated": 5,
+      "group_tasks": [
+        3,
+        2
+      ],
+      "readers": {
+        "pg-reader-14668": 3,
+        "pg-alice-11": 2
+      },
+      "reduction_nodes": 1,
+      "depth": 1,
+      "signed_delta_bytes": 431960,
+      "final_signatures": 4,
+      "overlap": {
+        "peak_workers": 5,
+        "peak_groups": 2,
+        "occupied_ns": 178416052,
+        "multiple_workers_ns": 135728630,
+        "multiple_groups_ns": 65626537
+      },
+      "reassignment_seconds": null,
+      "reviewed_nodes": 6,
+      "max_sampled_rss_mib": 357.1328125,
+      "mean_sampled_cpu_percent": 63.37459003923111,
+      "round_span_seconds": 148.92947925199996,
+      "allocation_seconds": {
+        "p50": 11.147022641000035,
+        "p95": 25.578487354000004,
+        "p99": 25.578487354000004
+      },
+      "finality_seconds": {
+        "p50": 61.61513054499994,
+        "p95": 76.57503507499996,
+        "p99": 76.57503507499996
+      },
+      "finality_to_install_seconds": {
+        "p50": 0.25610084499999175,
+        "p95": 71.44547517700005,
+        "p99": 71.44547517700005
+      },
+      "installation_seconds": {
+        "p50": 0.037736589000019194,
+        "p95": 0.41065497800002504,
+        "p99": 0.41065497800002504
+      },
+      "approved_inputs": 15360,
+      "cumulative_inputs": 36864,
+      "studied_stage": 0,
+      "next_stage": 0,
+      "retention_before": [
+        0,
+        0
+      ],
+      "retention_after": [
+        0,
+        0
+      ],
+      "holdouts": [
+        {
+          "candidate_loss": 5.491986121087813,
+          "dataset_id": "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+          "parent_loss": 5.519924299091312,
+          "improvement": 0.027938178003498848,
+          "best_individual": 5.491337305627454,
+          "worst_individual": 5.493103274700006
+        },
+        {
+          "candidate_loss": 5.505888503980982,
+          "dataset_id": "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a",
+          "parent_loss": 5.532116547735425,
+          "improvement": 0.02622804375444332,
+          "best_individual": 5.504957449596448,
+          "worst_individual": 5.506986789644196
+        }
+      ],
+      "control_reads": 802,
+      "control_writes": 23,
+      "published_control_bytes": 57792,
+      "received": 3264094
+    }
+  ],
+  "counters": {
+    "original-0": {
+      "received_artifact_bytes": 1036704,
+      "through_install_control_reads": 447,
+      "through_install_control_writes": 0,
+      "through_install_control_bytes": 0,
+      "control_reads": 448,
+      "control_writes": 1,
+      "control_bytes": 388,
+      "cache_bytes": 1036704
+    },
+    "review-0": {
+      "received_artifact_bytes": 1202288,
+      "through_install_control_reads": 379,
+      "through_install_control_writes": 10,
+      "through_install_control_bytes": 28629,
+      "control_reads": 406,
+      "control_writes": 11,
+      "control_bytes": 29017,
+      "cache_bytes": 1202288
+    },
+    "review-1": {
+      "received_artifact_bytes": 1461464,
+      "through_install_control_reads": 378,
+      "through_install_control_writes": 9,
+      "through_install_control_bytes": 28492,
+      "control_reads": 406,
+      "control_writes": 10,
+      "control_bytes": 28880,
+      "cache_bytes": 1461464
+    },
+    "review-2": {
+      "received_artifact_bytes": 1547856,
+      "through_install_control_reads": 304,
+      "through_install_control_writes": 10,
+      "through_install_control_bytes": 30095,
+      "control_reads": 331,
+      "control_writes": 11,
+      "control_bytes": 30483,
+      "cache_bytes": 1547856
+    },
+    "review-3": {
+      "received_artifact_bytes": 1288680,
+      "through_install_control_reads": 304,
+      "through_install_control_writes": 8,
+      "through_install_control_bytes": 23777,
+      "control_reads": 331,
+      "control_writes": 9,
+      "control_bytes": 24165,
+      "cache_bytes": 1288680
+    },
+    "trainer-0": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 262,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10115,
+      "control_reads": 300,
+      "control_writes": 7,
+      "control_bytes": 10503,
+      "cache_bytes": 298731
+    },
+    "trainer-1": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 261,
+      "through_install_control_writes": 5,
+      "through_install_control_bytes": 7579,
+      "control_reads": 299,
+      "control_writes": 6,
+      "control_bytes": 7967,
+      "cache_bytes": 298731
+    },
+    "trainer-2": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 293,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10111,
+      "control_reads": 333,
+      "control_writes": 7,
+      "control_bytes": 10499,
+      "cache_bytes": 298731
+    },
+    "trainer-3": {
+      "received_artifact_bytes": 298731,
+      "through_install_control_reads": 261,
+      "through_install_control_writes": 6,
+      "through_install_control_bytes": 10122,
+      "control_reads": 308,
+      "control_writes": 7,
+      "control_bytes": 10510,
+      "cache_bytes": 298731
+    },
+    "trainer-4": {
+      "received_artifact_bytes": 199154,
+      "through_install_control_reads": 220,
+      "through_install_control_writes": 2,
+      "through_install_control_bytes": 3371,
+      "control_reads": 247,
+      "control_writes": 3,
+      "control_bytes": 3759,
+      "cache_bytes": 199154
+    }
+  },
+  "counter_totals": {
+    "received_artifact_bytes": 7931070,
+    "through_install_control_reads": 3109,
+    "through_install_control_writes": 62,
+    "through_install_control_bytes": 152291,
+    "control_reads": 3409,
+    "control_writes": 72,
+    "control_bytes": 156171,
+    "cache_bytes": 7931070
+  },
+  "reported_persistent_stops": 5,
+  "limitations": [
+    "Signatures bind tensor commitments and reported scores. No raw tensor replay.",
+    "Actor observations and elapsed times are unsigned. No independent device proof.",
+    "Received artifact counters include checkpoints and exclude transport overhead."
+  ]
+}
