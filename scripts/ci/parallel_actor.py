@@ -27,7 +27,7 @@ from velveteen.parallel_reduction import depth, slot, FANOUT
 from velveteen.server import ContributionService, LocalHTTPServer
 
 
-def start_dashboard(channel, evaluation, alice, readers, stack):
+def start_dashboard(channel, evaluation, alice, readers, stack, *, rehearsal=None):
     path = channel.root
     material = path/"material"
     material.mkdir(exist_ok=True)
@@ -46,17 +46,22 @@ def start_dashboard(channel, evaluation, alice, readers, stack):
                 admin_url=client.admin_url, app_url=client.app_url, token_file=client.token_path, role_name="velveteen",
                 output_dir=path/"unused", shared_dir=path/"shared", agent_name="parallel test",
                 steps=1,num_threads=1,model_registry=channel.registry)
-    web = LocalHTTPServer(0, None, path/"network.json",service,channel.registry)
+    web = LocalHTTPServer(rehearsal.dashboard_port if rehearsal else 0, None,
+                          path/"network.json", service, channel.registry)
     stack.callback(web.server_close)
     threading.Thread(target=web.serve_forever, daemon=True).start()
     stack.callback(web.shutdown)
     node = SimpleNamespace(control=control, web=web)
     assert not control.job()["enabled"]
-    assert request(node, {"confirm_share": True})["enabled"]
+    if rehearsal:
+        stack.callback(stop_training, node)
+        rehearsal.authorize(node, request)
+    else:
+        assert request(node, {"confirm_share": True})["enabled"]
     return learner, node
 
 
-def actor(path, port, role, pin, seed, evaluation, alice, readers, workers, rounds, late):
+def actor(path, port, role, pin, seed, evaluation, alice, readers, workers, rounds, late, *, rehearsal=None):
     def shutdown(signum, frame):
         raise SystemExit(128+signum)
     signal.signal(signal.SIGTERM, shutdown)
@@ -66,11 +71,12 @@ def actor(path, port, role, pin, seed, evaluation, alice, readers, workers, roun
         print(path.name, round(time.monotonic()-born, 2), *args, flush=True)
 
     with ExitStack() as stack:
-        client = bridge(path, port)
+        client = rehearsal.client if rehearsal else bridge(path, port)
         stack.callback(client.close)
-        registry = wait_for("dual-authorized committee", lambda: discover(client, pin, path/"active.json"), 480)
+        registry = rehearsal.registry if rehearsal else wait_for(
+            "dual-authorized committee", lambda: discover(client, pin, path/"active.json"), 480)
         event("verified committee charter")
-        channel = Channel(client, path/"agent", registry, timeout=900)
+        channel = Channel(client, path/"agent", registry, timeout=rehearsal.timeout if rehearsal else 900)
         network = registry.network
         # The lowest original ID is a nonvoting reference observer. Its
         # reference calculation uses Holochain pulls after approval, never peer files.
@@ -90,7 +96,7 @@ def actor(path, port, role, pin, seed, evaluation, alice, readers, workers, roun
         else:
             channel.auth, parent = registry.install(seed, [])
         if role == "train":
-            learner, node = start_dashboard(channel, evaluation, alice, readers, stack)
+            learner, node = start_dashboard(channel, evaluation, alice, readers, stack, rehearsal=rehearsal)
             event("dashboard enabled")
         if role == "audit":
             _durable_json(path/"public.json", registry.export())

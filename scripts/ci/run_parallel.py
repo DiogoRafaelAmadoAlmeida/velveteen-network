@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import torch
 
@@ -66,35 +67,62 @@ def participant(config):
     actor(**config)
 
 
-def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=False):
+def standalone(arguments):
+    from join_parallel import main
+    main(arguments)
+
+
+def infrastructure(bootstrap, native_bootstrap, native_relay, seed, late_mode, rounds):
+    """Only hc sandbox receives remote infrastructure URLs. No participant connects directly."""
+    if late_mode not in ("embedded", "standalone", "external") or late_mode != "embedded" and rounds != 3:
+        raise ValueError("the late participant requires a three-round experiment")
+    if late_mode == "external":
+        if (bootstrap is not None or not seed or not seed.startswith("parallel-") or len(seed) != 41
+                or set(seed[9:]) - set("0123456789abcdef")):
+            raise ValueError("preconfigure an isolated parallel- network with 32 random hexadecimal digits")
+        for value in (native_bootstrap, native_relay):
+            u = urlsplit(value or "")
+            if (u.scheme != "https" or not u.hostname or u.username is not None or u.password is not None
+                    or u.query or u.fragment or any(c.isspace() for c in value) or not u.path.endswith("/")
+                    or u.hostname.rstrip(".") in {"dev-test-bootstrap2.holochain.org", "use1-1.relay.n0.iroh-canary.iroh.link"}):
+                raise ValueError("supply authorized private Holochain bootstrap and relay base URLs")
+        return native_bootstrap, native_relay, seed
+    if (native_bootstrap or native_relay or seed or type(bootstrap) is not int or not 1024 <= bootstrap <= 65535):
+        raise ValueError("local rehearsals require a private loopback Kitsune port")
+    uri = f"http://127.0.0.1:{bootstrap}/"
+    return uri, uri, "parallel-" + secrets.token_hex(16)
+
+
+def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=False, late_mode="embedded",
+        native_bootstrap=None, native_relay=None, network_seed=None):
+    uri, relay, net = infrastructure(bootstrap, native_bootstrap, native_relay, network_seed, late_mode, rounds)
     if (not root.is_relative_to((REPO_ROOT/"work").resolve())
             or sha256(LEARNING_HAPP.read_bytes()).hexdigest() != LEARNING_HAPP_SHA256
             or not 3 <= workers <= 16 - int(rounds >= 3)
-            or not 1024 <= port <= 65000 or not 1024 <= bootstrap <= 65535
-            or port <= bootstrap < port + 64):
+            or not 1024 <= port <= 65000 or port <= 8889 and port+2*(workers+7) > 8888
+            or bootstrap is not None and port <= bootstrap < port + 64):
         raise ValueError("use an isolated work directory, verified hApp and unused ports")
     for offset in range(2*(workers+7)):
         with socket.socket() as test:
             test.bind(("127.0.0.1", port+offset))
-    with socket.create_connection(("127.0.0.1", bootstrap), timeout=2):
-        pass
+    if bootstrap is not None:
+        with socket.create_connection(("127.0.0.1", bootstrap), timeout=2):
+            pass
     root.mkdir(exist_ok=False, parents=True, mode=0o700)
     seed, evaluation = fixtures(root, alice, readers)
-    uri = f"http://127.0.0.1:{bootstrap}/"
-    net = "parallel-" + secrets.token_hex(16)
     started, nodes, actors = time.monotonic(), [], []
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
     def event(*message):
         print(f"+{time.monotonic()-started:.1f}", *message, flush=True)
 
-    def start(index):
+    def start(index, register=True):
         name = f"original-{index}" if index < 2 else f"review-{index-2}" if index < 6 else f"trainer-{index-6}"
         path = root/name
         (path/"conductors").mkdir(parents=True)
         p = port + 2*index
         cmd = sandbox_command(path, network_seed=net, admin=p, app=p+1)
         # Iroh appends its own relay path to the configured base URL.
-        cmd[cmd.index(str(LEARNING_HAPP)):] = [str(LEARNING_HAPP), "network", "--bootstrap", uri, "quic", uri]
+        cmd[cmd.index(str(LEARNING_HAPP)):] = [str(LEARNING_HAPP), "network", "--bootstrap", uri, "quic", relay]
         with (path/"conductor.log").open("x") as log:
             proc = start_sandbox_process(cmd, path, log)
         key = path/"agent"
@@ -103,6 +131,8 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         wait_for_port(proc, p, timeout=300)
         issue_app_token(admin_url=f"ws://127.0.0.1:{p}", app_id="velveteen_network",
                         app_port=p+1, output_path=path/"app.token")
+        if not register:
+            return node
         node.client = bridge(path, p)
         node.agent = create_identity(key)["agent_id"]
         join = register_peer_identity(identity_path=key, holochain=node.client)
@@ -123,6 +153,8 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
                 round_policy=RoundPolicy(), education_policy=policy_for(members))
         network = SyncPolicy.from_registry(state)
         pin = en.digest(network.export())
+        if late_mode == "external":
+            event("original installation trust pin", pin)
         for n in originals:
             proposal = en.proposal(network, network.seed, [reviewers[0].agent], rate_seconds=3600)
             hc.endorse(n.client, network, network.seed, proposal, n.key)
@@ -163,8 +195,23 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
             event("V1 certificate independently observed")
             # Start a new sandbox while V2 is open. It will request its first
             # checkpoint only after V2 and never receives the fixture path.
-            newcomer = start(6+workers)
-            launch(newcomer, "train", late=2)
+            if late_mode == "embedded":
+                newcomer = start(6+workers)
+                launch(newcomer, "train", late=2)
+            elif late_mode == "standalone":
+                newcomer = start(6+workers, register=False)
+                # Only pre-provisioned public sources, trust root, local cell
+                # credentials and settings. The joining CLI discovers V2 itself.
+                newcomer.measurement = root/"late-device"/"measurement.json"
+                arguments = ["--root", str(newcomer.measurement.parent), "--admin-port", str(newcomer.port),
+                             "--app-port", str(newcomer.port+1), "--token", str(newcomer.path/"app.token"),
+                             "--pin", pin, "--alice", str(alice), "--readers", str(readers), "--dashboard-port", "0",
+                             "--rehearsal", "disposable-late", "--test-consent", "YES"]
+                proc = ctx.Process(target=standalone, args=(arguments,), name=newcomer.name)
+                proc.start()
+                actors.append(proc)
+            else:
+                event("waiting for the authorized external training offer over Holochain")
             observer.client.close()
         deadline = time.monotonic()+1200*rounds
         while any(p.is_alive() for p in actors):
@@ -173,15 +220,28 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
                 raise RuntimeError(f"actor failure or timeout: {failed}")
             time.sleep(2)
         assert all(p.exitcode == 0 for p in actors)
-        results = {n.name: json.loads((n.path/"measurement.json").read_text()) for n in nodes
-                   if (n.path/"measurement.json").exists()}
+        results = {}
+        for n in nodes:
+            measurement = getattr(n, "measurement", n.path/"measurement.json")
+            if measurement.exists():
+                results[n.name] = json.loads(measurement.read_text())
         assert len(results) == len(actors)
         report = {"environment": sys.platform, "setup_head": commit, "commit": revision, "seconds": time.monotonic()-started,
                   "conductors": len(nodes), "training_population": workers, "actors": results,
                   "delegation": json.loads((auditor.path/"public.json").read_text())}
         assert all(n.proc.poll() is None for n in nodes)
-        (root/"result.json").write_text(json.dumps(report, indent=2)+"\n")
-        event("all participants verified", rounds, "generations")
+        if late_mode == "external":
+            # Never collect the other computer's files or interpret its clock as ours.
+            rows = results[auditor.name]["rounds"]
+            outsiders = rows[-1]["offers"].keys() - {n.agent for n in cohort}
+            if len(outsiders) != 1 or any(outsiders & r["grants"].keys() for r in rows[:-1]):
+                raise RuntimeError("no unique new participant in the approved successor")
+            report["scope"] = "host observations only, no external process or timing assertions"
+            (root/"host-observations.json").write_text(json.dumps(report, indent=2)+"\n")
+            event("host verified the external contribution through Holochain")
+        else:
+            (root/"result.json").write_text(json.dumps(report, indent=2)+"\n")
+            event("all participants verified", rounds, "generations")
     except Exception:
         if interactive:
             import traceback
@@ -205,7 +265,11 @@ if __name__ == "__main__":
     for flag in ("root", "alice", "readers"):
         cli.add_argument("--"+flag, type=lambda s: Path(s).resolve(), required=True)
     cli.add_argument("--port", type=int, default=36600)
-    cli.add_argument("--bootstrap", type=int, required=True)
+    cli.add_argument("--bootstrap", type=int, help="local Kitsune port, omitted only for external mode")
+    cli.add_argument("--late-mode", choices=("embedded", "standalone", "external"), default="embedded")
+    cli.add_argument("--native-bootstrap", help="authorized private native Holochain bootstrap base URL")
+    cli.add_argument("--native-relay", help="authorized private native Holochain relay base URL")
+    cli.add_argument("--network-seed", help="fresh preconfigured external rehearsal seed")
     cli.add_argument("--workers", type=int, choices=range(3, 17), default=9)
     cli.add_argument("--rounds", type=int, choices=range(1, 4), default=1)
     cli.add_argument("--interactive", action="store_true", help="hold isolated cells for a local operator before starting")

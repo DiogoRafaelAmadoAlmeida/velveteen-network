@@ -145,7 +145,7 @@ jobs:
           grep -q 'listening#127.0.0.1:36598' work/kitsune.log
           .venv/bin/python -u scripts/ci/run_parallel.py --root work/private-actors \
             --alice work/readers/alice --readers work/readers --port 28520 --bootstrap 36598 \
-            --workers 4 --rounds 3 > work/lab.log 2>&1 || {
+            --workers 4 --rounds 3 --late-mode standalone > work/lab.log 2>&1 || {
               grep -E 'registered$|approved [0-9]|flat reference matches' work/lab.log | tail -25 || true
               grep -Eo '^[A-Za-z]+(Error|Exception):' work/lab.log | tail -10 || true
               exit 1

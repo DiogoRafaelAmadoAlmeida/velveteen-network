@@ -26,6 +26,8 @@ The local Phase 1 proof of concept, browser dashboard/API, signed contributions,
 
 ## Choose the right network
 
+The [parallel research report](PARALLEL_REPORT.md) records 16 Holochain conductors on one Linux laptop. Three approved generations included 9, 8 and 10 signed contributions. At peak, nine trainer processes overlapped across four groups. Those measurements belong to a disposable experimental network. The original pilot keeps its existing validator and aggregation rules.
+
 | Goal | Start here | How approval works |
 | --- | --- | --- |
 | Join the original transfer pilot | Follow all six steps for [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join). Reuse your sandbox and identity on restart. | The original app transfers individually signed updates for review. |

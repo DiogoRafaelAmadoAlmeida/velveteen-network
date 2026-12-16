@@ -1,5 +1,31 @@
 # Network benchmark report
 
+## Measured schema 5 training on Linux
+
+[Signed evidence](evidence/parallel-v1/trial.json) and [computed metrics](evidence/parallel-v1/metrics.json) come from one AlmaLinux 10.3 x86_64 laptop reporting an i7-7500U and 15.26 GiB usable RAM. The experiment ran a compact, randomly initialized, one-layer CPU decoder, 128-position context and 12 steps of two windows per update. It used the original synchronization hApp, private loopback Kitsune bootstrap and relay, Holochain 0.7.2, independent signing keys and separately running conductors. The same host also ran other development checks. These are elapsed times under contention. See [the acceptance report](PARALLEL_REPORT.md) for revisions and the [reproduction procedure](PARALLEL_TRAINING.md#reproduce-the-local-checks).
+
+| Generation | Authorized | Incorporated | Work groups | Peak overlapping trainers / groups | Combination levels | Final signatures observed | Approved positions | Round span, s |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| V1 | 9 | 9 | 3, 3, 3 | 8 / 3 | 1 | 4 | 27,648 | 455.86 |
+| V2 | 9 | 8 | 3, 3, 2 | 6 / 3 | 1 | 3 | 24,576 | 238.00 |
+| V3 | 10 | 10 | 3, 3, 2, 2 | 9 / 4 | 2 | 3 | 30,720 | 160.37 |
+
+Intervals begin at the first completed optimizer step and end at the last. They share one host monotonic clock. The three durations with at least two groups training were 1.238, 2.346 and 2.636 seconds. Nine overlapping processes on a four-thread CPU involve time sharing. The observation establishes concurrency, with no inference about nine simultaneously executing CPU cores. The tenth trainer joined only for V3. Each of the 27 admitted updates had a distinct author within its generation. There were ten unique trainers across the experiment.
+
+| Generation | Allocation, s | Approval from round entry, s | Approval to install, s | Mailbox reads / writes through install | Received payload bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V1 | 60.68 / 203.29 | 427.79 / 448.51 | 3.32 / 8.34 | 5,751 / 33 | 4,942,217 |
+| V2 | 20.67 / 39.71 | 209.78 / 229.25 | 3.21 / 8.66 | 2,618 / 34 | 4,683,041 |
+| V3 | 29.45 / 49.22 | 122.42 / 136.78 | 5.93 / 22.53 | 1,514 / 41 | 6,428,611 |
+
+Timing cells give median and P95 across 14, 14 and 15 process observations. Nearest-rank P99 equals P95 at those sample sizes. The observer made its own post-approval flat comparison before installing. The elapsed spans overlap across actors and generations. Across all rounds 82,944 input positions took 835.48 seconds from first round entry to final installation, or 357,396 positions per hour. Including the sandbox setup and the operator hold, 1,671.72 seconds yields 58.14 approved updates and 178,618 positions per hour.
+
+All work and combination nodes had two independent reconstructions. The four reviewers performed 8, 8 and 14 node computations, plus independent final checks. On V1 one reviewer temporarily observed only one of two signatures while another already observed both. Waiting for the missing view recovered without a second election. The first large trial's native logs also showed SQLite lock contention and transient Iroh connection timeouts. Neither observation isolates a single cause. Total observed mailbox volume was 9,989 reads, 123 writes and 278,336 published bytes including installation acknowledgements. These count application operations only. They exclude profile queries, zome-internal reads, gossip, headers, native relay traffic and failed transfer bytes.
+
+Each trainer received 199,154–298,731 artifact bytes and made 223–671 mailbox reads. Each reviewer received 2,321,064–3,095,712 bytes and made 776–797 reads. The reference observer received 2,332,584 bytes. Total artifact bytes were 16,053,869. Peak sampled training-process RSS was 282.96 MiB. Mean last-step CPU samples were 35.75%, 21.36% and 20.08% of one core. Forked workers share some memory. These are samples, not peak host resource usage. Full disk growth, native wire volume, continuous queue depths and per-stage CPU time remain unmeasured.
+
+V2 deliberately stopped one worker after one of twelve optimizer steps. Seven originals completed, then the standby took the unchanged work ID and published 8.75 seconds after the 120-second lease expired. The abandoned step was wasted. The eight incorporated IDs were unique. One previous worker had two accepted updates, eight had three each and the newcomer had one. There were no duplicate incorporations or rejected published leaves in the verified report. These figures cannot measure the rejection rate of unobserved offers or long-term scheduling fairness.
+
 ## Parallel training with finite review capacity · synthetic
 
 [Paired event results](evidence/parallel-v1/simulation.json) cover 9 offered populations, 3 independent disconnection probabilities and 3 policies. These **81 simulations** generated zero real model updates and contacted no services. Run the scripts from the activated environment with fresh output paths.

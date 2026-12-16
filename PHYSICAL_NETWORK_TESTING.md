@@ -43,7 +43,50 @@ The [device verifier](scripts/verify_device.py) reads local files only. It accep
 
 ## Additional schema 5 acceptance
 
-The [schema 5 harness](scripts/ci/run_parallel.py) provisions a **single host** with disposable actors. It cannot by itself run this independent-device procedure. Do not point it at either physical pilot. A distributed deployment needs the authorized test network, a per-device launcher and the explicit [committee transition](PROTOCOL_TRANSITIONS.md). Until that configuration is available on independently authorized hosts, mark this category blocked. A successful schema 4 run establishes only schema 4 behavior.
+The [host](scripts/ci/run_parallel.py) supports an external late participant and a [standalone device](scripts/ci/join_parallel.py) supports the V2-to-V3 exercise. A same-host rehearsal uses `--late-mode standalone` with the [local instructions](PARALLEL_TRAINING.md#reproduce-the-local-checks). It starts an unregistered conductor for the newcomer. The participant command independently authenticates the pinned policy and dual-signed charter, creates the local identity, verifies its Holochain profile and obtains all cumulative learning through Holochain.
+
+The following two-device procedure is for an explicitly authorized test network only. Do not run it on the live pilot or point a load trial at public development services. It requires two authorized installations and reachable, operator-controlled native Holochain bootstrap and Iroh relay infrastructure. Keep the network seed and original trust pin in the trusted installation configuration. Never send a lease, identity, committee decision, checkpoint or assignment through a separate channel. This procedure tests a remote contributor. All reviewers remain on the host. A later test must distribute the reviewer roles as well.
+
+1. On both machines use the same reviewed checkout, environment and pinned synchronization hApp. Run the preflight above. Prepare the [three verified local readers](INTERNET_EDUCATION.md#reproduce-the-offline-comparison). Set `ALICE` to the prepared Alice directory and `READERS` to the parent of the other prepared reader directories. Use the same newly provisioned private test seed, formatted as `parallel-` followed by 32 random lower-case hex digits. Set `BOOTSTRAP` and `RELAY` to the approved native HTTPS base URLs, each ending in a slash.
+2. On the first machine run the host below. Both original validators must delegate using Holochain. The host displays the original policy digest for checking against the test installation's trust settings. Keep the host running throughout. There is a bounded collection window for the new participant, so have the second operator ready.
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=2
+export PYTHONPATH="$PWD/scripts/ci:$PWD/src"
+python scripts/ci/run_parallel.py --root work/physical-host --port 28520 \
+  --alice "${ALICE:?}" --readers "${READERS:?}" --workers 4 --rounds 3 \
+  --late-mode external --native-bootstrap "${BOOTSTRAP:?}" --native-relay "${RELAY:?}" \
+  --network-seed "${NETWORK_SEED:?}"
+```
+
+3. On the authorized second machine use a new isolated conductor terminal. Leave this command running. Do not reuse the identity from a previous rehearsal.
+
+```sh
+project="$PWD"
+mkdir -p work
+mkdir -m 700 work/physical-cell
+cd work/physical-cell
+mkdir conductors
+hc sandbox --force-admin-ports=28620 generate \
+  --app-id velveteen_network --network-seed "${NETWORK_SEED:?}" \
+  --root "$PWD/conductors" --directories local --run=28621 --in-process-lair \
+  "$project/holochain/happ/velveteen_sync.happ" network \
+  --bootstrap "${BOOTSTRAP:?}" quic "${RELAY:?}"
+```
+
+4. On that same second machine use another terminal in the checkout. Activate the existing virtual environment, set `PIN` to the independently trusted original policy digest and use the local app token only. The launcher's one author-freshness check still scans the old hApp's profile index. Subsequent identity checks use keyed lookups. A missing profile in an incomplete view alone cannot establish global uniqueness.
+
+```sh
+velveteen peer issue-token --admin-url ws://127.0.0.1:28620 --app-id velveteen_network \
+  --app-port 28621 --output work/physical-cell/app.token
+python scripts/ci/join_parallel.py --root work/physical-learner \
+  --admin-port 28620 --app-port 28621 --token work/physical-cell/app.token \
+  --pin "${PIN:?}" --dashboard-port 8030 --alice "${ALICE:?}" --readers "${READERS:?}"
+```
+
+5. Wait for the trusted V2 metadata and the dashboard address. Open the local dashboard at `http://127.0.0.1:8030/`, review what is shared and choose **Train Velveteen now**. Check membership and the V2 installation before the first optimizer step. Use **Stop training now** to cancel. The launcher will not request fresh consent on its own. A cancellation can prevent V3 or leave the window waiting. The disposable exercise ends with verified V3 and durable Stop. This command has a finite horizon and requires a fresh workspace for a different rehearsal.
+6. On the host, require a verified V3 containing exactly one new external contributor. The host writes only local observations in `host-observations.json`. It must never read the other computer's measurement or use a local wall clock to claim simultaneous remote execution. Confirm the second machine independently reports V2 inheritance, signed publication, V3 installation and Stop. Preserve local evidence and shutdown only the test services. Keep physical acceptance open until the exercises below have been documented across independent devices.
 
 | Exercise | Evidence needed on authorized devices |
 | --- | --- |

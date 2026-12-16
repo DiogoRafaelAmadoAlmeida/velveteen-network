@@ -2,6 +2,8 @@
 
 ## What changed after the growth baseline
 
+The [16-conductor trial](NETWORK_BENCHMARKS.md#measured-schema-5-training-on-linux) measured 27 approved updates across three generations. There were 9,989 mailbox reads for 123 application writes. On V1 two observers briefly saw different signer counts on one group. They converged without weakening the two-signature requirement. Investigate bounded polling backoff with a signed, targeted Holochain wake-up signal and a periodic indexed read as a fallback. A signal can prompt a read but cannot supply proof of finality by itself.
+
 The [prefix index](SHARDED_DISCOVERY.md) bounds retrieved entry bodies inside a separate coordinator and handles split races and missing targets. The underlying link count may still exchange link metadata proportional to a hot bucket. Issuers can share a sharded application address with threshold authorization. Keep the existing hApps pinned. Do not copy the new DNA into an existing installation.
 
 The [single-page schema 5 trial](PARALLEL_TRAINING.md) separates educational work from final approval. Each group has up to three members. A deterministic tree uses up to three children per intermediate job. The original authority signs the transition once. A selected pair still needs to reconstruct each local sum. Idle workers, weak device availability, saturated control mailboxes and a limited pool of reviewers can dominate wall time. One bounded trial window accepts up to 16 offers. This limit is independent of the historical eight-update rule.
