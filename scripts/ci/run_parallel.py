@@ -28,11 +28,11 @@ from velveteen.config import ModelConfig
 from velveteen.dataset import load_prepared_dataset
 from velveteen.education import policy_for
 from velveteen.generations import ActiveModelRegistry
-from velveteen.holochain_bridge import HolochainClient, issue_app_token
+from velveteen.holochain_bridge import HolochainClient, issue_app_token, read_index
 from velveteen.identity import create_identity
 from velveteen.model import VelveteenLM
 from velveteen.parallel_network import delegate, wait_for
-from velveteen.peer_transport import register_peer_identity
+from velveteen.peer_transport import _peer_profile, _verified_profile_record
 from velveteen.synchronization import RoundPolicy, SyncPolicy
 from velveteen.tokenizer import ByteBPETokenizer
 
@@ -43,6 +43,34 @@ from education_material import prepare
 def bridge(path, port):
     return HolochainClient(admin_url=f"ws://127.0.0.1:{port}", app_url=f"ws://127.0.0.1:{port+1}",
                           token_file=path/"app.token", checkpoint_sync=True)
+
+
+def register_fresh_cell(client, key, agent):
+    """Only for a just-created cell and key. Never enumerate the network to register it."""
+    author = wait_for("new cell identity", client.local_agent_pubkey, 90)
+    profile = _peer_profile(identity_path=key, holochain_agent_pubkey=author)
+    if profile["agent_id"] != agent:
+        raise ValueError("unexpected registration key")
+
+    def lookup():
+        rows = read_index(client, "profiles-by-id", agent_ids=[agent])
+        if not isinstance(rows, list) or len(rows) > 1024:
+            raise ValueError("invalid or saturated identity binding")
+        for row in rows:
+            if (not isinstance(row, dict) or not _verified_profile_record(row)
+                    or row.get("profile") != profile):
+                raise ValueError("unexpected or conflicting identity binding")
+        return rows
+
+    if wait_for("initial identity lookup", lookup, 90):
+        raise ValueError("expected an unregistered identity")
+    try:
+        client.publish_peer_profile(profile)
+    except (RuntimeError, TimeoutError) as error:
+        if not any(term in str(error).lower() for term in ("timeout", "timed out", "unresponsive")):
+            raise
+        # A local zome write may have succeeded despite a lost answer. Never repeat it.
+    wait_for("exact signed identity confirmation", lambda: lookup() or None, 120)
 
 
 def fixtures(root, alice, readers):
@@ -128,23 +156,28 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         key = path/"agent"
         node = SimpleNamespace(name=name, path=path, port=p, key=key, proc=proc)
         nodes.append(node)
+        # hc sandbox --run opens the app interface after the admin interface.
+        # Wait for both before the bridge can attempt to attach that same port.
         wait_for_port(proc, p, timeout=300)
+        wait_for_port(proc, p+1, timeout=300)
         issue_app_token(admin_url=f"ws://127.0.0.1:{p}", app_id="velveteen_network",
                         app_port=p+1, output_path=path/"app.token")
         if not register:
             return node
         node.client = bridge(path, p)
         node.agent = create_identity(key)["agent_id"]
-        join = register_peer_identity(identity_path=key, holochain=node.client)
-        assert join["agent_id"] == node.agent
-        node.client.close()
+        try:
+            register_fresh_cell(node.client, key, node.agent)
+        finally:
+            node.client.close()
         event(name, "registered")
         return node
 
     try:
         # Only bootstrap settings, random initialization and the two public holdouts
         # are common inputs. No participant can read another's learned artifacts.
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        startup_parallelism = 1 if sys.platform == "darwin" else 2
+        with ThreadPoolExecutor(max_workers=startup_parallelism) as pool:
             founders = list(pool.map(start, range(6)))
         originals, reviewers = founders[:2], founders[2:]
         members = {n.agent for n in originals}
@@ -153,6 +186,9 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
                 round_policy=RoundPolicy(), education_policy=policy_for(members))
         network = SyncPolicy.from_registry(state)
         pin = en.digest(network.export())
+        # The operator keeps its own pre-delegation trust anchor for offline replay.
+        # No actor receives a file or reads another participant's observations.
+        (root/"original-policy.sha256").write_text(pin+"\n", encoding="ascii")
         if late_mode == "external":
             event("original installation trust pin", pin)
         for n in originals:
@@ -163,7 +199,7 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
             delegate(n.client, upgraded, [r.agent for r in reviewers], n.key)
             n.client.close()
         event("both original authorities delegated through Holochain")
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=startup_parallelism) as pool:
             cohort = list(pool.map(start, range(6, 6+workers)))
         event("initial population", len(nodes))
         if interactive:

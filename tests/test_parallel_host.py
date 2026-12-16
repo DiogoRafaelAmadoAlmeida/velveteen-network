@@ -54,3 +54,48 @@ def test_standalone_entrypoint_propagates_device_failures(monkeypatch, host):
     monkeypatch.setitem(sys.modules, "join_parallel", types.SimpleNamespace(main=fail))
     with pytest.raises(ValueError, match="unapproved"):
         host.standalone([])
+
+
+def test_lab_registration_only_retries_reads_and_checks_the_exact_author(host, tmp_path, monkeypatch):
+    state = {"reads": 0, "writes": 0, "record": None}
+    path = tmp_path / "key"
+    agent = host.create_identity(path)["agent_id"]
+
+    def call(operation, *, agent_ids):
+        assert operation == "profiles-by-id" and agent_ids == [agent]
+        state["reads"] += 1
+        if state["reads"] == 1:
+            raise TimeoutError("lookup timed out")
+        if state["reads"] < 4:
+            return []
+        return [state["record"]]
+
+    def publish(profile):
+        state["writes"] += 1
+        state["record"] = {"holochain_agent_pubkey": "cell", "profile": profile}
+        raise TimeoutError("publication timed out")
+
+    client = types.SimpleNamespace(local_agent_pubkey=lambda: "cell", call=call, publish_peer_profile=publish)
+    monkeypatch.setattr(host.time, "sleep", lambda _: None)
+    host.register_fresh_cell(client, path, agent)
+    assert (state["reads"], state["writes"]) == (4, 1)
+    state["record"]["holochain_agent_pubkey"] = "stranger"
+    with pytest.raises(ValueError, match="conflicting identity binding"):
+        host.register_fresh_cell(client, path, agent)
+    assert state["writes"] == 1
+
+
+def test_lab_registration_rejects_bad_key_and_does_not_retry_rejected_writes(host, tmp_path):
+    path = tmp_path / "key"
+    agent = host.create_identity(path)["agent_id"]
+    published = []
+    def reject(profile):
+        published.append(profile)
+        raise RuntimeError("application denied the operation")
+    c = types.SimpleNamespace(local_agent_pubkey=lambda: "cell", call=lambda *a, **k: [],
+                              publish_peer_profile=reject)
+    with pytest.raises(ValueError, match="registration key"):
+        host.register_fresh_cell(c, path, "another")
+    with pytest.raises(RuntimeError, match="application denied"):
+        host.register_fresh_cell(c, path, agent)
+    assert len(published) == 1

@@ -146,18 +146,24 @@ jobs:
           .venv/bin/python -u scripts/ci/run_parallel.py --root work/private-actors \
             --alice work/readers/alice --readers work/readers --port 28520 --bootstrap 36598 \
             --workers 4 --rounds 3 --late-mode standalone > work/lab.log 2>&1 || {
-              grep -E 'registered$|approved [0-9]|flat reference matches' work/lab.log | tail -25 || true
+              grep -E 'registered$|approved [0-9]|flat reference matches|certified window|published [0-9]|verified metadata through' work/lab.log | tail -30 || true
+              # Only source basenames and line numbers. No exception payloads, paths or actor logs.
+              grep -Eo '[a-z_]+\.py", line [0-9]+, in [a-zA-Z_<>]+' work/lab.log | tail -24 || true
+              grep -Eoi 'timed out|database is locked|address already in use|connection refused|too many open files|unresponsive|missed the certified window|invalidtokenerror|expired assignment|different local checkpoint|no verified checkpoint provider|quorum unavailable' work/lab.log | sort | uniq -c || true
               grep -Eo '^[A-Za-z]+(Error|Exception):' work/lab.log | tail -10 || true
               exit 1
             }
-          .venv/bin/python scripts/ci/verify_parallel.py work/private-actors/result.json > work/verified-metrics.json
+          .venv/bin/python scripts/ci/verify_parallel.py work/private-actors/result.json \
+            --pin "$(cat work/private-actors/original-policy.sha256)" > work/verified-metrics.json
           .venv/bin/python - <<'PY'
           import json
           from pathlib import Path
           data = json.loads(Path("work/verified-metrics.json").read_text())
+          assert data["externally_pinned"] and not data["partial"]
           assert data["conductors"] == 11 and data["reported_persistent_stops"] == 5
           assert [r["incorporated"] for r in data["rounds"]] == [4, 3, 5]
           assert data["inherited_bytes"] > 0
+          assert any(r["overlap"]["multiple_groups_ns"] > 0 for r in data["rounds"])
           print(json.dumps(data, indent=2))
           PY
       - name: Keep only post-run measurement summaries

@@ -116,6 +116,8 @@ def actor(path, port, role, pin, seed, evaluation, alice, readers, workers, roun
                        lease_seconds=120 if replacement else 480, collection=360)
             book, grants, cert = allocation(channel, parent)
             event("certified window", height, len(grants), "authorized")
+            if role == "train" and channel.agent not in grants:
+                raise RuntimeError("offer missed the certified window, no training or checkpoint transfer")
             if role == "review":
                 channel.transfer.authorized.update(channel.resolve(grants))
             if role == "audit":
