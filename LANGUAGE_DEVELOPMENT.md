@@ -167,6 +167,12 @@ The isolated Linux run lasted 1,713.65 seconds including startup and final publi
 
 The 332 samples were taken about every 15 seconds while each service was reachable. RSS excludes separate conductor and dashboard processes. Directory sizes include local transfer and sandbox data. Memory stayed within the configured budget. Disk use grew as new checkpoints accumulated. This trial did not measure a multi-day plateau. A separate retention test exercises pruning across 24 historical rounds with protected rollback data. The physical machine differs from the requested i7-7600U reference. No service was installed at login.
 
+### Repeated local lessons and storage
+
+A separate [offline resource test](evidence/continuous-education-v1/resources.json) ran 32 consecutive lessons on one CPU thread from the same SFT seed. It used the first of four foundation shards, advanced the local offset by 24 windows per lesson and retained the model in memory. Each lesson initialized AdamW with the network settings, performed 12 steps of two windows, saved its checkpoint and waited 15 seconds before the next lesson. A synthetic list of local model references exercised the learner's three-checkpoint pruning routine. There were no peers, votes, stage promotions or additions to the approved input total.
+
+The run took 860.26 seconds including evaluation. It processed 98,304 inputs with 83,725 supervised or next-token targets. Time in training totaled 161.81 seconds. Samples after each lesson showed 445.18–457.37 MiB RSS, with first-five and last-five medians of 448.92 and 451.92 MiB. Checkpoint payloads after pruning held at 181.001 MiB from lesson 3 through 32. Temporary writes require additional space. These observations exclude Holochain databases, incoming bundles and persistent journals. Final Alice and Wizard losses were 2.780420 and 3.276252 bits/byte. Both were better than the seed and worse than approved V3. Repeated practice on one shard did not match the broader network result. The protected exam remained closed.
+
 ### Verification and reproduction
 
 Run `python scripts/ci/verify_education_evidence.py` to validate the public certificate chain, progression, exclusions by membership, final-model references and study identifiers offline. The certificates authenticate validator decisions. Service samples and private-exam aggregates are observations, outside the signed decisions.
