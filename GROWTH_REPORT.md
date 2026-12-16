@@ -41,9 +41,15 @@
 | 21 · End-to-end acceptance | Partially implemented | Real late join, enrollment beyond eight, inheritance, approved work, validator restart, committee voting and stop. Unattended device-level, browser and source-failure combinations remain. |
 | 22 · Scientific comparison | Partially implemented | Equal input budgets and common SFT seed. Different supervised masks, one run, no per-arm network cost or physical parallel speedup. |
 | 23 · Versioning and continuity | Partially implemented | Signed schema 3 to 4 boundary, protected historical verification and staged consent. Further changes require a safe authorized transition. |
-| 24 · Documentation and delivery | Partially implemented | [Operator steps](DYNAMIC_ENROLLMENT.md), platform pages, scripts and [handoff](PROGRESS.md#session-handoff). Native hosted and participant-owned machines are separate checks. |
+| 24 · Documentation and delivery | Implemented and experimentally verified | [Operator steps](DYNAMIC_ENROLLMENT.md), platform pages, scripts and [handoff](PROGRESS.md#session-handoff). Both public guides matched their Git hashes. |
 | 25 · Phased implementation | Partially implemented | Recoverable commits and evidence. Remaining network-scale phases require additional protocol work. |
 | 26 · Acceptance report | Implemented and covered by automated tests | Signed results replay with the command below. Timing, environment and observations are reported separately from signatures. |
+
+## Native verification and public deployment
+
+The [final Linux and macOS 26 Apple Silicon run](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49829747121) passed both native jobs and the comparison of signed lineage and weights at [31c534a](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/31c534a8c1f7e8c947e820c961a4876fb83a501f). Linux passed 91 tests with one platform skip. macOS passed all 92. PyTorch warned that the virtual display device lacked Metal 2.0. CPU tests completed. The [prior macOS 15 and Linux run](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49823792186) passed at `a9713fb`. Two default runs encountered unallocated GitHub Mac runners. The final retry used the existing macOS 26 option.
+
+The hosted workflow verified the new public evidence and ran the existing native exchange, recovery and lineage tests. The schema 4 training and admission trials used separate conductors on one Linux computer. Participant-owned laptops and geographically distributed schema 4 operation remain unverified. The [Pages deployment](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/49820038098) succeeded. Both published guides matched the local files by SHA-256.
 
 ## Verify or repeat
 
