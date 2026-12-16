@@ -81,7 +81,7 @@ def _materials(a):
 
 def _identity(a, client, registry):
     key, marker = a.root / "agent", a.root / MARKER
-    author = client.local_agent_pubkey()
+    author = wait_for("own Holochain author", client.local_agent_pubkey, a.timeout)
     if not a.resume:
         create_identity(key)
     secret = load_identity(key)
@@ -104,7 +104,10 @@ def _identity(a, client, registry):
             return own
         return None
 
-    if not profile():
+    # A successful empty read means registration is needed. A timeout does
+    # not establish absence and must not trigger a write.
+    current, = wait_for("initial keyed profile read", lambda: (profile(),), a.timeout)
+    if not current:
         try:
             if discovery.register(client, key) != agent:
                 raise ValueError("keyed profile identity changed")

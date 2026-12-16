@@ -193,12 +193,19 @@ class _PeerSession:
 
 
 def read_index(client, operation, **payload):
-    """Retry only idempotent Holochain index reads on transient Iroh routing failures."""
+    """Retry idempotent Holochain reads on routing failures or a cold profile session."""
     if operation not in {"list-peer-profiles", "list-generation-votes", "profiles-by-id", "discovery-page-v1"}:
         raise ValueError("not a retryable Holochain index read")
     for attempt in range(3):
         try:
             return client.call(operation, **payload)
+        except TimeoutError:
+            # The keyed profile session is read-only and has already been
+            # discarded. A cold signer on a busy host can miss its first
+            # deadline. Never repeat a publication or reuse an old reply.
+            if operation != "profiles-by-id" or attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
         except RuntimeError as exc:
             transient = ("iroh connect timed out", "iroh send skipped: peer is marked unresponsive")
             if attempt == 2 or not any(reason in str(exc) for reason in transient):

@@ -25,19 +25,16 @@ for variable in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 
 import torch
 
+from open_reference import flat_reference
 from run_parallel import fixtures
 from verify_parallel import overlap, require
 from velveteen import authority, education, enrollment as en, open_registry
 from velveteen.catalog import SPLITS
-from velveteen.checkpoint import load_checkpoint
-from velveteen.config import ModelConfig
 from velveteen.dataset import load_prepared_dataset
-from velveteen.federation import load_and_verify_contribution
 from velveteen.generations import ActiveModelRegistry
 from velveteen.identity import create_identity
 from velveteen.learning import Learning
 from velveteen.learning_control import exclusive
-from velveteen.model import VelveteenLM
 from velveteen.open_schedule import books, fold
 from velveteen.open_training import _book
 from velveteen.parallel_reduction import Reduction, slot, validate_losses
@@ -156,40 +153,6 @@ def train(job):
             and 0 < report["targets"] <= report["processed"], "wrong lesson report")
     return agent, dict(**result, targets=report["targets"], interval=(stats["first_step_ns"], stats["last_step_ns"], group),
                        rss=stats["rss"], positions=stats["processed"], reader=stats["assigned_source"])
-
-
-def flat_reference(parent, active, network, results):
-    """Check all FP32 weights against a separate, ordered FP64 sum of the signed leaves.
-
-    The legacy batch API keeps its 16-client cap. This post-activation audit
-    streams one verified bundle at a time and cannot propose a checkpoint.
-    """
-    config = ModelConfig.from_dict(parent["architecture"])
-
-    def load(item):
-        model = VelveteenLM(config).cpu()
-        load_checkpoint(Path(item["run"]), model, expected_tokenizer_id=parent["tokenizer_id"])
-        return model.state_dict()
-
-    base, actual = load(parent), load(active)
-    require(base.keys() == actual.keys() and len(base) == 15, "unexpected benchmark model tensor set")
-    totals = {k: torch.zeros_like(v, dtype=torch.float64) for k, v in base.items()}
-    for agent, record in sorted(results.items()):
-        verified = load_and_verify_contribution(
-            record["folder"], expected_parent_id=parent["model_id"],
-            expected_model_config_hash=en.digest(parent["architecture"])[7:],
-            expected_architecture_version=config.architecture_version, expected_tokenizer_id=parent["tokenizer_id"],
-            expected_context_length=config.context_length, base_state=base, max_update_norm=network.rounds.max_update_norm)
-        require(verified.manifest["agent_id"] == agent
-                and verified.manifest["contribution_id"] == record["contribution"]
-                and verified.manifest["training_tokens"] == record["positions"], "reference identity or count mismatch")
-        for name, value in verified.updates.items():
-            totals[name].add_(value.double())
-    for name, value in base.items():
-        expected = (value.double() + totals[name] / len(results)).to(value.dtype)
-        require(torch.equal(expected.contiguous().view(torch.uint8), actual[name].contiguous().view(torch.uint8)),
-                f"flat reference differs for {name}")
-    return len(base)
 
 
 def process_limit(contributors, processes):

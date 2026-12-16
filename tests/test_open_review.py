@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 from pathlib import Path
+from shutil import copytree
 from threading import Event
 import time
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from velveteen.open_registry import OpenRegistry
 from velveteen.open_training import Allocation, OpenChannel, Review
 from velveteen.prefix_reduction import plan_slot, result_slot
 from scripts.ci.verify_open import check_receipt
+from scripts.ci.open_reference import audit
 
 
 def submit(t, channel, parent, lease):
@@ -150,7 +152,8 @@ def test_four_reviewers_certify_nested_pages_and_activate_identical_weights(tria
         assert installed == [installed[0]] * 4
         # Verify a path to the authenticated manifest after all intermediate
         # tensors have left the reviewers. Never trust a bare approval label.
-        for agent, worker in workers.items():
+        observations = []
+        for i, (agent, worker) in enumerate(workers.items()):
             book, _ = Allocation(worker, parent).mine()
             proof = open_receipt.collect(worker, parent, book["spec"]["shard"])
             local = json.loads((worker.root / "update" / "manifest.json").read_text())
@@ -160,6 +163,13 @@ def test_four_reviewers_certify_nested_pages_and_activate_identical_weights(tria
             report = dict(rounds=[dict(record=record, observations=[claim])])
             saved = dict(model=record["manifest"]["model_id"], proof=proof)
             assert check_receipt(report, saved, agent) == dict(generation=1, agent=agent, status="included")
+            observations.append(dict(**claim, prefix=book["spec"]["shard"], step=12, first_step_ns=1,
+                                     last_step_ns=2, model=active["model_id"], weight_hash=active["weight_hash"]))
+            outputs = t.tmp_path / f"trainer-{i}-results"
+            folder = outputs / "rounds" / parent["model_id"][7:]
+            copytree(worker.root / "update", folder / "local-update")
+            (outputs / "measurement.json").write_text(json.dumps(dict(role="train", agent=agent)))
+            (folder / "inclusion.json").write_text(json.dumps(saved))
             with pytest.raises(ValueError, match="no observation"):
                 check_receipt(report, saved, parent["model_id"])
             for change in (
@@ -174,6 +184,26 @@ def test_four_reviewers_certify_nested_pages_and_activate_identical_weights(tria
                     open_receipt.verify(record["manifest"], bad, *expected)
             with pytest.raises(ValueError, match="different local"):
                 open_receipt.verify(record["manifest"], proof, *expected[:2], parent["model_id"])
+
+    # Separate post-run arithmetic check. Only disposable local test outputs
+    # enter the audit after all simulated channels have closed.
+    copytree(t.tmp_path / "development", t.tmp_path / "evaluation")
+    copytree(target, t.tmp_path / "review-0" / "reductions" / parent["model_id"][7:] / "candidate")
+    public = dict(delegation=t.registry.export(), rounds=[dict(record=record, observations=observations)])
+    pin = policy["previous"]
+    checks, = audit(t.tmp_path, public, pin)["rounds"]
+    assert checks["flat_byte_equal_tensors"] == 15 and checks["verified_updates"] == 3
+    assert checks["individual_loss_pairs"] == 3 and checks["aggregate_loss_pairs"] == 1
+    with pytest.raises(ValueError, match="pin"):
+        audit(t.tmp_path, public, None)
+    delta = folder / "local-update" / "update.safetensors"
+    original = delta.read_bytes()
+    delta.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    with pytest.raises(ValueError):
+        audit(t.tmp_path, public, pin)
+    (folder / "inclusion.json").unlink()
+    with pytest.raises(FileNotFoundError):
+        audit(t.tmp_path, public, pin)
 
 
 def test_reviewer_does_not_retry_retired_root_after_final_quorum():

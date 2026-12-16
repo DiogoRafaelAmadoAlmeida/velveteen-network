@@ -46,15 +46,31 @@ def profiles_by_id(client, agents):
     if len(ids) >= 128 or not all(_id(agent) for agent in ids):
         raise ValueError("invalid or saturated applicant list")
     result = {}
-    for start in range(0, len(ids), 16):
-        batch = ids[start:start+16]
-        rows = read_index(client, "profiles-by-id", agent_ids=batch)
+
+    def lookup(batch):
+        try:
+            rows = read_index(client, "profiles-by-id", agent_ids=batch)
+        except RuntimeError as err:
+            # The bridge counts historical renewals before verification.
+            # Separate complete identities, never truncate one identity's
+            # responses or hide an ambiguous binding by selecting a subset.
+            if str(err) not in {"Profile lookup batch saturated", "Error: Profile lookup batch saturated"}:
+                raise
+            if len(batch) == 1:
+                raise ValueError("saturated individual profile history") from err
+            middle = len(batch) // 2
+            lookup(batch[:middle])
+            lookup(batch[middle:])
+            return
         if not isinstance(rows, list) or len(rows) > 1024:
             raise ValueError("profile lookup batch is saturated or malformed")
         profiles = _profile_map(rows)
         if not profiles.keys() <= set(batch):
             raise ValueError("unexpected participant in keyed profile index")
         result.update(profiles)
+
+    for start in range(0, len(ids), 16):
+        lookup(ids[start:start+16])
     return result
 
 

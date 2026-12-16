@@ -93,6 +93,25 @@ def test_profile_lookup_retries_only_transient_iroh_failures(tmp_path, monkeypat
         assert call.call_count == attempts
 
 
+def test_cold_profile_session_retries_are_bounded_and_read_only(monkeypatch):
+    from velveteen.holochain_bridge import read_index
+    delays = []
+    monkeypatch.setattr("velveteen.holochain_bridge.time.sleep", delays.append)
+    client = Mock()
+    timeout = TimeoutError("Holochain session request timed out")
+    client.call.side_effect = [timeout, timeout, []]
+    assert read_index(client, "profiles-by-id", agent_ids=["one"]) == []
+    assert delays == [1, 2] and client.call.call_count == 3
+    for call in client.call.call_args_list:
+        assert call.args == ("profiles-by-id",) and call.kwargs == {"agent_ids": ["one"]}
+    client.call.side_effect = timeout
+    for op, attempts in (("profiles-by-id", 3), ("discovery-page-v1", 1), ("keyed-profile-v1", 0)):
+        client.call.reset_mock()
+        with pytest.raises(TimeoutError if attempts else ValueError):
+            read_index(client, op)
+        assert client.call.call_count == attempts
+
+
 def test_peer_session_rotates_tokens_and_recovers_after_failure(tmp_path, monkeypatch):
     import os
     import shutil

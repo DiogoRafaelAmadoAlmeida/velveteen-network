@@ -43,7 +43,7 @@ The [device verifier](scripts/verify_device.py) reads local files only. It accep
 
 ## Join an open training trial
 
-This is a **same-host preparation exercise**. The [open training host](OPEN_TRAINING.md) currently accepts a private loopback Kitsune port in embedded mode. Its experimental registrars automatically vet the structure and author binding of applications from disposable participants. They cannot establish that each key represents a different person. Keep this trial isolated. The external host mode in the next section belongs to the older synchronization hApp and cannot start this network.
+The [open training host](OPEN_TRAINING.md) can use a private loopback Kitsune port or an authorized private Holochain bootstrap and Iroh relay. Only the same-host network has been exercised. The experimental registrars automatically verify the structure and author binding of applications from disposable participants. They cannot establish that each key represents a different person. Use only a controlled test network. Keep the network seed private and never reuse a pilot identity. The later three-round exercise uses the older synchronization hApp.
 
 1. Complete step 01 on the chosen platform. Follow the [isolated build instructions](SHARDED_DISCOVERY.md#isolated-build-verification-and-rollback) and [prepare the three offline readers](INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training). In the activated project environment, check the exact sharded bundle expected by [the host](scripts/ci/run_parallel.py). Stop on any failed check.
 
@@ -85,6 +85,27 @@ python scripts/ci/join_open.py --root work/open-learner \
 6. Choose **Stop training now** to pause. Closing a tab or interrupting the process preserves the last saved consent. To restart, keep the same conductor, local key, journals and material. Repeat only the `python scripts/ci/join_open.py` command with `--resume` added. Renew an expired local token for the same app if needed. A different conductor author or trust pin fails the resume check.
 
 The [published V1 record](evidence/open-prefix-v1/native.json) covers ten Linux conductors on one host. Use `python scripts/ci/verify_open.py` for offline replay of this report. For independent authentication, pass `--pin` with the recorded trial’s trusted original schema 3 digest. Without it, replay trusts the report’s own policy. The report cannot verify this new learner, a later generation, sustained operation or an independent computer. Record those outcomes separately.
+
+### Open training across authorized computers
+
+This procedure awaits a physical test. Every operator needs step 1 above and the same verified experimental bundle. Configure a new private Holochain network seed of the form `parallel-` followed by 32 random lower-case hex digits. Set `BOOTSTRAP` and `RELAY` to the approved native HTTPS base URLs, each ending with a slash. They go only to Holochain. Keep the dashboard and local conductor interfaces bound to loopback. Do not copy model files, messages, credentials, registries or participant directories between computers.
+
+On the host, activate the project environment, set `ALICE` and `READERS` to the verified local paths and run
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=2
+export PYTHONPATH="$PWD/scripts/ci:$PWD/src"
+python scripts/ci/run_parallel.py --root work/open-physical-host --port 28520 \
+  --alice "${ALICE:?}" --readers "${READERS:?}" --workers 2 --rounds 0 \
+  --open-bundle holochain/experimental/velveteen_sharded_v1.happ \
+  --late-mode external --native-bootstrap "${BOOTSTRAP:?}" --native-relay "${RELAY:?}" \
+  --network-seed "${NETWORK_SEED:?}"
+```
+
+The host provides two initial learners, the founders and four reviewers. Each learner starts stopped. Opt in on both local dashboards and wait for V1. Establish the original trust pin independently on each joining device. On each additional machine follow step 3 above, omitting the `native=` line and replacing the final arguments with `--bootstrap "${BOOTSTRAP:?}" quic "${RELAY:?}"`. Follow steps 4–6 on that same machine. The external trial has no population target and requires manual consent. A learner that misses a signed plan can offer work for a later generation.
+
+Check the inherited checkpoint and curriculum, personal inclusion proof at a later approved generation, identical certified hashes on both machines and persistent Stop. Record timings separately per machine. A shared generation alone cannot establish overlapping optimizer work across independent clocks. Repeat with another fresh learner while keeping the same network active. All four reviewers still run on the initial host. Independent reviewer deployment and recovery after losing the host remain separate gates.
 
 ## Additional schema 5 acceptance
 

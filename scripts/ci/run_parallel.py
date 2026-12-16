@@ -1,4 +1,4 @@
-"""Private, single-host multi-conductor experiment. No pilot paths, discovery services or web downloads."""
+"""Private Holochain lab. Finite open measurements are local. External open trials require manual consent."""
 from __future__ import annotations
 
 import argparse
@@ -45,7 +45,7 @@ def bridge(path, port, *, sharded=False):
                           token_file=path/"app.token", checkpoint_sync=True, discovery_session=sharded)
 
 
-def register_fresh_cell(client, key, agent):
+def register_fresh_cell(client, key, agent, *, sharded=False):
     """Only for a just-created cell and key. Never enumerate the network to register it."""
     author = wait_for("new cell identity", client.local_agent_pubkey, 90)
     profile = _peer_profile(identity_path=key, holochain_agent_pubkey=author)
@@ -62,10 +62,15 @@ def register_fresh_cell(client, key, agent):
                 raise ValueError("unexpected or conflicting identity binding")
         return rows
 
-    if wait_for("initial identity lookup", lookup, 90):
+    # A fresh cell joining a busy network can outlive a bridge session
+    # during its first read. Retry only reads before and after the one write.
+    if wait_for("initial identity lookup", lookup, 180 if sharded else 90):
         raise ValueError("expected an unregistered identity")
     try:
-        client.publish_peer_profile(profile)
+        if sharded:
+            client.call("keyed-profile-v1", profile=profile)
+        else:
+            client.publish_peer_profile(profile)
     except (RuntimeError, TimeoutError) as error:
         if not any(term in str(error).lower() for term in ("timeout", "timed out", "unresponsive")):
             raise
@@ -103,9 +108,12 @@ def standalone(arguments):
     main(arguments)
 
 
-def infrastructure(bootstrap, native_bootstrap, native_relay, seed, late_mode, rounds):
+def infrastructure(bootstrap, native_bootstrap, native_relay, seed, late_mode, rounds, *, sharded=False):
     """Only hc sandbox receives remote infrastructure URLs. No participant connects directly."""
-    if late_mode not in ("embedded", "standalone", "external") or late_mode != "embedded" and rounds != 3:
+    if sharded and late_mode != "embedded" and (late_mode != "external" or rounds != 0):
+        raise ValueError("external open trials require manual dashboard consent and --rounds 0")
+    if not sharded and (late_mode not in ("embedded", "standalone", "external")
+                        or late_mode != "embedded" and rounds != 3):
         raise ValueError("the late participant requires a three-round experiment")
     if late_mode == "external":
         if (bootstrap is not None or not seed or not seed.startswith("parallel-") or len(seed) != 41
@@ -149,11 +157,12 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
     if (type(open_joiners) is not int or open_joiners < 0
             or open_joiners and (open_bundle is None or rounds < 2)):
         raise ValueError("--open-joiners requires a nonnegative count, --open-bundle and at least two finite rounds")
-    uri, relay, net = infrastructure(bootstrap, native_bootstrap, native_relay, network_seed, late_mode, rounds)
     sharded = open_bundle is not None
+    uri, relay, net = infrastructure(bootstrap, native_bootstrap, native_relay, network_seed, late_mode, rounds,
+                                     sharded=sharded)
     bundle = open_bundle if sharded else LEARNING_HAPP
     port_count = 2 * (workers + open_joiners + 7)
-    if sharded and (late_mode != "embedded" or rounds < 0 or workers < 2 or port+port_count > 65535
+    if sharded and (rounds < 0 or workers < 2 or port+port_count > 65535
                     or sha256(bundle.read_bytes()).hexdigest() !=
                     "7e7da381c8f1531a8a5d3b552bc1cc23472b61c97211a81595199f6dc377264e"):
         raise ValueError("use a verified sharded bundle and private lab ports")
@@ -200,12 +209,7 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         node.client = bridge(path, p, sharded=sharded)
         node.agent = create_identity(key)["agent_id"]
         try:
-            if sharded:
-                from velveteen.discovery import register as keyed_register
-                if keyed_register(node.client, key) != node.agent:
-                    raise ValueError("unexpected registration key")
-            else:
-                register_fresh_cell(node.client, key, node.agent)
+            register_fresh_cell(node.client, key, node.agent, sharded=sharded)
         finally:
             node.client.close()
         event(name, "registered")
@@ -270,9 +274,10 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         if open_joiners:
             observe_open_first(auditor, pin)
             event("V1 certificate independently replayed, provisioning empty trainers", open_joiners)
-            with ThreadPoolExecutor(max_workers=startup_parallelism) as pool:
-                for newcomer in pool.map(start, range(6+workers, 6+workers+open_joiners)):
-                    launch(newcomer, "train", late=1)
+            # Stagger expensive sandbox creation on this one host. Already
+            # running learners keep enrolling and training independently.
+            for index in range(6+workers, 6+workers+open_joiners):
+                launch(start(index), "train", late=1)
         if rounds >= 3 and not sharded:
             from velveteen.parallel_network import discover, Channel
             observer = max(originals, key=lambda x: x.agent)
@@ -307,6 +312,10 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
                 raise RuntimeError(f"actor failure or timeout: {failed}")
             time.sleep(2)
         assert all(p.exitcode == 0 for p in actors)
+        if not rounds:
+            # Continuous operation has no expected participant set, finite
+            # completion report, or cross-host timing assertions.
+            return
         results = {}
         for n in nodes:
             measurement = getattr(n, "measurement", n.path/"measurement.json")

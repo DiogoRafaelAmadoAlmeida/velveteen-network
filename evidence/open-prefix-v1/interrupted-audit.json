@@ -1,0 +1,15 @@
+{
+  "scope": "post_run_private_artifacts",
+  "original_pin": "sha256:ae6c0290f57e23eca8d97c4b62ac53d7578757dbab9af2babb52eaa3e6bc9be7",
+  "approved_inputs": 12288,
+  "rounds": [
+    {
+      "generation": 1,
+      "verified_updates": 4,
+      "flat_byte_equal_tensors": 15,
+      "individual_loss_pairs": 4,
+      "aggregate_loss_pairs": 1,
+      "weight_hash": "sha256:c5103466bb7c382b9e404dd426ab515c78fe7a1fb8ed652f4bc6df3feceb6bab"
+    }
+  ]
+}

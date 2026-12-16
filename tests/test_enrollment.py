@@ -387,6 +387,20 @@ def test_keyed_profiles_page_requests_and_fail_closed_on_mixed_bindings(tmp_path
     assert set(hc.profiles_by_id(Client(), ids + ids)) == set(ids[2:])
     assert [len(batch) for batch in calls] == [16,16,1]
     assert hc.profiles_by_id(Client(), []) == {}
+
+    class Renewed(Client):
+        def call(self, operation, *, agent_ids):
+            records = super().call(operation, agent_ids=agent_ids)
+            if len(records) * 65 > 1024:
+                raise RuntimeError("Error: Profile lookup batch saturated")
+            return records * 65
+
+    calls.clear()
+    assert set(hc.profiles_by_id(Renewed(), ids)) == set(ids[2:])
+    assert len(calls) > 3 and all(1 <= len(batch) <= 16 for batch in calls)
+    index[ids[4]] *= 16
+    with pytest.raises(ValueError, match="saturated individual"):
+        hc.profiles_by_id(Renewed(), ids)
     index[ids[3]] = index[ids[2]]
     with pytest.raises(ValueError, match="unexpected"):
         hc.profiles_by_id(Client(), [ids[3]])

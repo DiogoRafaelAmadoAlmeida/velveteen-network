@@ -149,7 +149,10 @@ def actor(path, port, role, pin, seed, evaluation, alice, readers, workers, roun
                                 continue
                             if row["granted"]:
                                 event("issued", len(row["granted"]), "grant(s)")
-                            stop.wait(.1)
+                            # Leave room for late cells to register. All four
+                            # reviewers also serve checkpoint requests and
+                            # inspect the DHT on the same laboratory host.
+                            stop.wait(.1 if row["granted"] else .5)
                     except Exception as exc:
                         errors.append(exc)
                         event("registrar interrupted", type(exc).__name__)
