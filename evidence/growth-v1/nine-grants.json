@@ -1,0 +1,265 @@
+{
+  "scope": "control-plane only, no trained generation",
+  "events": [
+    {
+      "event": "validator-a registered",
+      "seconds": 57.98
+    },
+    {
+      "event": "validator-b registered",
+      "seconds": 125.79
+    },
+    {
+      "event": "issuer registered",
+      "seconds": 198.18
+    },
+    {
+      "event": "validator-a posted endorsement",
+      "seconds": 213.3
+    },
+    {
+      "event": "validator-b posted endorsement",
+      "seconds": 234.57
+    },
+    {
+      "event": "issuer verified policy",
+      "seconds": 237.24
+    },
+    {
+      "event": "newcomer-1 registered",
+      "seconds": 273.84
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 275.23
+    },
+    {
+      "event": "application posted",
+      "seconds": 281.02
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 301.87
+    },
+    {
+      "event": "newcomer-2 registered",
+      "seconds": 342.65
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 344.43
+    },
+    {
+      "event": "application posted",
+      "seconds": 352.78
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 373.85
+    },
+    {
+      "event": "newcomer-3 registered",
+      "seconds": 408.54
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 409.84
+    },
+    {
+      "event": "application posted",
+      "seconds": 415.25
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 431.87
+    },
+    {
+      "event": "newcomer-4 registered",
+      "seconds": 463.2
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 464.19
+    },
+    {
+      "event": "application posted",
+      "seconds": 472.03
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 494.98
+    },
+    {
+      "event": "newcomer-5 registered",
+      "seconds": 547.03
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 548.27
+    },
+    {
+      "event": "application posted",
+      "seconds": 566.43
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 587.26
+    },
+    {
+      "event": "newcomer-6 registered",
+      "seconds": 638.42
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 641.48
+    },
+    {
+      "event": "application posted",
+      "seconds": 653.31
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 673.94
+    },
+    {
+      "event": "newcomer-7 registered",
+      "seconds": 728.2
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 729.7
+    },
+    {
+      "event": "application posted",
+      "seconds": 739.26
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 764.17
+    },
+    {
+      "event": "newcomer-8 registered",
+      "seconds": 817.58
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 819.44
+    },
+    {
+      "event": "application posted",
+      "seconds": 826.53
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 844.47
+    },
+    {
+      "event": "newcomer-9 registered",
+      "seconds": 882.71
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 883.74
+    },
+    {
+      "event": "application posted",
+      "seconds": 890.53
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 911.41
+    },
+    {
+      "event": "12 live conductors with unique profiles",
+      "seconds": 912.52
+    },
+    {
+      "event": "newcomer verified signed nonrenewal",
+      "seconds": 926.58
+    }
+  ],
+  "trust_pin": "sha256:9f28b60ca1744a0d9c66c709d3c87a2e35c2e4b2449914a9a5af13216150de30",
+  "policy": {
+    "schema": 4,
+    "education_policy": {
+      "anchor": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "catalog": "sha256:edd0e7591542f289639a13a37c1a074ce86dca66955dfa6e25bce647e231382c",
+      "epoch_length": 32,
+      "generation": 0,
+      "grants_per_issuer": 256,
+      "issuance_period_seconds": 3600,
+      "issuers": [
+        "sha256:dfdc856ece2bfdcade56ba2bd323606c2bce9af87fcf0ec3d3991180f93b8de0"
+      ],
+      "previous": "sha256:9f28b60ca1744a0d9c66c709d3c87a2e35c2e4b2449914a9a5af13216150de30",
+      "retention_tolerance": 0.0,
+      "validators": [
+        "sha256:7c97e35945340d708837e509ddaa44b6e163b0d14730398ac0d2207436e27ccc",
+        "sha256:883e91c951b87d04738585c3f98b6453adf6c06f58a918b1f7d17496a26d5a6d"
+      ],
+      "version": "velveteen-enrollment-v1",
+      "legacy": {
+        "catalog": "sha256:f2717772f4b8919c086a51f608c4808d94e30affae63beb7f051a7e58a75d784",
+        "retention_tolerance": 0.0,
+        "roster": [
+          "sha256:7c97e35945340d708837e509ddaa44b6e163b0d14730398ac0d2207436e27ccc",
+          "sha256:883e91c951b87d04738585c3f98b6453adf6c06f58a918b1f7d17496a26d5a6d"
+        ],
+        "version": "velveteen-education-v1"
+      },
+      "endorsements": [
+        "3a71f47ca22ef88fd24eea6bb4f655c91c9726e9b62bc0af73c0c0bb471a0f6cc0484b7b884f7153546da0f42af68ead68d709ed7cce27553c49e37cdb421dcbc8d7ca4a9cdc7a7bf87c73d8604b965894a3bdab3303d1e21142b635cc867300",
+        "ee90491ca3ca50ee37421c96c45c05e1a8ef1a846d8e0a959484b348cebb0a286803408e11a6f9c3e1fc05b6a1c081ac7aab709933e7551a2a234bd3e3c227d4e66ce4e69bdcec545ed9fc3df0de562d349ace02cfe0b93517e9c0ede62efe09"
+      ]
+    },
+    "round_policy": {
+      "max_contributors": 4,
+      "min_improvement": 1e-06,
+      "max_update_norm": 10.0,
+      "collection_seconds": 60,
+      "max_age_seconds": 86400,
+      "reconcile_partial": true
+    },
+    "seed": {
+      "architecture": {
+        "architecture_version": "velveteen-decoder-v1",
+        "context_length": 128,
+        "d_model": 256,
+        "dropout": 0.0,
+        "ff_multiplier": 4,
+        "n_heads": 4,
+        "n_layers": 6,
+        "rope_base": 10000.0,
+        "vocab_size": 2048
+      },
+      "generation": 0,
+      "model_id": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "parent_model_id": null,
+      "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "version": 1,
+      "weight_hash": "sha256:5bda7218eba503d8f02f14d5d0f8d163636af8948155d518a5f37b8b2848b52a"
+    },
+    "members": [
+      "sha256:7c97e35945340d708837e509ddaa44b6e163b0d14730398ac0d2207436e27ccc",
+      "sha256:883e91c951b87d04738585c3f98b6453adf6c06f58a918b1f7d17496a26d5a6d"
+    ],
+    "evaluation_dataset_ids": [
+      "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+      "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a"
+    ]
+  },
+  "agent": "sha256:9d6240405dd8dacc218fd4e2abfb17396ca38b2c3c22cdc22a6f45f915f8f1fb",
+  "lease": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4e536e50ed595317cf6fed39b083f4c5cbed875b9e297cd158737912a747b5045027eaba811b7ecca221f1fb4850992e891c92945781dbde71fa4d1e54b38a6807",
+  "grants": {
+    "sha256:f266f613e6aaf33f23f7ee7a57a7e9f2248bcf1e174d0d6318b9650fdf417886": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4e8e101263e3b9b868167e63e864dca0fa5b1d036d1568eec7f6763b6c4338abe234acf81e00e1248897b4440934f7b3d96bb9680b5f2ac320d0c73aa3063d060c",
+    "sha256:24138878af4c6027c0f78dc1cfbaa03308f3732f5154cfaa9be5bf18fd64c067": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4e8217420fefba536944a253e291596d9f6723ef75b6ef79b597e39adb62cedc6c59b3f5e741ee7d4270543518e09d6b81b107754c925c29a3b9468d4a6f43dd0e",
+    "sha256:94c37236fbb7fb1157ff34073007df4d8669785b118b541db059651bed777dd7": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4e8125117fd5ffbf051c7161ad4bad8d45bac4478f42b2091773173daa11271276b6b14d4714450b70e82285ba1497ae8547aa99f4d0f1353b6cc0170ba7854208",
+    "sha256:615cf2dc56ef36f7309b5d6e92ba24a091687bfeba5326ab0862e1263393ef1e": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4eaaf3eef81df26d47768ae2123a11e8624a6445e4a3c469bc29134c8526d7522d4e57f61036b0bf8afdfbbaeeea40617ac5c3b12656a4f418fcb00f6765b4e706",
+    "sha256:bf09c4708ccb136b0f8161094f2019ba40b414b2440687759532064e68c6b58b": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4ee0d22d38bcb421dc65a899f5e4c66194d3f1bb78796dc24dc6f0b5f0aaa7a89a734d967acf29dde90b9be55062038ccb06353eba0b1f02e30ccf4541c3270608",
+    "sha256:bdc166a742968aec957eeff5bb25072df07a24e48a8d34167a03ddee2c82c852": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4edec728651479aa5203181544f0bbc12e2482e068064aed0186e5544f4013956f162c39f179d264b8188bdd2f7baa7c8b254aa2dfbe4e4bd32f8f00a7444a0800",
+    "sha256:2a2ca0c5ed4f2f1d63398f55b69d93110909e5cd8b028c3fc6e8b419535fa73b": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4efa88aa01c38f4391c4052a9cdf77b73af2d7b57fdeadae0954ac759aba46ebb718e5a97b3e580084bc67a87659b950ee59689f790c84339eb91a23a6c9ecd906",
+    "sha256:0d5b42ce3d9cf1d3637218e8d6ff5bff68c13c624d22071b46d7648dac33f051": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4eb0d861a81fd4464b4690bcda4dfa1a3df8238ab1c88dd7dce77765e4434c0a90e4483f79f5de2b95879c79a4771e8bb184d78a3cfeeed7e14eab93fffc186b0f",
+    "sha256:9d6240405dd8dacc218fd4e2abfb17396ca38b2c3c22cdc22a6f45f915f8f1fb": "db293973a8e6bd6fccd0afb69cce2e38867ef755afd4749c03909e61895cbd4e536e50ed595317cf6fed39b083f4c5cbed875b9e297cd158737912a747b5045027eaba811b7ecca221f1fb4850992e891c92945781dbde71fa4d1e54b38a6807"
+  },
+  "max_concurrent_conductors": 12
+}

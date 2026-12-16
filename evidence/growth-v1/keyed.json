@@ -1,0 +1,125 @@
+{
+  "scope": "control-plane only, no trained generation",
+  "events": [
+    {
+      "event": "validator-a registered",
+      "seconds": 34.05
+    },
+    {
+      "event": "validator-b registered",
+      "seconds": 70.62
+    },
+    {
+      "event": "issuer registered",
+      "seconds": 101.44
+    },
+    {
+      "event": "validator-a posted endorsement",
+      "seconds": 106.63
+    },
+    {
+      "event": "validator-b posted endorsement",
+      "seconds": 112.93
+    },
+    {
+      "event": "issuer verified policy",
+      "seconds": 117.22
+    },
+    {
+      "event": "newcomer-1 registered",
+      "seconds": 147.35
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 148.4
+    },
+    {
+      "event": "application posted",
+      "seconds": 155.58
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 171.41
+    },
+    {
+      "event": "newcomer verified signed nonrenewal",
+      "seconds": 177.75
+    }
+  ],
+  "trust_pin": "sha256:8483665b959c883f38c9c0b18e6aa5af3c25f4dec954395ca7207b94bb5ed524",
+  "policy": {
+    "schema": 4,
+    "education_policy": {
+      "anchor": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "catalog": "sha256:edd0e7591542f289639a13a37c1a074ce86dca66955dfa6e25bce647e231382c",
+      "epoch_length": 32,
+      "generation": 0,
+      "grants_per_issuer": 256,
+      "issuance_period_seconds": 3600,
+      "issuers": [
+        "sha256:1055119e8cba457a00dcdc7cde515418811f0bfff6a255c0599781fd9a7e1d2c"
+      ],
+      "previous": "sha256:8483665b959c883f38c9c0b18e6aa5af3c25f4dec954395ca7207b94bb5ed524",
+      "retention_tolerance": 0.0,
+      "validators": [
+        "sha256:68f1568e1fa74510514d2b599a1163ec7214cbe097554301fb6a19d60930ce48",
+        "sha256:d5936c177835dfed32580cfa42ef744e7eb8287689d37620bb50689497294c8c"
+      ],
+      "version": "velveteen-enrollment-v1",
+      "legacy": {
+        "catalog": "sha256:f2717772f4b8919c086a51f608c4808d94e30affae63beb7f051a7e58a75d784",
+        "retention_tolerance": 0.0,
+        "roster": [
+          "sha256:68f1568e1fa74510514d2b599a1163ec7214cbe097554301fb6a19d60930ce48",
+          "sha256:d5936c177835dfed32580cfa42ef744e7eb8287689d37620bb50689497294c8c"
+        ],
+        "version": "velveteen-education-v1"
+      },
+      "endorsements": [
+        "356629e9360ce21145635a5f07f5818cd61699baa5727d1d65e702946dc65315613ccf5d1d5d4e790135765f27172228fc222977f0ccb7c01b71d6611030cbc6ad52b2fa034d96d7fa032326817d596517fdd2a37ad5bfb01096eb6e0c646706",
+        "98ba14629dc806cbe633f0676e7ade03c8ff8a1e65337c3c3a2066061036dbcb81a089aa562ef5c439d20431fe80874c33991590c2d6b7a4d4125bd66616a5765c8fe5370260fa2933caeea55355636c4137533573af16f27a509f2d3706f807"
+      ]
+    },
+    "round_policy": {
+      "max_contributors": 4,
+      "min_improvement": 1e-06,
+      "max_update_norm": 10.0,
+      "collection_seconds": 60,
+      "max_age_seconds": 86400,
+      "reconcile_partial": true
+    },
+    "seed": {
+      "architecture": {
+        "architecture_version": "velveteen-decoder-v1",
+        "context_length": 128,
+        "d_model": 256,
+        "dropout": 0.0,
+        "ff_multiplier": 4,
+        "n_heads": 4,
+        "n_layers": 6,
+        "rope_base": 10000.0,
+        "vocab_size": 2048
+      },
+      "generation": 0,
+      "model_id": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "parent_model_id": null,
+      "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "version": 1,
+      "weight_hash": "sha256:5bda7218eba503d8f02f14d5d0f8d163636af8948155d518a5f37b8b2848b52a"
+    },
+    "members": [
+      "sha256:68f1568e1fa74510514d2b599a1163ec7214cbe097554301fb6a19d60930ce48",
+      "sha256:d5936c177835dfed32580cfa42ef744e7eb8287689d37620bb50689497294c8c"
+    ],
+    "evaluation_dataset_ids": [
+      "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+      "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a"
+    ]
+  },
+  "agent": "sha256:b8cd00fcb11c20af858d91cce439e68dd5a25ccb8d83ca06912a462b61450dcb",
+  "lease": "a2a60bd9d488cbef6966bcacfca59f5b63d828de4f8183ad40370784c655257e6e6855178ba255dd4a76b9be26ce377823ebbeef6d10dc2d20f68ceb261152650a0b1b0ccf13a4f2cd41eb70854e58c6446abdd9e3531ad18d168c94ff57090e",
+  "grants": {
+    "sha256:b8cd00fcb11c20af858d91cce439e68dd5a25ccb8d83ca06912a462b61450dcb": "a2a60bd9d488cbef6966bcacfca59f5b63d828de4f8183ad40370784c655257e6e6855178ba255dd4a76b9be26ce377823ebbeef6d10dc2d20f68ceb261152650a0b1b0ccf13a4f2cd41eb70854e58c6446abdd9e3531ad18d168c94ff57090e"
+  },
+  "max_concurrent_conductors": 4
+}

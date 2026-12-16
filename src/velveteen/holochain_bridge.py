@@ -194,7 +194,7 @@ class _PeerSession:
 
 def read_index(client, operation, **payload):
     """Retry only idempotent Holochain index reads on transient Iroh routing failures."""
-    if operation not in {"list-peer-profiles", "list-generation-votes"}:
+    if operation not in {"list-peer-profiles", "list-generation-votes", "profiles-by-id"}:
         raise ValueError("not a retryable Holochain index read")
     for attempt in range(3):
         try:
@@ -264,6 +264,9 @@ class HolochainClient:
             "signing_credentials_file": str(self.signing_credentials_path),
             "role_name": self.role_name,
         }
+        if operation == "profiles-by-id":
+            # Never widen or replace a signing grant of an existing installation.
+            config["signing_credentials_file"] = str(self.signing_credentials_path.with_suffix(".profiles-v1.token"))
         request = {"operation": operation, **payload}
         if self.session and operation in {"generation-page", "list-generation-votes", "list-peer-profiles",
                                          "list-contributions", "checkpoint-message"}:

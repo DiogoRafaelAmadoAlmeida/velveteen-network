@@ -106,6 +106,7 @@ async function ensureSigningCredentials(cellId) {
       wsClientOptions: { origin: "http://localhost" },
     });
   }
+  const profileRead = input.operation === "profiles-by-id";
   const [keyPair, signingKey] = await generateSigningKeyPair(cellId[1]);
   const capSecret = await randomCapSecret();
   await adminClient.client.request({
@@ -113,7 +114,7 @@ async function ensureSigningCredentials(cellId) {
     value: {
       cell_id: cellId,
       cap_grant: {
-        tag: "velveteen-peer-service",
+        tag: profileRead ? "velveteen-profile-read-v1" : "velveteen-peer-service",
         constraint: {
           type: "assigned",
           value: { secret: capSecret, assignees: [signingKey] },
@@ -121,7 +122,7 @@ async function ensureSigningCredentials(cellId) {
         grant: {
           functions: {
             type: "listed",
-            value: [
+            value: profileRead ? [["velveteen_coordinator", "get_peer_profiles"]] : [
               ["velveteen_coordinator", "get_all_peer_profiles"],
               ["velveteen_coordinator", "get_dataset_provenance_records"],
               ["velveteen_coordinator", "get_model_contributions_for_parent"],
@@ -260,6 +261,23 @@ async function dispatch(cellId, input) {
       action_hash: hashToBase64(actionHash),
       agent_pub_key: hashToBase64(appClient.myPubKey),
     };
+  }
+  if (input.operation === "profiles-by-id") {
+    const ids = input.agent_ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 16 || new Set(ids).size !== ids.length ||
+        !ids.every(id => typeof id === "string" && /^sha256:[0-9a-f]{64}$/.test(id))) {
+      throw new Error("Invalid profile lookup batch");
+    }
+    const result = [];
+    for (const id of ids) {
+      const records = await callZome(cellId, "get_peer_profiles", id);
+      if (result.length + records.length > 1024) throw new Error("Profile lookup batch saturated");
+      for (const row of records) {
+        if (row.profile?.agent_id !== id) throw new Error("Profile index mismatch");
+        result.push(normalizeProfileRecord(row));
+      }
+    }
+    return result;
   }
   if (input.operation === "list-peer-profiles") {
     const records = await callZome(cellId, "get_all_peer_profiles", null);

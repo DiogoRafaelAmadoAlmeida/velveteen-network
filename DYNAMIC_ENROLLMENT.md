@@ -34,7 +34,7 @@ python scripts/enroll.py verify --policy "$E/policy.json" --generation "${G:?}" 
 
 ## Designated issuer
 
-Use a distinct registered non-voting key and the issuer's own conductor and cache. Discover the authorized policy as above. Set `ISSUER_KEY` to the local path of that key. Inspect all 16 application partitions at the current epoch. Each request must match a unique signed profile, its Holochain author, assigned issuer, network and epoch.
+Use a distinct registered non-voting key and the issuer's own conductor and cache. Discover the authorized policy as above. Set `ISSUER_KEY` to the local path of that key. Inspect all 16 application partitions at the current epoch. Each request must match a unique signed profile, its Holochain author, assigned issuer, network and epoch. The first keyed lookup creates a separate local mode-600 signing credential ending in `.profiles-v1.token`, limited to the existing profile read function. Keep it private with the original credentials.
 
 ```sh
 E=artifacts/education
@@ -85,3 +85,7 @@ Before signing, leave an unwanted proposal unused. After endorsement, the key jo
 Issuer selection hashes the original policy and participant ID over a sorted list of 1–64 non-voting issuer IDs. The adjacent `.enrollment.sqlite3` journal serializes duplicate requests and enforces a rolling issuance budget, by default 256 grants per hour per issuer. Preserve it with the key. A dishonest issuer could overissue or disregard a refusal. Key grinding and multiple real-world identities remain possible. Older charters without a signed time period keep their original per-epoch quota.
 
 There is no growing roster in the policy. There are practical limits on profile discovery, applications per partition and contributions per round. See [scalability](SCALABILITY.md). The signed lease travels within the dataset source string and approved education evidence. Both validators reconstruct assignments. Control records cannot count as generation votes. Saturation fails closed. Initial trust, independent vetting, grant issuance and renewals still require operator involvement.
+
+## Test boundary
+
+[Nine new contributors](evidence/growth-v1/nine-grants.json) each verified an independent grant on an unchanged policy with twelve live conductors on one machine. [Measurements and the failed churn run](NETWORK_BENCHMARKS.md#admission-measurements) distinguish concurrent profile visibility from training throughput. A separate [five-peer training trial](evidence/growth-v1/training.json) exercised a fresh late grant, actual internet acquisition, validator recovery and approved V3 inheritance.

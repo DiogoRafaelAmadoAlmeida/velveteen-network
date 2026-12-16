@@ -12,7 +12,7 @@ from velveteen.language_data import APPROVED_SOURCES
 ROOT = Path(__file__).resolve().parents[2]/"evidence"/"growth-v1"
 
 
-def verify_control(control):
+def verify_control(control, count=None):
     charter = SyncPolicy.parse(control["policy"]).education
     if (control["trust_pin"] != charter["previous"] or charter["generation"] != 0
             or epoch(charter, 31) != 0 or epoch(charter, 32) != 1):
@@ -24,12 +24,13 @@ def verify_control(control):
         pass
     else:
         raise ValueError("expired proof accepted")
-    if "grants" in control:
-        if len(control["grants"]) != 9 or control["grants"][control["agent"]] != control["lease"]:
+    if count is not None:
+        if (len(control["grants"]) != count or control["grants"][control["agent"]] != control["lease"]
+                or control["max_concurrent_conductors"] != 3+count):
             raise ValueError("unexpected grant population")
         for agent, proof in control["grants"].items():
             verify_lease(charter, agent, 0, proof)
-        print("Verified nine distinct grants against one unchanged policy.")
+        print("Verified grants against an unchanged policy:", count)
 
 
 def verify_training(network):
@@ -88,8 +89,8 @@ def verify(root):
     verify_training(load("network.json"))
     readers = load("readers.json")
     verify_reviews(load("reviews.json"), readers, set(SPLITS))
-    if (root/"nine-grants.json").is_file():
-        verify_control(load("nine-grants.json"))
+    verify_control(load("nine-grants.json"), 9)
+    verify_control(load("keyed.json"), 1)
     trial = load("training.json")
     tip = verify_training(trial)
     metrics = load("metrics.json")
@@ -105,8 +106,7 @@ def verify(root):
     if metrics["simulation_only"] != expected:
         raise ValueError("could not reproduce the paired workload simulation")
     print("Replayed six simulated lesson allocation conditions.")
-    if (root/"committee.json").is_file():
-        verify_reviews(load("committee.json"), readers, {"pg-reader-14668"})
+    verify_reviews(load("committee.json"), readers, {"pg-reader-14668"})
 
 
 if __name__ == "__main__":

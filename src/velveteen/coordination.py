@@ -40,9 +40,27 @@ def post(client, address, value):
     return True
 
 
+def profiles_by_id(client, agents):
+    """Use the synchronization DNA's per-ID index only for authenticated candidates."""
+    ids = sorted(set(agents))
+    if len(ids) >= 128 or not all(_id(agent) for agent in ids):
+        raise ValueError("invalid or saturated applicant list")
+    result = {}
+    for start in range(0, len(ids), 16):
+        batch = ids[start:start+16]
+        rows = read_index(client, "profiles-by-id", agent_ids=batch)
+        if not isinstance(rows, list) or len(rows) > 1024:
+            raise ValueError("profile lookup batch is saturated or malformed")
+        profiles = _profile_map(rows)
+        if not profiles.keys() <= set(batch):
+            raise ValueError("unexpected participant in keyed profile index")
+        result.update(profiles)
+    return result
+
+
 def bound(client, identity):
     agent = agent_id_from_public_key(public_key_bytes(load_identity(identity)))
-    profile = _profile_map(client.list_peer_profiles()).get(agent)
+    profile = profiles_by_id(client, [agent]).get(agent)
     if not profile or profile["holochain_agent_pubkey"] != client.local_agent_pubkey():
         raise ValueError("identity needs a unique current local Holochain binding")
     return agent
@@ -98,31 +116,37 @@ def apply(client, policy, identity, generation):
     return application["body"]
 
 
-def pending(client, policy, identity, generation, shard):
+def pending(client, policy, identity, generation, shard, *, target=None):
     registrar = bound(client, identity)
     address = application_topic(policy, generation, registrar, shard)
-    profiles = _profile_map(client.list_peer_profiles())
-    applications = {}
+    signed = {}
     for author, value in records(client, address):
         try:
             application = value["application_v1"]
             body = application["body"]
             agent = body["agent"]
             if (not _id(agent) or int(agent[7], 16) != shard or body["issuer"] != registrar
-                    or author != profiles[agent]["holochain_agent_pubkey"]
+                    or (target is not None and agent != target)
                     or canonical_json(body) != canonical_json(en.statement(policy, agent, generation))
                     or en.signer(application["signature"], "velveteen-join-v1", body) != agent):
                 continue
-            applications[agent] = application
+            if isinstance(author, str):
+                signed.setdefault(agent, {})[author] = application
         except (KeyError, TypeError, ValueError, RecursionError):
             continue
+    profiles = profiles_by_id(client, signed)
+    applications = {}
+    for agent, profile in profiles.items():
+        author = profile["holochain_agent_pubkey"]
+        if author in signed[agent]:
+            applications[agent] = signed[agent][author]
     return applications
 
 
 def grant(client, policy, identity, generation, agent):
     if not _id(agent):
         raise ValueError("invalid participant ID")
-    application = pending(client, policy, identity, generation, int(agent[7], 16)).get(agent)
+    application = pending(client, policy, identity, generation, int(agent[7], 16), target=agent).get(agent)
     if not application:
         raise ValueError("no author-bound application visible for this epoch")
     proof = en.authorize(policy, identity, generation, application)

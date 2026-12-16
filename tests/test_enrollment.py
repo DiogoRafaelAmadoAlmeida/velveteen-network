@@ -164,10 +164,9 @@ def test_operator_upgrade_and_lease_commands(lab, tmp_path, monkeypatch):
         def local_agent_pubkey(self):
             return self.author
 
-        def list_peer_profiles(self):
-            return profiles
-
         def call(self, operation, **payload):
+            if operation == "profiles-by-id":
+                return [p for p in profiles if p["profile"]["agent_id"] in payload["agent_ids"]]
             if operation == "list-generation-votes":
                 return index.get(payload["parent_model_id"], [])
             assert operation == "publish-generation-vote"
@@ -361,3 +360,38 @@ def test_schema4_falls_back_after_timeout_and_corrupt_chunk(lab, tmp_path, monke
     assert len({entry[1:] for entry in chunks[1:4]}) == 1
     assert sum(entry[1:] == chunks[0][1:] for entry in chunks) == 1
     assert not list(receiver.directory.glob(".partial-*"))
+
+
+def test_keyed_profiles_page_requests_and_fail_closed_on_mixed_bindings(tmp_path):
+    from velveteen import coordination as hc
+    from velveteen.peer_transport import _peer_profile
+
+    keys = [tmp_path/f"binding-{i}" for i in range(33)]
+    ids = [create_identity(key)["agent_id"] for key in keys]
+
+    def profile(key, author):
+        return {"holochain_agent_pubkey": author,
+                "profile": _peer_profile(identity_path=key, holochain_agent_pubkey=author)}
+
+    index = {agent: [profile(key, key.name)] for key, agent in zip(keys, ids, strict=True)}
+    index[ids[0]].append(profile(keys[0], "conflicting-author"))
+    index[ids[1]] = []
+    calls = []
+
+    class Client:
+        def call(self, operation, *, agent_ids):
+            assert operation == "profiles-by-id"
+            calls.append(agent_ids)
+            return [record for agent in agent_ids for record in index[agent]]
+
+    assert set(hc.profiles_by_id(Client(), ids + ids)) == set(ids[2:])
+    assert [len(batch) for batch in calls] == [16,16,1]
+    assert hc.profiles_by_id(Client(), []) == {}
+    index[ids[3]] = index[ids[2]]
+    with pytest.raises(ValueError, match="unexpected"):
+        hc.profiles_by_id(Client(), [ids[3]])
+    index[ids[3]] *= 1025
+    with pytest.raises(ValueError, match="saturated"):
+        hc.profiles_by_id(Client(), [ids[3]])
+    with pytest.raises(ValueError, match="saturated"):
+        hc.profiles_by_id(Client(), [en.digest(i) for i in range(128)])
