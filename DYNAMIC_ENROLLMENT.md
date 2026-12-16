@@ -2,6 +2,8 @@
 
 Schema 4 is experimental. The existing pilot has **not** migrated. A network must already have approved the transition below. Enrollment gives a participant permission to submit learning updates. The two original voters retain exclusive power to approve generations. There is no public enrollment server.
 
+For the isolated [prefix-index experiment](SHARDED_DISCOVERY.md), both validators must explicitly endorse the index version and registrar replica count. Its new DNA supports paged admission, keyed registration and threshold grants. The commands below describe the historical packaged hApp. Do not mix the two cells, tokens, signing decisions or registries.
+
 ## New participant
 
 1. Complete step 01 on [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos). Use the installation's trusted network settings, including the existing educational network seed and original schema 3 policy pin `PIN`. A trust pin is the SHA-256 digest of the canonical policy, prefixed with `sha256:`. An arbitrary peer or DHT search cannot authenticate a first trust root. If your installation lacks a trusted pin, stop before joining.

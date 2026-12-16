@@ -4,6 +4,15 @@ Updated: 2026-12-16
 
 ## Session handoff
 
+The open-ended training milestone is **partially implemented** on `main`, continuing from `292ea0e`. Check the current commit with `git rev-parse HEAD`. Both historical evidence checks passed before changes. No change to the live pilot, its keys, default hApp, approval gates, checkpoint or private exam is authorized by the experiments.
+
+### Isolated protocol work
+
+- Added bounded prefix discovery in a separate Holochain DNA, keyed membership with replicated grant verification, deterministic parallel scheduling and lease handover. The original bundle hashes still verify. The focused discovery and enrollment suite passed 22 tests. The combined scheduling, education, protocol and discovery check passed 52 tests with one loopback case deselected in the sandbox. The loopback consent test subsequently passed on the host.
+- [Finite queue simulations](NETWORK_BENCHMARKS.md) cover 81 cases through one million offered workers. [Lease replays](WORKLOAD_BALANCING.md) used 64 simulated workers, three dropout rates, 128 parents per condition and 5,984 tasks per arm. The modeled gains and idle queues do not establish native throughput. Run `python -m pytest tests/test_sharded_discovery.py tests/test_scheduling.py tests/test_parallel_benchmark.py` to recheck these boundaries.
+
+## Previous growth handoff
+
 The verified implementation and public evidence are on main at [31c534a](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/31c534a8c1f7e8c947e820c961a4876fb83a501f). Only the handoff and acceptance report follow it. Use `git rev-parse HEAD` for the current documentation revision. Continue this milestone from [the acceptance ledger](GROWTH_REPORT.md) and [the Holochain investigation](SCALABILITY.md#holochain-limits-and-next-experiment). The pre-change audit is in `6d3d515`. Do not repeat it, migrate the pilot, open the retired exam or regenerate a key. The existing network, verified SFT checkpoint, training history and service configuration were not modified.
 
 ### Code and trust boundaries

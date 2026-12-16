@@ -1,0 +1,157 @@
+{
+  "scope": "simulated worker traces, real scheduling logic only",
+  "seed": 305,
+  "scenarios": [
+    {
+      "loss": 0.1,
+      "policy": "no-takeover",
+      "workers": 64,
+      "windows": 128,
+      "withheld_hot": 160,
+      "assigned": 5984,
+      "late": 201,
+      "wasted_cpu_s": 3640.468,
+      "disappeared": 605,
+      "completed": 5178,
+      "busy_s": 14707.348,
+      "completions_after_handover": 0,
+      "longest_unserved_windows": 9,
+      "completion_fraction": 0.86531,
+      "jain": 0.99346,
+      "min_max_completed": [
+        61,
+        96
+      ],
+      "reassignment_s": null
+    },
+    {
+      "loss": 0.1,
+      "policy": "reserve-and-age",
+      "workers": 64,
+      "windows": 128,
+      "withheld_hot": 160,
+      "assigned": 5984,
+      "late": 203,
+      "wasted_cpu_s": 4022.366,
+      "disappeared": 599,
+      "handovers": 802,
+      "overlapping_claims": 196,
+      "completed": 5954,
+      "busy_s": 16803.006,
+      "completions_after_handover": 772,
+      "longest_unserved_windows": 5,
+      "completion_fraction": 0.99499,
+      "jain": 0.99605,
+      "min_max_completed": [
+        76,
+        107
+      ],
+      "reassignment_s": [
+        10,
+        11,
+        11
+      ]
+    },
+    {
+      "loss": 0.3,
+      "policy": "no-takeover",
+      "workers": 64,
+      "windows": 128,
+      "withheld_hot": 160,
+      "assigned": 5984,
+      "late": 164,
+      "wasted_cpu_s": 4550.597,
+      "disappeared": 1765,
+      "completed": 4055,
+      "busy_s": 13188.357,
+      "completions_after_handover": 0,
+      "longest_unserved_windows": 14,
+      "completion_fraction": 0.67764,
+      "jain": 0.9899,
+      "min_max_completed": [
+        46,
+        76
+      ],
+      "reassignment_s": null
+    },
+    {
+      "loss": 0.3,
+      "policy": "reserve-and-age",
+      "workers": 64,
+      "windows": 128,
+      "withheld_hot": 160,
+      "assigned": 5984,
+      "late": 170,
+      "wasted_cpu_s": 5148.682,
+      "disappeared": 1751,
+      "handovers": 1383,
+      "overlapping_claims": 121,
+      "completed": 5404,
+      "busy_s": 16693.482,
+      "completions_after_handover": 1341,
+      "longest_unserved_windows": 7,
+      "completion_fraction": 0.90307,
+      "jain": 0.9934,
+      "min_max_completed": [
+        63,
+        100
+      ],
+      "reassignment_s": [
+        10,
+        11,
+        11
+      ]
+    },
+    {
+      "loss": 0.5,
+      "policy": "no-takeover",
+      "workers": 64,
+      "windows": 128,
+      "withheld_hot": 160,
+      "assigned": 5984,
+      "late": 118,
+      "wasted_cpu_s": 5350.507,
+      "disappeared": 2924,
+      "completed": 2942,
+      "busy_s": 11643.467,
+      "completions_after_handover": 0,
+      "longest_unserved_windows": 18,
+      "completion_fraction": 0.49164,
+      "jain": 0.98282,
+      "min_max_completed": [
+        32,
+        63
+      ],
+      "reassignment_s": null
+    },
+    {
+      "loss": 0.5,
+      "policy": "reserve-and-age",
+      "workers": 64,
+      "windows": 128,
+      "withheld_hot": 160,
+      "assigned": 5984,
+      "late": 121,
+      "wasted_cpu_s": 5939.156,
+      "disappeared": 2948,
+      "handovers": 1022,
+      "completed": 3903,
+      "busy_s": 14260.916,
+      "overlapping_claims": 41,
+      "completions_after_handover": 988,
+      "longest_unserved_windows": 12,
+      "completion_fraction": 0.65224,
+      "jain": 0.98663,
+      "min_max_completed": [
+        40,
+        80
+      ],
+      "reassignment_s": [
+        10,
+        11,
+        11
+      ]
+    }
+  ],
+  "wall_seconds": 19.397
+}

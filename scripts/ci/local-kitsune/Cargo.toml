@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "velveteen-kitsune-lab"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+kitsune2_bootstrap_srv = "=0.5.4"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[[bin]]
+name = "local-kitsune"
+path = "main.rs"

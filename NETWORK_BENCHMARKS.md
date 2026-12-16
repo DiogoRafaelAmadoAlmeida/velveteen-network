@@ -1,5 +1,48 @@
 # Network benchmark report
 
+## Parallel training with finite review capacity · synthetic
+
+[Paired event results](evidence/parallel-v1/simulation.json) cover 9 offered populations, 3 independent disconnection probabilities and 3 policies. These **81 simulations** generated zero real model updates and contacted no services. Run the scripts from the activated environment with fresh output paths.
+
+```sh
+python scripts/ci/parallel_benchmark.py work/new-parallel.json
+python scripts/ci/lease_benchmark.py work/new-leases.json
+python -m pytest -q tests/test_parallel_benchmark.py tests/test_scheduling.py
+```
+
+The simulator took 16.239 seconds wall time and 6.089 CPU seconds on the shared Linux host. The process peaked at 165.07 MiB. These are costs of the harness. All other numbers in this section are synthetic outcomes or input calibration measurements. The [lease rehearsal](WORKLOAD_BALANCING.md#rehearsal-with-heterogeneous-workers) separately runs the actual scheduler on 64 synthetic devices over 128 windows at each dropout rate.
+
+### Paired results and bottlenecks
+
+The fixed seed pairs identical device speed, connectivity, timing and validity draws. The historical comparison models the two original reviewers, eight slots, a 120-second window and a global directory guard. It starts with already authorized workers and three other profiles. At 10,000 workers or more the guard rejects that directory. The two experimental conditions both model finite review capacity. Late admission lets everyone compute and offer before filtering. The early condition reserves bounded review slots before training and uses available standbys. It closes the window with explicit exclusions for uncovered slots.
+
+At 10% disconnection the model produced the following one-window estimates. An inclusion means the simulator accepted a synthetic task. Rates divide that count by modeled time to finality and exclude initial enrollment and checkpoint catch-up. They do not predict sustained network performance.
+
+| Offered workers | Legacy inclusions | Reviewers | Early inclusions | Successful takeovers | Finality, s | Early inclusions/h | Wasted CPU s, late → early |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 8 | 4 | 6 | 0 | 55.0 | 392 | 3.7 → 3.7 |
+| 16 | 7 | 4 | 15 | 0 | 120.1 | 450 | 0.9 → 0.9 |
+| 32 | 7 | 4 | 23 | 5 | 116.3 | 712 | 5.1 → 3.6 |
+| 64 | 8 | 8 | 48 | 4 | 104.3 | 1,657 | 17.0 → 2.2 |
+| 100 | 8 | 14 | 81 | 14 | 183.8 | 1,587 | 12.6 → 12.6 |
+| 1,000 | 7 | 126 | 745 | 120 | 194.3 | 13,800 | 237.5 → 70.0 |
+| 10,000 | Guard | 128 | 747 | 119 | 196.8 | 13,662 | 11,398.6 → 116.8 |
+| 100,000 | Guard | 128 | 756 | 133 | 208.0 | 13,085 | 119,295.4 → 96.2 |
+| 1,000,000 | Guard | 128 | 744 | 107 | 189.2 | 14,154 | 1,197,942.8 → 90.7 |
+
+Useful synthetic work rose with the modeled reviewer pool, then flattened around 1,000 offered workers. Doubling demand does not double useful output. At one million offers the 128 reviewers have 768 aggregate pending training slots under the assumed queue budget. A single early window at 10% loss leaves 899,070 online workers idle. Its one-window Jain index across online binary inclusions is only 0.0008268. Deferral reduces wasted computation, but cannot provide fair sustained participation without repeated age-based rotation and more review capacity. At 30% and 50% loss the same population filled 733 and 717 slots after filtering, with 243 and 380 successful takeovers. This assumes a substantial waiting pool. The smaller [64-worker trace](evidence/parallel-v1/leases.json) shows what happens when standbys run out.
+
+At 10% loss and one million offers, the largest modeled tree had 256 groups, six combination levels, 132 intermediate operations and ten provider retries. The synthetic review jobs consumed 8,620 reviewer CPU seconds in aggregate. The model charged 308,482,048 bytes for tensor delivery and estimated 4,940 bytes per offered worker including control messages. Individual reviewers and admitted workers bear much higher costs than that average. Excluding training before admission also sometimes *reduced* throughput. At 100 offers and 10% loss, late and early admission both delivered 81 inclusions, but early admission waited longer for reassignment. The simulator tests weak scaling with a changing reviewer pool, then saturation with a fixed one. It does not isolate strong scaling on a fixed amount of genuine training.
+
+### Calibration and limits
+
+- **Enrollment** is a separate cold burst. The model samples the nine [measured grant intervals](evidence/growth-v1/nine-grants.json) from 16.62 to 24.91 seconds as conservative service-time proxies. Up to 16 pools of four issuers serve one applicant at a time per pool with 64 pending, deferring additional requests. Three endorsements are required. A 10% outage adds 60 seconds to one issuer. The next applicant waits for all four to be free. At a million requests, the modeled median, P95 and P99 grant delays were about 10.4, 19.7 and 20.6 days. The result exposes queueing risk. The source drill used a single issuer and did not measure this hypothetical pool topology.
+- **Discovery and training** approximate one 16-way hash route with a 16-row bucket, an exponential delay, 150 ms per depth and a 5-second retry for 2% missing records. The CPU samples use [four observed compact step durations](evidence/growth-v1/metrics.json) between 0.051 and 0.258 seconds. Each modeled worker trains 12 steps of two 128-position windows. The 100,352-byte checkpoint and three observed transfer times of 0.581–0.738 seconds proxy one delta. Device speeds multiply transfer rates by 0.25, 1 or 2. Four percent see a 60-second partition and 3% an extra 30-second interruption. A 15-second primary lease and 300 ms handover delay limit the experimental attempts. Workers that disconnect in this model disappear before spending CPU. The separate lease rehearsal includes mid-task losses.
+- **Review and reduction** use a two-person work panel, one job at a time per reviewer, a per-window budget of four groups per reviewer pair and a pool of 4–128 reviewers, roughly one per eight workers until saturation. Individual panels can have skewed queues. Jobs run in arrival order subject to reviewer availability and child completion. A temporary outage delays 10% of reviewers for 30 seconds. Each independent review costs 5.495 seconds, estimated from the [prior nine serial reviews](evidence/growth-v1/reviews.json) on a different and larger model. Each group adds 200 ms. Each fanout-three merge costs 200 ms per child and fetches two copies of each double-precision child sum. A 5% provider failure adds 15 seconds. The final panel waits for three of four results. One percent of selected offers fail a synthetic gate and 0.5% are duplicates. A surviving aggregate with two or more valid inputs passes the modeled final quality gate by assumption. Only real evaluations can establish educational retention.
+- **Accounting** counts charged control records at 1 KiB each and excludes gossip amplification, relay framing, retries beyond the stated delays, journal growth, checkpoint fanout, host contention and adversarial behavior. Storage per replica reports three retained checkpoint payloads only. The reported percentiles are P50, P95 and P99 within one seeded synthetic run. Queue, latency, throughput, dropout, delay and hardware measurements on independent machines remain necessary. The current native lab uses one bounded allocation page. These simulations extrapolate to many pages. They do not execute the distributed Holochain protocol or authorize a production transition.
+
+## Historical schema 4 baseline
+
 ## What the tests measure
 
 Run `python scripts/ci/scale_benchmark.py work/new-scale.json` in the activated environment. Use a fresh output name. The harness makes no network requests and starts no conductor. The [machine-readable results](evidence/growth-v1/scale.json) include wall time, process CPU, peak RSS, the signed replay and 18 population scenarios. The run shared one Linux laptop with other experiments. Timings are observations from one run, not throughput guarantees.

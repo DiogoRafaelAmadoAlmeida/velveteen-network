@@ -194,7 +194,7 @@ class _PeerSession:
 
 def read_index(client, operation, **payload):
     """Retry only idempotent Holochain index reads on transient Iroh routing failures."""
-    if operation not in {"list-peer-profiles", "list-generation-votes", "profiles-by-id"}:
+    if operation not in {"list-peer-profiles", "list-generation-votes", "profiles-by-id", "discovery-page-v1"}:
         raise ValueError("not a retryable Holochain index read")
     for attempt in range(3):
         try:
@@ -215,6 +215,7 @@ class HolochainClient:
         token_file: str | Path,
         role_name: str = "velveteen",
         checkpoint_sync: bool = False,
+        discovery_session: bool = False,
     ) -> None:
         self.admin_url = admin_url
         self.app_url = app_url
@@ -224,6 +225,8 @@ class HolochainClient:
         self.signing_credentials_path = self.token_path.resolve().with_suffix(suffix)
         self.role_name = role_name
         self.session = _PeerSession() if checkpoint_sync else None
+        self.discovery_session = _PeerSession() if discovery_session else None
+        self.discovery_snapshots = {}
         self.education_app_id = None
         self.transfer_rate = None
 
@@ -264,18 +267,24 @@ class HolochainClient:
             "signing_credentials_file": str(self.signing_credentials_path),
             "role_name": self.role_name,
         }
+        if operation in {"discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"}:
+            config["signing_credentials_file"] = str(self.signing_credentials_path.with_suffix(".sharded-v1.token"))
         if operation == "profiles-by-id":
             # Never widen or replace a signing grant of an existing installation.
             config["signing_credentials_file"] = str(self.signing_credentials_path.with_suffix(".profiles-v1.token"))
         request = {"operation": operation, **payload}
+        if self.discovery_session and operation in {"discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"}:
+            return self.discovery_session.request({**config, "operation": "discovery-page-v1"}, request)
         if self.session and operation in {"generation-page", "list-generation-votes", "list-peer-profiles",
-                                         "list-contributions", "checkpoint-message"}:
+                                         "list-contributions", "checkpoint-message", "publish-generation-vote"}:
             return self.session.request(config, request)
         return call_holochain({**config, **request})
 
     def close(self):
         if self.session:
             self.session.close()
+        if self.discovery_session:
+            self.discovery_session.close()
 
     def probe_peers(self, peers: list[str]) -> list[bool]:
         result = self.call("probe-peers", peers=peers)

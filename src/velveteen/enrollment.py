@@ -1,4 +1,4 @@
-"""Protocol 4. Every grant has exactly one authoritative issuer and one epoch."""
+"""Protocol 4. Legacy single-issuer grants and explicitly endorsed prefix-index quorums."""
 from __future__ import annotations
 
 import json
@@ -36,7 +36,7 @@ def signer(proof, domain, body):
     return agent_id_from_public_key(raw[:32])
 
 
-def proposal(previous, active, issuers, *, duration=32, quota=256, rate_seconds=None):
+def proposal(previous, active, issuers, *, duration=32, quota=256, rate_seconds=None, replicas=None):
     from .education import VERSION as LEGACY
     if not previous.education or previous.education["version"] != LEGACY:
         raise ValueError("transition requires an existing schema 3 policy")
@@ -45,6 +45,7 @@ def proposal(previous, active, issuers, *, duration=32, quota=256, rate_seconds=
             "validators": sorted(previous.members), "issuers": sorted(issuers),
             "epoch_length": duration, "grants_per_issuer": quota,
             **({"issuance_period_seconds": rate_seconds} if rate_seconds is not None else {}),
+            **({"prefix_index_v1": replicas} if replicas is not None else {}),
             "retention_tolerance": previous.education["retention_tolerance"]}
 
 
@@ -52,6 +53,10 @@ def check_proposal(previous, body):
     ids = body["issuers"]
     generation = body["generation"]
     period = body.get("issuance_period_seconds")
+    replicas = body.get("prefix_index_v1")
+    if replicas is not None and (type(replicas) is not int or replicas not in (1, 3, 4)
+                                 or not isinstance(ids, list) or len(ids) < replicas or period is None):
+        raise ValueError("sharded enrollment requires a signed rate and 1, 3 or 4 designated issuers")
     if period is not None and (type(period) is not int or not 1 <= period <= 86400):
         raise ValueError("invalid issuance rate period")
     if (type(generation) is not int or generation < 0 or not _id(body["anchor"])
@@ -63,7 +68,7 @@ def check_proposal(previous, body):
             or len(previous.evaluation_datasets) != 2 or set(previous.evaluation_datasets) & set(SPLITS.values())
             or canonical_json(body) != canonical_json(proposal(previous, {"generation": generation,
                 "model_id": body["anchor"]}, ids, duration=body["epoch_length"], quota=body["grants_per_issuer"],
-                rate_seconds=period))):
+                rate_seconds=period, replicas=replicas))):
         raise ValueError("invalid enrollment transition or catalog")
 
 
@@ -119,6 +124,18 @@ def issuer(policy, agent):
     return choices[int(digest([policy["previous"], agent])[7:], 16) % len(choices)]
 
 
+def registrars(policy, agent):
+    """Fixed across epochs so a refusal cannot be bypassed by waiting for rotation."""
+    primary = issuer(policy, agent)
+    ring = policy["issuers"]
+    start = ring.index(primary)
+    return [ring[(start + i) % len(ring)] for i in range(policy.get("prefix_index_v1", 1))]
+
+
+def threshold(policy):
+    return {1: 1, 3: 2, 4: 3}[policy.get("prefix_index_v1", 1)]
+
+
 def statement(policy, agent, generation):
     if agent in policy["validators"] or agent in policy["issuers"]:
         raise ValueError("reserved authority identity")
@@ -137,8 +154,13 @@ def verify(policy, agent, generation, proof):
     if agent in policy["validators"] and proof == "validator":
         return
     body = statement(policy, agent, generation)
-    if signer(proof, "velveteen-lease-v1", body) != body["issuer"]:
-        raise ValueError("unauthorized membership issuer")
+    count = threshold(policy)
+    if not isinstance(proof, str) or len(proof) != 192 * count:
+        raise ValueError("invalid membership proof length")
+    parts = [proof[i:i+192] for i in range(0, len(proof), 192)]
+    signers = {signer(part, "velveteen-lease-v1", body) for part in parts}
+    if parts != sorted(parts) or len(signers) != count or not signers <= set(registrars(policy, agent)):
+        raise ValueError("unauthorized membership issuer or insufficient quorum")
 
 
 def authorize(policy, identity, generation, application, *, revoke=False):
@@ -147,7 +169,7 @@ def authorize(policy, identity, generation, application, *, revoke=False):
     who = agent_id_from_public_key(public_key_bytes(key))
     agent = application if revoke else application["body"]["agent"]
     body = statement(policy, agent, generation)
-    if who != body["issuer"]:
+    if who not in registrars(policy, agent):
         raise ValueError("wrong registrar for participant")
     if not revoke and (canonical_json(body) != canonical_json(application["body"])
             or signer(application["signature"], "velveteen-join-v1", body) != agent):
@@ -198,7 +220,9 @@ def mailbox(policy, agent, generation):
 
 
 def fetch(client, policy, agent, generation):
-    from .coordination import records
+    from .coordination import records, fetch_sharded
+    if "prefix_index_v1" in policy:
+        return fetch_sharded(client, policy, agent, generation)
     for _, record in records(client, mailbox(policy, agent, generation)):
         try:
             proof = record["lease_v1"]

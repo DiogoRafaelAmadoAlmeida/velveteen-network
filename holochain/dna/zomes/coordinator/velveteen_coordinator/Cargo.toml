@@ -11,3 +11,6 @@ hdk = { workspace = true }
 serde = { workspace = true }
 holochain_serialized_bytes = { workspace = true }
 velveteen_integrity = { path = "../../integrity/velveteen" }
+
+[features]
+sharded-v1 = ["velveteen_integrity/sharded-v1"]

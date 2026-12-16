@@ -45,7 +45,7 @@ def run(args):
             return {"trust_pin": en.digest(old.export())}
         if args.command == "propose":
             body = en.proposal(old, active, args.issuer, duration=args.duration, quota=args.quota,
-                               rate_seconds=args.rate_seconds)
+                               rate_seconds=args.rate_seconds, replicas=args.prefix_replicas)
             en.check_proposal(old, body)
             return body
         if args.command == "endorse":
@@ -71,6 +71,9 @@ def run(args):
     if args.command == "inspect":
         return {"proposal": read(args.proposal), "digest": en.digest(read(args.proposal))}
     client = connection(args)
+    if args.command == "bind-sharded":
+        from velveteen.discovery import register
+        return {"registered": register(client, args.key)}
     if args.command == "discover":
         policy = hc.discover(client, args.pin)
         if not policy:
@@ -85,6 +88,14 @@ def run(args):
     if args.command == "request":
         return hc.apply(client, p, args.key, g)
     if args.command == "pending":
+        if "prefix_index_v1" in p:
+            if not args.primary or args.shard is not None:
+                raise ValueError("specify --primary and optionally --cursor on the sharded DNA")
+            page, applications = hc.pending_page(client, p, args.key, g, args.primary, args.cursor)
+            return {"requests": sorted(applications), "next_cursor": page.next_prefix,
+                    "retry": page.pending, "complete_network_view": False}
+        if args.shard is None:
+            raise ValueError("legacy pending requires --shard")
         return {"requests": sorted(hc.pending(client, p, args.key, g, args.shard))}
     if args.command == "revoke":
         return {"posted": hc.revoke(client, p, args.key, g, args.agent)}
@@ -101,7 +112,7 @@ def run(args):
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
-    for name in ("pin", "propose", "inspect", "endorse", "discover", "stage",
+    for name in ("bind-sharded", "pin", "propose", "inspect", "endorse", "discover", "stage",
                  "request", "pending", "grant", "revoke", "verify"):
         sub = commands.add_parser(name)
         if name in {"pin", "propose", "endorse", "stage"}:
@@ -110,7 +121,7 @@ def parser():
             sub.add_argument("--generation", type=int, required=True)
         if name in {"stage", "request", "pending", "grant", "revoke", "verify"}:
             sub.add_argument("--policy", type=Path, required=True)
-        if name in {"endorse", "request", "pending", "grant", "revoke"}:
+        if name in {"bind-sharded", "endorse", "request", "pending", "grant", "revoke"}:
             sub.add_argument("--key", type=Path, required=True)
         if name in {"grant", "revoke", "verify"}:
             sub.add_argument("--agent", required=True)
@@ -120,6 +131,8 @@ def parser():
             sub.add_argument("--digest", required=True)
         if name == "propose":
             sub.add_argument("--issuer", action="append", required=True)
+            sub.add_argument("--prefix-replicas", type=int, choices=(1, 3, 4),
+                             help="opt into the isolated sharded DNA and registrar quorum")
             sub.add_argument("--duration", type=int, default=32)
             sub.add_argument("--quota", type=int, default=256)
             sub.add_argument("--rate-seconds", type=int, default=3600)
@@ -129,7 +142,9 @@ def parser():
         if name == "stage":
             sub.add_argument("--destination", type=Path, required=True)
         if name == "pending":
-            sub.add_argument("--shard", type=int, choices=range(16), required=True)
+            sub.add_argument("--shard", type=int, choices=range(16))
+            sub.add_argument("--primary")
+            sub.add_argument("--cursor", default="0")
         if name not in {"pin", "inspect", "propose", "stage"}:
             sub.add_argument("--token", type=Path, required=True)
             sub.add_argument("--admin-port", type=int, default=8906)

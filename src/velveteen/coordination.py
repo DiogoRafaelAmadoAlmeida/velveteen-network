@@ -1,7 +1,7 @@
 """Small, domain-separated control records on the existing synchronization DNA."""
 import json
 
-from . import enrollment as en
+from . import discovery, enrollment as en
 from .dataset import canonical_json
 from .generations import _id
 from .holochain_bridge import read_index
@@ -111,12 +111,18 @@ def application_topic(policy, generation, registrar, shard):
 def apply(client, policy, identity, generation):
     agent = bound(client, identity)
     application = en.request(policy, identity, generation)
+    if "prefix_index_v1" in policy:
+        address = application_index(policy, generation, application["body"]["issuer"])
+        discovery.publish(client, address, agent, {"application_v1": application})
+        return application["body"]
     address = application_topic(policy, generation, application["body"]["issuer"], int(agent[7], 16))
     post(client, address, {"application_v1": application})
     return application["body"]
 
 
 def pending(client, policy, identity, generation, shard, *, target=None):
+    if "prefix_index_v1" in policy:
+        raise ValueError("sharded policies require pending_page with a primary and cursor")
     registrar = bound(client, identity)
     address = application_topic(policy, generation, registrar, shard)
     signed = {}
@@ -146,20 +152,33 @@ def pending(client, policy, identity, generation, shard, *, target=None):
 def grant(client, policy, identity, generation, agent):
     if not _id(agent):
         raise ValueError("invalid participant ID")
-    application = pending(client, policy, identity, generation, int(agent[7], 16), target=agent).get(agent)
+    if "prefix_index_v1" in policy:
+        registrar = bound(client, identity)
+        primary = en.issuer(policy, agent)
+        row = discovery.lookup(client, application_index(policy, generation, primary), agent)
+        application = _eligible(client, policy, generation, primary, registrar, [row] if row else []).get(agent)
+    else:
+        application = pending(client, policy, identity, generation, int(agent[7], 16), target=agent).get(agent)
     if not application:
         raise ValueError("no author-bound application visible for this epoch")
     proof = en.authorize(policy, identity, generation, application)
+    if "prefix_index_v1" in policy:
+        return discovery.publish(client, en.mailbox(policy, agent, generation), registrar, {"lease_v1": proof})
     return post(client, en.mailbox(policy, agent, generation), {"lease_v1": proof})
 
 
 def revoke(client, policy, identity, generation, agent):
-    bound(client, identity)
+    registrar = bound(client, identity)
     receipt = en.authorize(policy, identity, generation, agent, revoke=True)
+    if "prefix_index_v1" in policy:
+        return discovery.publish(client, topic("nonrenewal", en.digest(policy), agent), registrar,
+                                 {"nonrenewal_v1": receipt})
     return post(client, topic("nonrenewal", en.digest(policy), agent), {"nonrenewal_v1": receipt})
 
 
 def nonrenewal(client, policy, generation, agent):
+    if "prefix_index_v1" in policy:
+        return fetch_sharded(client, policy, agent, generation, refusal=True)
     for _, value in records(client, topic("nonrenewal", en.digest(policy), agent)):
         try:
             receipt = value["nonrenewal_v1"]
@@ -173,4 +192,81 @@ def nonrenewal(client, policy, generation, agent):
                 return period
         except (KeyError, ValueError, TypeError, RecursionError):
             continue
+    return None
+
+
+def application_index(policy, generation, primary):
+    if "prefix_index_v1" not in policy or primary not in policy["issuers"]:
+        raise ValueError("expected an endorsed sharded registrar")
+    return topic("applications-prefix-v1", en.digest(policy), en.epoch(policy, generation), primary)
+
+
+def _eligible(client, policy, generation, primary, registrar, rows):
+    selected = {}
+    for row in rows:
+        try:
+            agent = row["key"]
+            application = row["body"]["application_v1"]
+            body = application["body"]
+            if (registrar in en.registrars(policy, agent) and body["issuer"] == primary
+                    and canonical_json(body) == canonical_json(en.statement(policy, agent, generation))
+                    and en.signer(application["signature"], "velveteen-join-v1", body) == agent):
+                selected[agent] = (row["author"], application)
+        except (KeyError, TypeError, ValueError, RecursionError):
+            continue
+    bindings = profiles_by_id(client, selected)
+    return {agent: application for agent, (author, application) in selected.items()
+            if bindings.get(agent, {}).get("holochain_agent_pubkey") == author}
+
+
+def pending_page(client, policy, identity, generation, primary, prefix="0"):
+    registrar = bound(client, identity)
+    address = application_index(policy, generation, primary)
+    ring = policy["issuers"]
+    if (ring.index(registrar) - ring.index(primary)) % len(ring) >= policy["prefix_index_v1"]:
+        raise ValueError("registrar not delegated for this primary")
+    page = discovery.page(client, address, prefix)
+    if page.pending:
+        return page, {}
+    return page, _eligible(client, policy, generation, primary, registrar, page.rows)
+
+
+def fetch_sharded(client, policy, agent, generation, *, refusal=False):
+    """Each vote is indexed separately. A quorum can form without the primary."""
+    address = (topic("nonrenewal", en.digest(policy), agent) if refusal
+               else en.mailbox(policy, agent, generation))
+    signatures, refusals = [], []
+    for registrar in en.registrars(policy, agent):
+        try:
+            row = discovery.lookup(client, address, registrar)
+        except discovery.MissingTarget:
+            # One replica can be lagging. Never lower the required signature count.
+            continue
+        if not row:
+            continue
+        try:
+            if refusal:
+                receipt = row["body"]["nonrenewal_v1"]
+                body = receipt["body"]
+                period = body["epoch"]
+                if type(period) is not int or not 0 <= period <= en.epoch(policy, generation):
+                    continue
+                issued = policy["generation"] + period * policy["epoch_length"]
+                if (canonical_json(body) == canonical_json(en.statement(policy, agent, issued))
+                        and en.signer(receipt["signature"], "velveteen-stop-renewal-v1", body) == registrar):
+                    refusals.append(period)
+            else:
+                proof = row["body"]["lease_v1"]
+                body = en.statement(policy, agent, generation)
+                if en.signer(proof, "velveteen-lease-v1", body) == registrar:
+                    signatures.append(proof)
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+    quorum = en.threshold(policy)
+    if refusal:
+        return sorted(refusals)[quorum-1] if len(refusals) >= quorum else None
+    if len(signatures) >= quorum:
+        proof = "".join(sorted(signatures)[:quorum])
+        en.verify(policy, agent, generation, proof)
+        return proof
     return None

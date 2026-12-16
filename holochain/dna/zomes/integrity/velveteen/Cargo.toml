@@ -11,3 +11,6 @@ hdi = { workspace = true }
 serde = { workspace = true }
 holochain_serialized_bytes = { workspace = true }
 sha2 = { workspace = true }
+
+[features]
+sharded-v1 = []

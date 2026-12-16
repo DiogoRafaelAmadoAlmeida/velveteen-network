@@ -510,3 +510,6 @@ pub fn receive_checkpoint_message(message: CheckpointMessage) -> ExternResult<()
     emit_signal(PeerSignal::Checkpoint { from_agent: call_info()?.provenance, message })?;
     Ok(())
 }
+
+#[cfg(feature = "sharded-v1")]
+mod discovery;

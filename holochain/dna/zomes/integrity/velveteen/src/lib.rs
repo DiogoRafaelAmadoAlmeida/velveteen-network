@@ -1,4 +1,9 @@
 use hdi::prelude::*;
+
+#[cfg(feature = "sharded-v1")]
+mod discovery;
+#[cfg(feature = "sharded-v1")]
+pub use discovery::{discovery_path, DiscoveryItem};
 use sha2::{Digest, Sha256};
 
 const MAX_SOURCE_URI_BYTES: usize = 2_048;
@@ -68,27 +73,40 @@ pub struct GenerationVote {
     pub envelope_json: String,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "type")]
-#[hdk_entry_types]
-#[unit_enum(UnitEntryTypes)]
-pub enum EntryTypes {
-    DatasetProvenance(DatasetProvenance),
-    ModelContribution(ModelContribution),
-    AgentPeerProfile(AgentPeerProfile),
-    GenerationVote(GenerationVote),
+// HDI generates flat enum conversions before processing variant-level cfg.
+// Select the complete type lists before invoking either procedural macro.
+macro_rules! schema {
+    ($($extra:ident, $link:ident)?) => {
+        #[derive(Serialize, Deserialize)]
+        #[serde(tag = "type")]
+        #[hdk_entry_types]
+        #[unit_enum(UnitEntryTypes)]
+        pub enum EntryTypes {
+            DatasetProvenance(DatasetProvenance),
+            ModelContribution(ModelContribution),
+            AgentPeerProfile(AgentPeerProfile),
+            GenerationVote(GenerationVote),
+            $($extra($extra),)?
+        }
+
+        #[hdk_link_types]
+        pub enum LinkTypes {
+            Path,
+            DatasetProvenanceById,
+            ContributionForDataset,
+            ContributionsByParentCheckpoint,
+            PeerProfilesById,
+            AllPeerProfiles,
+            GenerationVotesByParent,
+            $($link,)?
+        }
+    };
 }
 
-#[hdk_link_types]
-pub enum LinkTypes {
-    Path,
-    DatasetProvenanceById,
-    ContributionForDataset,
-    ContributionsByParentCheckpoint,
-    PeerProfilesById,
-    AllPeerProfiles,
-    GenerationVotesByParent,
-}
+#[cfg(feature = "sharded-v1")]
+schema!(DiscoveryItem, DiscoveryByPrefix);
+#[cfg(not(feature = "sharded-v1"))]
+schema!();
 
 fn is_sha256_id(value: &str) -> bool {
     let Some(hex) = value.strip_prefix("sha256:") else {
@@ -228,6 +246,8 @@ fn validate_contribution_entry(
 
 fn validate_entry(entry: EntryTypes) -> ExternResult<ValidateCallbackResult> {
     match entry {
+        #[cfg(feature = "sharded-v1")]
+        EntryTypes::DiscoveryItem(item) => Ok(discovery::validate_item(&item)),
         EntryTypes::GenerationVote(vote) => {
             if !is_sha256_id(&vote.parent_model_id) || vote.envelope_json.is_empty()
                 || vote.envelope_json.len() > 16384 {
@@ -257,6 +277,10 @@ fn validate_index_link(
     link_type: LinkTypes,
     action: TypedAction<CreateLinkData>,
 ) -> ExternResult<ValidateCallbackResult> {
+    #[cfg(feature = "sharded-v1")]
+    if matches!(link_type, LinkTypes::DiscoveryByPrefix) {
+        return discovery::validate_link(action);
+    }
     if matches!(link_type, LinkTypes::Path) {
         return Ok(ValidateCallbackResult::Valid);
     }
@@ -265,6 +289,8 @@ fn validate_index_link(
         _ => return Ok(invalid("index link tag must be a SHA-256 identifier")),
     };
     let expected_base: AnyLinkableHash = match link_type {
+        #[cfg(feature = "sharded-v1")]
+        LinkTypes::DiscoveryByPrefix => return Ok(invalid("unexpected discovery link")),
         LinkTypes::Path => return Ok(ValidateCallbackResult::Valid),
         LinkTypes::DatasetProvenanceById | LinkTypes::ContributionForDataset => {
             Path::from(format!("dataset:{tag}")).path_entry_hash()?.into()
@@ -287,6 +313,8 @@ fn validate_index_link(
     };
     let target_record = must_get_valid_record(target_hash)?;
     match link_type {
+        #[cfg(feature = "sharded-v1")]
+        LinkTypes::DiscoveryByPrefix => return Ok(invalid("unexpected discovery link")),
         LinkTypes::Path => return Ok(ValidateCallbackResult::Valid),
         LinkTypes::GenerationVotesByParent => {
             let vote = match target_record.entry().to_app_option::<GenerationVote>() {

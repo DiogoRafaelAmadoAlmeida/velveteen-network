@@ -1,6 +1,7 @@
 """Policy-bound educational assignments and independently reproducible stage gates."""
 from __future__ import annotations
 
+import base64
 import json
 import tempfile
 from pathlib import Path
@@ -131,14 +132,24 @@ def assignment(policy, active, agent, steps, batch, *, lease=None):
 
 
 def proof_from(manifest):
-    return manifest["dataset_source"].rsplit(" / ", 1)[-1]
+    proof = manifest["dataset_source"].rsplit(" / ", 1)[-1]
+    if proof.startswith("b64-"):
+        if len(proof) != 388:
+            raise ValueError("invalid compact membership proof")
+        return base64.b64decode(proof[4:], validate=True).hex()
+    return proof
 
 
 def provenance(plan):
     if plan.get("version") == 2:
+        # Preserve every historical source string. Three concatenated signatures
+        # exceed the signed dataset source limit in hex, but fit as 384 base64 bytes.
+        proof = plan["lease"]
+        if len(proof) == 3 * 192:
+            proof = "b64-" + base64.b64encode(bytes.fromhex(proof)).decode("ascii")
         info = {"assignment": plan, "catalog": CATALOG_HASH, "lessons": CATALOG_ID,
                 "reader": SPLITS[plan["reader"]],
-                "source": f"Velveteen lessons v2 / {plan['reader']} / {plan['lease']}",
+                "source": f"Velveteen lessons v2 / {plan['reader']} / {proof}",
                 "license": "MIT lessons and public-domain English literature"}
         return {**info, "dataset_id": digest(info)}
     info = {"assignment": plan, "source": f"Velveteen lessons v1 / {STAGE_IDS[plan['stage']]} / PG 11",
@@ -150,6 +161,12 @@ def verify_assignment(policy, active, manifest):
     config = manifest["training_config"]
     plan = assignment(policy, active, manifest["agent_id"], config["steps"], config["batch_size"],
                       lease=proof_from(manifest))
+    return verify_plan(active, manifest, plan)
+
+
+def verify_plan(active, manifest, plan):
+    """Apply identical provenance and training checks under each scheduling policy."""
+    config = manifest["training_config"]
     info = provenance(plan)
     if (config["learning_rate"] != 5e-5 or config["grad_clip"] != 0.5
             or config["gradient_accumulation"] != 1 or manifest["local_steps"] != config["steps"]
@@ -158,6 +175,21 @@ def verify_assignment(policy, active, manifest):
             or manifest["dataset_id"] != info["dataset_id"] or manifest["dataset_manifest_hash"] != digest(info)[7:]):
         raise ValueError("educational dataset or assignment differs from the approved curriculum")
     return plan["windows"]
+
+
+def check_scores(policy, active, before, after):
+    """Validate the signed baseline and retention gates, then decide stage promotion."""
+    state = progress(active)
+    stage = state["stage"]
+    for result in (before, after):
+        if (not isinstance(result, list) or len(result) != 2 * (stage + 1)
+                or any(type(n) is not int or not 0 <= n <= 5 for n in result)):
+            raise ValueError("invalid curriculum score evidence")
+    if active.get("education") and before[:len(state["after"])] != state["after"]:
+        raise ValueError("stage baseline differs from previous approved evaluation")
+    if any((a-b)/5 > policy["retention_tolerance"] for a,b in zip(before, after)):
+        raise ValueError("candidate failed subject retention")
+    return (stage < 6 and min(after[-2:])/5 >= PASSING_SCORE and sum(after[-2:]) > sum(before[-2:]))
 
 
 def advance(policy, active, windows, before, after, *, leases=None):
@@ -173,14 +205,7 @@ def advance(policy, active, windows, before, after, *, leases=None):
     if ((not dynamic and (not 2 <= len(windows) <= len(policy["roster"]) or not set(windows) <= set(policy["roster"])))
             or any(type(n) is not int or not 1 <= n <= 800 for n in windows.values())):
         raise ValueError("invalid educational assignments")
-    for result in (before, after):
-        if (not isinstance(result, list) or len(result) != 2 * (stage + 1)
-                or any(type(n) is not int or not 0 <= n <= 5 for n in result)):
-            raise ValueError("invalid curriculum score evidence")
-    if active.get("education") and before[:len(state["after"])] != state["after"]:
-        raise ValueError("stage baseline differs from previous approved evaluation")
-    if any((a-b)/5 > policy["retention_tolerance"] for a,b in zip(before, after)):
-        raise ValueError("candidate failed subject retention")
+    promoted = check_scores(policy, active, before, after)
     # A legacy strided book offset is not a v2 stream offset. Keep the final
     # historical map in the transition certificate and start fresh virtual streams.
     cursors = {} if dynamic and active["generation"] == policy["generation"] else dict(state["cursors"])
@@ -189,7 +214,6 @@ def advance(policy, active, windows, before, after, *, leases=None):
         # Simultaneous duplicate coverage counts as replay, never skip unseen windows.
         end = state["cursors"].get(key, 0) + count
         cursors[key] = max(cursors.get(key, 0), end)
-    promoted = (stage < 6 and min(after[-2:])/5 >= PASSING_SCORE and sum(after[-2:]) > sum(before[-2:]))
     return {**({"leases": leases} if dynamic else {}),
             "policy": digest(policy), "stage": stage + int(promoted), "studied": stage,
             "before": before, "after": after, "windows": windows, "cursors": {} if promoted else cursors,

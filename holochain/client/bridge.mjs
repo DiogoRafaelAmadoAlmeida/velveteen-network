@@ -9,6 +9,7 @@ import {
   setSigningCredentials,
 } from "@holochain/client";
 import { toRustByteVector } from "./serialization.mjs";
+import { conductorUrl } from "./endpoint.mjs";
 import { createInterface } from "node:readline";
 
 const lines = process.argv[2] === "--session"
@@ -50,7 +51,7 @@ function asBytes(value, label) {
 
 async function connectApp() {
   appClient = await AppWebsocket.connect({
-    url: new URL(input.app_url),
+    url: conductorUrl(input.app_url),
     token: Uint8Array.from(Buffer.from(input.app_token, "base64")),
     wsClientOptions: { origin: "http://localhost" },
   });
@@ -102,11 +103,12 @@ async function ensureSigningCredentials(cellId) {
   if (readSigningCredentials(cellId)) return;
   if (!adminClient) {
     adminClient = await AdminWebsocket.connect({
-      url: new URL(input.admin_url),
+      url: conductorUrl(input.admin_url),
       wsClientOptions: { origin: "http://localhost" },
     });
   }
   const profileRead = input.operation === "profiles-by-id";
+  const discovery = ["discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"].includes(input.operation);
   const [keyPair, signingKey] = await generateSigningKeyPair(cellId[1]);
   const capSecret = await randomCapSecret();
   await adminClient.client.request({
@@ -114,7 +116,7 @@ async function ensureSigningCredentials(cellId) {
     value: {
       cell_id: cellId,
       cap_grant: {
-        tag: profileRead ? "velveteen-profile-read-v1" : "velveteen-peer-service",
+        tag: discovery ? "velveteen-sharded-v1" : profileRead ? "velveteen-profile-read-v1" : "velveteen-peer-service",
         constraint: {
           type: "assigned",
           value: { secret: capSecret, assignees: [signingKey] },
@@ -122,7 +124,11 @@ async function ensureSigningCredentials(cellId) {
         grant: {
           functions: {
             type: "listed",
-            value: profileRead ? [["velveteen_coordinator", "get_peer_profiles"]] : [
+            value: discovery ? [
+              ["velveteen_coordinator", "discovery_page_v1"],
+              ["velveteen_coordinator", "discovery_publish_v1"],
+              ["velveteen_coordinator", "publish_keyed_profile_v1"],
+            ] : profileRead ? [["velveteen_coordinator", "get_peer_profiles"]] : [
               ["velveteen_coordinator", "get_all_peer_profiles"],
               ["velveteen_coordinator", "get_dataset_provenance_records"],
               ["velveteen_coordinator", "get_model_contributions_for_parent"],
@@ -164,7 +170,7 @@ async function ensureSigningCredentials(cellId) {
 async function main() {
   if (input.operation === "issue-token") {
     adminClient = await AdminWebsocket.connect({
-      url: new URL(input.admin_url),
+      url: conductorUrl(input.admin_url),
       wsClientOptions: { origin: "http://localhost" },
     });
     if (input.app_port != null) {
@@ -202,8 +208,10 @@ async function main() {
   if (lines) {
     // A synchronized peer polls frequently and transports one checkpoint chunk
     // per call. Reuse its authenticated socket, never its credentials across cells.
-    const allowed = new Set(["generation-page", "list-generation-votes", "list-peer-profiles",
-      "list-contributions", "checkpoint-message"]);
+    const allowed = input.operation === "discovery-page-v1"
+      ? new Set(["discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"])
+      : new Set(["generation-page", "list-generation-votes", "list-peer-profiles",
+        "list-contributions", "checkpoint-message", "publish-generation-vote"]);
     for await (const line of lines) {
       try {
         const request = JSON.parse(line);
@@ -221,6 +229,28 @@ async function main() {
 }
 
 async function dispatch(cellId, input) {
+  if (input.operation === "discovery-page-v1") {
+    const { address, prefix, known = [] } = input;
+    if (!Array.isArray(known) || known.length > 16) throw new Error("Too many prior link hashes");
+    const page = await callZome(cellId, "discovery_page_v1", {
+      address, prefix, known: known.map(id => decodeHashFromBase64(id)),
+    });
+    if (page.address !== address || page.prefix !== prefix || page.rows.length > 16) {
+      throw new Error("Malformed discovery page");
+    }
+    return { ...page, actions: page.actions.map(hashToBase64), rows: page.rows.map(([author, entry]) => {
+      if (entry.address !== address || entry.prefix !== prefix.split(":")[0]) {
+        throw new Error("Misrouted discovery item");
+      }
+      return { author: hashToBase64(author), key: entry.key, body: JSON.parse(entry.body_json) };
+    }) };
+  }
+  if (input.operation === "discovery-publish-v1") {
+    return await callZome(cellId, "discovery_publish_v1", input.item);
+  }
+  if (input.operation === "keyed-profile-v1") {
+    return { action_hash: hashToBase64(await callZome(cellId, "publish_keyed_profile_v1", input.profile)) };
+  }
   if (input.operation === "publish-generation-vote") {
     return await callZome(cellId, "publish_generation_vote", input.vote);
   }
