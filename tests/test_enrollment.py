@@ -320,3 +320,44 @@ def test_local_dashboard_scope_and_current_lane_coverage(lab, tmp_path):
     handler.server = SimpleNamespace(network_status_file=path, model_registry=None)
     local = handler._network_status()
     assert (local["known_profiles"], local["sampled_peers"], local["connected_nodes"]) == (120, 16, 6)
+
+
+def test_schema4_falls_back_after_timeout_and_corrupt_chunk(lab, tmp_path, monkeypatch):
+    from base64 import b64encode
+    from test_checkpoint_sync import Votes
+    from velveteen.checkpoint_sync import CHUNK_BYTES, CheckpointSync
+
+    policy, _ = transitioned(lab, tmp_path)
+    votes = Votes()
+    row = certificate(policy, policy.seed, lab.keys, dict.fromkeys(policy.members, "validator"))
+    votes.add(**row)
+    tip = policy.verify_chain([row])
+    publisher = CheckpointSync(lab.registry, policy, tmp_path/"source-cache")
+    publisher._advertise(lab.seed, tip)
+    files = publisher.served[tip["model_id"]]
+    registry = ActiveModelRegistry(tmp_path/"received.json")
+    receiver = CheckpointSync(registry, policy, tmp_path/"receiver-cache", provide=False)
+    receiver.providers = {name: {"holochain_agent_pubkey": name} for name in ("lost", "corrupt", "healthy")}
+    chunks = []
+
+    def pull(client, peer, model_id, kind, payload=""):
+        assert not registry.path.exists()
+        assert model_id == tip["model_id"]
+        if kind == "inventory":
+            return json.dumps(files["inventory"])
+        name, index = json.loads(payload)
+        chunks.append((peer, name, index))
+        if peer == "lost" and len(chunks) > 1:
+            raise TimeoutError("provider left after the first chunk")
+        if peer == "corrupt":
+            return b64encode(b"damaged").decode()
+        raw = files["paths"][name].read_bytes()
+        return b64encode(raw[index*CHUNK_BYTES:(index+1)*CHUNK_BYTES]).decode()
+
+    monkeypatch.setattr(receiver, "_pull", pull)
+    result = receiver.tick(votes)
+    assert result["model_id"] == tip["model_id"] and result["education"] == tip["education"]
+    assert [entry[0] for entry in chunks[:4]] == ["lost", "lost", "corrupt", "healthy"]
+    assert len({entry[1:] for entry in chunks[1:4]}) == 1
+    assert sum(entry[1:] == chunks[0][1:] for entry in chunks) == 1
+    assert not list(receiver.directory.glob(".partial-*"))

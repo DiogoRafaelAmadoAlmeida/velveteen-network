@@ -192,6 +192,20 @@ class _PeerSession:
                 raise
 
 
+def read_index(client, operation, **payload):
+    """Retry only idempotent Holochain index reads on transient Iroh routing failures."""
+    if operation not in {"list-peer-profiles", "list-generation-votes"}:
+        raise ValueError("not a retryable Holochain index read")
+    for attempt in range(3):
+        try:
+            return client.call(operation, **payload)
+        except RuntimeError as exc:
+            transient = ("iroh connect timed out", "iroh send skipped: peer is marked unresponsive")
+            if attempt == 2 or not any(reason in str(exc) for reason in transient):
+                raise
+            time.sleep(2 ** attempt)
+
+
 class HolochainClient:
     def __init__(
         self,
@@ -270,15 +284,7 @@ class HolochainClient:
         return self.call("generation-page", parents=parents, follow=follow)
 
     def list_peer_profiles(self) -> list[dict[str, Any]]:
-        # A restarted conductor can take time to reach peers for the DHT link read.
-        for attempt in range(3):
-            try:
-                records = self.call("list-peer-profiles")
-                break
-            except RuntimeError as exc:
-                if attempt == 2 or "iroh connect timed out" not in str(exc):
-                    raise
-                time.sleep(2 ** attempt)
+        records = read_index(self, "list-peer-profiles")
         if not isinstance(records, list):
             raise RuntimeError("Holochain returned an invalid peer profile list")
         return records

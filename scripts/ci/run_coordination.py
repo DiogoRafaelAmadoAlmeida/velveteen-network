@@ -12,7 +12,7 @@ from velveteen.education import policy_for
 from velveteen.synchronization import SyncPolicy
 
 
-def run(root, port, applicants):
+def run(root, port, applicants, keep_online=False):
     root.mkdir(exist_ok=False, parents=True, mode=0o700)
     for offset in range(2*(3+applicants)):
         with socket.socket() as test:
@@ -67,16 +67,23 @@ def run(root, port, applicants):
             event("newcomer verified grant")
             en.verify(participant.education, applicant.agent, 31, proof)
             grants[subject] = proof
-            if i+1 < applicants:
+            if i+1 < applicants and not keep_online:
                 nodes.pop().close()
         assert len(grants) == applicants
+        if keep_online:
+            # Check every signed binding from the issuer's DHT view before reporting the count.
+            from velveteen.peer_transport import _profile_map
+            expected = {node.agent for node in nodes}
+            wait("all current profiles", lambda: expected <= set(_profile_map(issuer.client.list_peer_profiles())), 480)
+            assert all(node.conductor.poll() is None for node in nodes)
+            event(f"{len(nodes)} live conductors with unique profiles")
         hc.revoke(issuer.client, p, issuer.key, 0, subject)
         wait("nonrenewal", lambda: hc.nonrenewal(applicant.client, participant.education, 0, applicant.agent) == 0, 300)
         event("newcomer verified signed nonrenewal")
         assert en.fetch(applicant.client, participant.education, applicant.agent, 32) is None
         report = {"scope": "control-plane only, no trained generation", "events": events,
                   "trust_pin": pin, "policy": participant.export(), "agent": applicant.agent, "lease": proof,
-                  "grants": grants, "max_concurrent_conductors": 4}
+                  "grants": grants, "max_concurrent_conductors": len(nodes)}
         (root/"result.json").write_text(json.dumps(report,indent=2)+"\n")
     finally:
         for node in reversed(nodes):
@@ -88,5 +95,6 @@ if __name__ == "__main__":
     cli.add_argument("--root", type=Path, required=True)
     cli.add_argument("--port", type=int, default=32260)
     cli.add_argument("--applicants", type=int, choices=range(1,10), default=1)
+    cli.add_argument("--keep-online", action="store_true", help="retain earlier applicants through the final profile check")
     args = cli.parse_args()
-    run(args.root.resolve(), args.port, args.applicants)
+    run(args.root.resolve(), args.port, args.applicants, args.keep_online)

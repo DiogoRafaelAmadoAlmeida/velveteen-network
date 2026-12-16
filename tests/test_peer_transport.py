@@ -61,7 +61,7 @@ def test_closed_peer_accepts_only_allowlisted_holochain_bound_profiles(tmp_path)
     assert inbox._peer_profile("holochain-agent-spoof") is None
 
 
-def test_profile_lookup_retries_only_transient_iroh_timeouts(tmp_path, monkeypatch):
+def test_profile_lookup_retries_only_transient_iroh_failures(tmp_path, monkeypatch):
     token = tmp_path / "app.token"
     token.write_text("dGVzdC10b2tlbg==")
     token.chmod(0o600)
@@ -75,7 +75,17 @@ def test_profile_lookup_retries_only_transient_iroh_timeouts(tmp_path, monkeypat
     assert client.list_peer_profiles() == records
     assert delays == [1, 2]
 
-    for error, attempts in [(timeout, 3), (RuntimeError("InvalidTokenError"), 1)]:
+    from velveteen.holochain_bridge import read_index
+    unavailable = RuntimeError("get_links: iroh send skipped: peer is marked unresponsive (src: None)")
+    call.side_effect = [unavailable, records]
+    assert client.list_peer_profiles() == records
+    call.side_effect = [unavailable, []]
+    assert read_index(client, "list-generation-votes", parent_model_id="test") == []
+    call.reset_mock()
+    with pytest.raises(ValueError, match="not a retryable"):
+        read_index(client, "publish-generation-vote")
+    assert not call.called
+    for error, attempts in [(timeout, 3), (unavailable, 3), (RuntimeError("InvalidTokenError"), 1)]:
         call.reset_mock()
         call.side_effect = error
         with pytest.raises(RuntimeError, match=str(error).split(" (")[0]):

@@ -4,6 +4,7 @@ import json
 from . import enrollment as en
 from .dataset import canonical_json
 from .generations import _id
+from .holochain_bridge import read_index
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .peer_transport import _profile_map
 from .synchronization import SyncPolicy
@@ -14,7 +15,7 @@ def topic(kind, *parts):
 
 
 def records(client, address):
-    rows = client.call("list-generation-votes", parent_model_id=address)
+    rows = read_index(client, "list-generation-votes", parent_model_id=address)
     if not isinstance(rows, list) or len(rows) >= 128:
         raise ValueError("control mailbox is saturated or malformed")
     for row in rows:
