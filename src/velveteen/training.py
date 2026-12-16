@@ -37,6 +37,15 @@ def _system_memory() -> tuple[float | None, float | None]:
 
 
 def _process_rss_mib() -> float | None:
+    import sys
+
+    if sys.platform == "darwin":
+        import subprocess
+        try:
+            rss = subprocess.check_output(["ps", "-o", "rss=", "-p", str(os.getpid())], timeout=2)
+            return int(rss) / 1024
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
     try:
         for line in Path("/proc/self/status").read_text().splitlines():
             if line.startswith("VmRSS:"):
@@ -76,7 +85,13 @@ class Trainer:
         run_dir: str | Path,
         training_config: TrainingConfig,
         resume: bool = False,
+        lesson_windows=None,
+        report_step=None,
+        rotate_scratch=False,
     ) -> None:
+        self.rotate_scratch = rotate_scratch
+        self.lesson_windows = lesson_windows
+        self.report_step = report_step
         self.assistant_only = dataset.train_conversations is not None
         if self.assistant_only != (dataset.validation_conversations is not None):
             raise ValueError("conversation training and validation splits must be configured together")
@@ -103,6 +118,18 @@ class Trainer:
             self.train_ids = None
             self.validation_ids = None
             self.training_document_count = len(dataset.train_conversations or [])
+        elif lesson_windows is not None:
+            rows = training_config.steps * training_config.batch_size
+            expected = (rows, model.config.context_length)
+            if (training_config.gradient_accumulation != 1 or len(lesson_windows) != 3
+                    or any(tuple(value.shape) != expected for value in lesson_windows)
+                    or lesson_windows[2].dtype != torch.bool):
+                raise ValueError("mixed lesson windows differ from the bounded training configuration")
+            self.train_ids = None
+            self.validation_ids = torch.tensor(tokenizer.encode_documents(dataset.validation_documents))
+            if self.validation_ids.numel() <= model.config.context_length:
+                raise ValueError("insufficient lesson validation material")
+            self.training_document_count = len(dataset.train_documents)
         else:
             train_ids, self.train_document_starts, self.train_document_ends = self._encode_documents_with_spans(
                 dataset.train_documents, tokenizer,
@@ -152,6 +179,8 @@ class Trainer:
             metadata = load_checkpoint(
                 self.run_dir, self.model, self.optimizer, self.generator, tokenizer.tokenizer_id
             )
+            if lesson_windows is not None and metadata["training_config"] != training_config.to_dict():
+                raise ValueError("resume settings differ from interrupted educational assignment")
             if metadata.get("dataset_id") != dataset.manifest.get("dataset_id"):
                 raise ValueError("resume dataset differs from checkpoint dataset")
             self.global_step = int(metadata["step"])
@@ -334,8 +363,21 @@ class Trainer:
                     denominator += token_count
                 values.append(numerator / max(denominator, 1))
         else:
-            assert self.train_ids is not None and self.validation_ids is not None
-            for stream in (self.train_ids, self.validation_ids):
+            assert self.validation_ids is not None
+            if self.lesson_windows is not None:
+                # The reported train loss must use the same mixed target mask as optimization.
+                loss_sum = tokens = 0
+                for _ in range(batches):
+                    inputs, targets, mask = self._sample_batch(self.lesson_windows, eval_generator)
+                    count = int(mask.sum())
+                    loss_sum += float(self._masked_cross_entropy(self.model(inputs), targets, mask)) * count
+                    tokens += count
+                values.append(loss_sum / tokens)
+                streams = (self.validation_ids,)
+            else:
+                assert self.train_ids is not None
+                streams = (self.train_ids, self.validation_ids)
+            for stream in streams:
                 losses = []
                 for _ in range(batches):
                     inputs, targets = _batch(stream, self.config.batch_size, context, eval_generator)
@@ -367,7 +409,7 @@ class Trainer:
             "validation_loss": validation_loss,
             "perplexity": math.exp(min(validation_loss, 80.0)),
             "tokens_per_second": tokens_per_second,
-            "training_objective": "assistant-response-next-token-loss-v1" if self.assistant_only else "next-token-loss-v1",
+            "training_objective": "mixed-replay-v1" if self.lesson_windows is not None else "assistant-response-next-token-loss-v1" if self.assistant_only else "next-token-loss-v1",
             "tokens_processed_total": self.cumulative_tokens_processed,
             "training_documents_seen": len(self.seen_training_documents),
             "training_documents_available": self.training_document_count,
@@ -380,6 +422,8 @@ class Trainer:
         print(line, flush=True)
 
     def _save(self) -> str:
+        if self.lesson_windows is not None:
+            self.metrics["tokens_processed_total"] = self.cumulative_tokens_processed
         checkpoint_id = save_checkpoint(
             run_dir=self.run_dir,
             model=self.model,
@@ -395,6 +439,12 @@ class Trainer:
             parent_checkpoint_ids=self.parent_checkpoint_ids,
         )
         self._write_document_progress(checkpoint_id)
+        if self.rotate_scratch and self.last_saved_step is not None:
+            # Only the previous temporary optimizer for this unfinished signed update.
+            import shutil
+            previous = self.run_dir / "checkpoints" / f"step-{self.last_saved_step:08d}"
+            if previous.is_dir() and not previous.is_symlink() and previous.parent.resolve().parent == self.run_dir.resolve():
+                shutil.rmtree(previous)
         self.last_saved_step = self.global_step
         self.parent_checkpoint_ids = [checkpoint_id]
         return checkpoint_id
@@ -419,7 +469,12 @@ class Trainer:
             self.optimizer.zero_grad(set_to_none=True)
             step_target_tokens = 0
             for _ in range(self.config.gradient_accumulation):
-                if self.assistant_only:
+                if self.lesson_windows is not None:
+                    left = step * self.config.batch_size
+                    inputs, targets, mask = (x[left:left+self.config.batch_size] for x in self.lesson_windows)
+                    step_target_tokens += int(mask.sum())
+                    loss = self._masked_cross_entropy(self.model(inputs), targets, mask)
+                elif self.assistant_only:
                     assert self.train_windows is not None and self.train_window_document_ids is not None
                     inputs, targets, mask, window_indices = self._sample_training_batch(self.train_windows)
                     self.seen_training_documents.update(
@@ -446,6 +501,8 @@ class Trainer:
             self.global_step = step + 1
             total_tokens += step_target_tokens
             self.cumulative_tokens_processed += step_target_tokens
+            if self.report_step:
+                self.report_step(self.global_step, self.cumulative_tokens_processed)
             if self.global_step % self.config.eval_interval == 0 or self.global_step == self.config.steps:
                 elapsed = max(time.perf_counter() - report_start, 1e-9)
                 tokens_per_second = (total_tokens - last_report_tokens) / elapsed

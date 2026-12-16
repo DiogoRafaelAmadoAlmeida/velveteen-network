@@ -47,6 +47,11 @@ def read_inventories(rows, parent, profiles, members, policy, *, phase="inventor
     return inventories
 
 
+def _check_stop(worker):
+    if getattr(worker, "control", None) and worker.control.is_set():
+        raise InterruptedError("validator training stopped")
+
+
 def _reconcile(worker, client, shared, active, profiles, inventories, rows, audit, indexed):
     """Repair a split cutoff using only IDs already named in the two published inventories."""
     policy = worker.policy.rounds
@@ -63,6 +68,7 @@ def _reconcile(worker, client, shared, active, profiles, inventories, rows, audi
         accepted = {}
         pending = set()
         for agent, cid in sorted(eligible.items()):
+            _check_stop(worker)
             # A second inconsistent announcement excludes that author's update on this signer.
             if set(indexed.get(agent, {})) - {cid}:
                 continue
@@ -81,6 +87,9 @@ def _reconcile(worker, client, shared, active, profiles, inventories, rows, audi
             try:
                 manifest = _bundle_manifest(bundle, verify_delta=False)
                 _check_holochain_contribution(record, manifest, profiles[agent])
+                if getattr(worker.policy, "education", None):
+                    from .education import verify_assignment
+                    verify_assignment(worker.policy.education, active, manifest)
                 created = datetime.fromisoformat(manifest["created_utc"])
                 if created.tzinfo is None or not -300 <= time.time() - created.timestamp() <= policy.max_age_seconds:
                     raise ValueError("signed contribution timestamp outside the allowed window")
@@ -107,6 +116,7 @@ def _reconcile(worker, client, shared, active, profiles, inventories, rows, audi
             "reconciliation": body, "public_key": public_key_bytes(key).hex(),
             "signature": key.sign(RECONCILE_DOMAIN + canonical_json(body)).hex()})
     if envelope and worker.agent not in known:
+        _check_stop(worker)
         client.call("publish-generation-vote", vote={"parent_model_id": parent,
                     "envelope_json": canonical_json(envelope).decode()})
         known[worker.agent] = envelope["reconciliation"]["accepted"]
@@ -153,6 +163,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
     if not ballot.exists():
         for agent, updates in sorted(indexed.items()):
             for cid, record in sorted(updates.items()):
+                _check_stop(worker)
                 result = entry_for(agent, cid, status="awaiting_evaluation")
                 if len(seen[agent]) > 1:
                     result.update(status="rejected", reason="multiple distinct updates from this identity for one parent")
@@ -167,6 +178,9 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
                 try:
                     manifest = _bundle_manifest(path, verify_delta=False)
                     _check_holochain_contribution(record, manifest, profiles[agent])
+                    if getattr(worker.policy, "education", None):
+                        from .education import verify_assignment
+                        verify_assignment(worker.policy.education, active, manifest)
                     created = datetime.fromisoformat(manifest["created_utc"])
                     if created.tzinfo is None or not -300 <= time.time() - created.timestamp() <= policy.max_age_seconds:
                         raise ValueError("signed contribution timestamp outside the allowed window")
@@ -220,6 +234,7 @@ def select_round(worker, client, shared: Path, root: Path, active, profiles):
         if worker.agent in known and known[worker.agent] != envelope["inventory"]["accepted"]:
             raise ValueError("saved inventory conflicts with published inventory")
         if worker.agent not in known:
+            _check_stop(worker)
             client.call("publish-generation-vote", vote={"parent_model_id": parent,
                         "envelope_json": canonical_json(envelope).decode()})
         known[worker.agent] = envelope["inventory"]["accepted"]

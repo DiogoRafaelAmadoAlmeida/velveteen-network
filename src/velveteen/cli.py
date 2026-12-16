@@ -31,6 +31,9 @@ def _parser() -> argparse.ArgumentParser:
     initialize.add_argument("--member", action="append", required=True)
     initialize.add_argument("--evaluation-dataset", type=Path, action="append", required=True)
     initialize.add_argument("--dynamic-contributors", action="store_true", help="accept independently evaluated registered contributors")
+    initialize.add_argument("--education-participant", type=str, action="append", default=[],
+                            help="pin an education roster ID (repeat for every participant, including validators)")
+    initialize.add_argument("--retention-tolerance", type=float, default=0.0)
     initialize.add_argument("--round-seconds", type=int, default=120)
     initialize.add_argument("--round-max-contributors", type=int, default=8)
     initialize.add_argument("--round-min-improvement", type=float, default=1e-6)
@@ -269,6 +272,11 @@ def _parser() -> argparse.ArgumentParser:
     run_peer.add_argument("--sync-upload-workers", type=int, choices=range(1, 5), default=1)
     run_peer.add_argument("--sync-retain", type=int, default=3)
     run_peer.add_argument("--sync-rate-kib", type=int, default=2048)
+    run_peer.add_argument("--education-app-id", help="allow local token renewal for this enabled educational hApp")
+    run_peer.add_argument("--education-cache", type=Path, help="configure opt-in dashboard education with a schema 3 policy")
+    run_peer.add_argument("--learning-batch-size", type=int, default=2, choices=range(1,9))
+    run_peer.add_argument("--education-download-kib", type=int, default=512)
+    run_peer.add_argument("--thermal-limit-c", type=int, default=90)
     run_peer.add_argument("--learning-dataset", type=Path, help="opt in to training and sharing updates automatically")
     run_peer.add_argument("--learning-evaluation", type=Path, action="append", default=[])
     run_peer.add_argument("--learning-root", type=Path, default=Path("artifacts/learning"))
@@ -464,9 +472,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .synchronization import RoundPolicy
             policy = RoundPolicy(args.round_max_contributors, args.round_min_improvement, args.round_max_update_norm,
                                  args.round_seconds, args.round_max_age) if args.dynamic_contributors else None
+            from .education import policy_for
+            education = policy_for(args.education_participant, args.retention_tolerance) if args.education_participant else None
+            if education and not policy:
+                parser.error("educational lineages require --dynamic-contributors")
             result = registry.initialize(args.seed_run, set(args.member), [
                 load_prepared_dataset(path).manifest["dataset_id"] for path in args.evaluation_dataset
-            ], round_policy=policy)
+            ], round_policy=policy, education_policy=education)
         elif args.generation_action == "status":
             result = registry.read()
         elif args.generation_action == "export-sync-policy":
@@ -707,39 +719,71 @@ def main(argv: Sequence[str] | None = None) -> int:
                     provide=not args.consume_only, max_bytes=args.sync_max_mib * 1024**2,
                     storage_bytes=args.sync_storage_mib * 1024**2, retention=args.sync_retain,
                     bytes_per_second=args.sync_rate_kib * 1024, upload_workers=args.sync_upload_workers,
-                    learner_root=args.learning_root if args.learning_dataset else None,
+                    learner_root=args.learning_root if args.learning_dataset or args.education_cache else None,
                 )
             elif args.base_run is None:
                 parser.error("peer run requires --base-run or --sync-policy")
             learning = None
-            if args.learning_dataset is not None:
+            if args.education_cache and (args.learning_dataset or not synchronization or not synchronization.policy.education):
+                parser.error("education requires a dedicated schema 3 sync policy and approved material cache")
+            if args.learning_dataset is not None or args.education_cache:
+                if synchronization and synchronization.policy.education and not args.education_cache:
+                    parser.error("educational training requires --education-cache")
                 from .learning import Learning
 
                 if args.active_registry is None or args.open_network:
                     parser.error("continuous learning requires --active-registry and closed peer membership")
                 learning = Learning(args.active_registry, args.identity, args.learning_dataset,
                                     args.learning_evaluation, args.learning_root, args.learning_steps,
-                                    args.learning_threads, args.learning_rounds, args.learning_cooldown,
+                                    args.learning_threads, 0 if args.education_cache else args.learning_rounds, args.learning_cooldown,
                                     args.learning_training_timeout,
                                     sync_policy=synchronization.policy if synchronization else None, storage_mib=args.learning_storage_mib,
-                                    memory_mib=args.learning_memory_mib, retention=args.sync_retain)
+                                    memory_mib=args.learning_memory_mib, retention=args.sync_retain,
+                                    education_cache=args.education_cache, batch=args.learning_batch_size,
+                                    download_limit=args.education_download_kib*1024,
+                                    thermal_limit=args.thermal_limit_c, rate=args.sync_rate_kib*1024)
                 if not learning.dynamic and set(args.trusted_agents) != learning.members - {learning.agent}:
                     parser.error("peer allowlist must match the learning registry membership")
-            run_peer_node(
-                identity_path=args.identity,
-                base_run=args.base_run,
-                shared_dir=args.shared_dir,
-                incoming_dir=args.incoming_dir,
-                network_status_file=args.network_status_file,
-                trusted_agent_ids=set(args.trusted_agents),
-                holochain=client,
-                open_network=args.open_network,
-                poll_interval=args.poll_interval,
-                active_registry=args.active_registry,
-                learning=learning,
-                synchronization=synchronization,
-                max_update_norm=args.max_update_norm,
-            )
+            from .learning_control import LearningControl, exclusive
+            from contextlib import nullcontext
+            import time
+
+            lease = LearningControl(args.active_registry) if learning else None
+            if args.education_app_id and not args.education_cache:
+                parser.error("--education-app-id requires an educational peer")
+            if args.education_cache:
+                client.configure_education(args.education_app_id, synchronization.rate)
+            with exclusive(lease.owner) if lease else nullcontext():
+                if learning and learning.control:
+                    learning.control.bind(learning.agent, learning.policy, legacy_enabled=not learning.education)
+                elif lease and lease.registration.exists():
+                    parser.error("this registry is already configured for dashboard-controlled learning")
+                delay = 15
+                while True:
+                    try:
+                        run_peer_node(
+                            identity_path=args.identity,
+                            base_run=args.base_run,
+                            shared_dir=args.shared_dir,
+                            incoming_dir=args.incoming_dir,
+                            network_status_file=args.network_status_file,
+                            trusted_agent_ids=set(args.trusted_agents),
+                            holochain=client,
+                            open_network=args.open_network,
+                            poll_interval=args.poll_interval,
+                            active_registry=args.active_registry,
+                            learning=learning,
+                            synchronization=synchronization,
+                            max_update_norm=args.max_update_norm,
+                        )
+                        break
+                    except (RuntimeError, OSError) as exc:
+                        if not args.education_cache or isinstance(exc, (PermissionError, FileNotFoundError)):
+                            raise
+                        synchronization.status_error(exc)
+                        client.close()
+                        time.sleep(delay)
+                        delay = min(300, delay * 2)
             return 0
         if args.peer_command == "join":
             from .peer_transport import register_peer_identity

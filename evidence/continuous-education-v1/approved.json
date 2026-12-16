@@ -1,0 +1,41 @@
+{
+  "generation": 3,
+  "model": "sha256:fc1ed109dc4c4f242ef6b267a3cb1660c3680031c297006b3b2ba385f1bc33c8",
+  "weight_hash": "sha256:b459e4bebbf3c01be33678d05db3d058c7543258d8a7d903ce110e53aa8e9d4a",
+  "tokenizer": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+  "input_tokens": 21504,
+  "correct_by_metric": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "literature": {
+    "Alice's Adventures in Wonderland": {
+      "dataset_id": "sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c",
+      "tokens": 8576,
+      "mean_negative_log_likelihood": 6.649361823921773,
+      "perplexity": 772.2913103969308,
+      "utf8_bytes": 29899,
+      "bits_per_byte": 2.7515829757775485
+    },
+    "The Wonderful Wizard of Oz": {
+      "dataset_id": "sha256:2ed4b37633393a5e4c9c64dc2717d0d8d56d889f0b3f7fd21819946f095184fc",
+      "tokens": 14720,
+      "mean_negative_log_likelihood": 6.599004944511082,
+      "perplexity": 734.3640925402569,
+      "utf8_bytes": 43452,
+      "bits_per_byte": 3.225158269939448
+    }
+  }
+}

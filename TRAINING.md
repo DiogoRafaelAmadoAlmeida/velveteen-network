@@ -70,9 +70,11 @@ velveteen curriculum shard \
   --participant-roster work/language-development/participants.json
 ~~~
 
-The local ledger tracks completed-shard tokens and sampled-document coverage across restarts. This is a local experiment facility. It does not discover participants through Holochain, replicate progress to peers, select a curriculum stage on behalf of the network, or supersede the existing two-validator approvals. The current implementation does not automatically mix replay material into every later-stage training batch. Prior capability gates and validator holdouts provide regression checks, while mixed replay and automatic curriculum scheduling remain follow-on work.
+The local ledger tracks completed-shard tokens and sampled-document coverage across restarts. This is a local experiment facility. It does not discover participants through Holochain, replicate progress to peers, select a curriculum stage on behalf of the network, or supersede the existing two-validator approvals. For shared learning, use the [schema 3 setup](CONTINUOUS_EDUCATION.md). The peer mixes literature, stories, masked dialogue and prior-stage replay. Both validators independently evaluate individual deltas, the combined model and retention before approving a generation.
 
 ## Dashboard and privacy
+
+With an enrolled educational peer, connect, check sharing consent and click **Train Velveteen now**. The peer persists that choice independently of the browser. **Stop training now** suspends learning and sharing new work while keeping checkpoint sync available. The details panel separates local source coverage and input counts from approved generation counts. A zero score means the measured answer key was missed. A dash means no reading is available.
 
 The local dashboard can stream responses from its loaded Velveteen model, stop generation, adjust temperature and response length, retain a browser-only conversation history, and collect optional in-memory feedback. Feedback is not saved or sent for training. Language reports remain local and are served only from the directory supplied to **velveteen serve --language-progress-dir**. A local curriculum ledger may be shown with **--curriculum-ledger** and **--curriculum-participant-id**.
 

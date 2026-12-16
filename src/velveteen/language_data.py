@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
@@ -107,12 +108,16 @@ def list_sources() -> list[dict[str, Any]]:
     return rows
 
 
-def download_source(source_id: str, output_path: str | Path, timeout: int = 60) -> dict[str, Any]:
+def download_source(source_id: str, output_path: str | Path, timeout: int = 60, *, cancel=None, rate: int = 0,
+                    max_bytes: int = MAX_DOWNLOAD_BYTES) -> dict[str, Any]:
     """Download one reviewed text, resuming a partial file and pinning its digest."""
     try:
         source = APPROVED_SOURCES[source_id]
     except KeyError as exc:
         raise ValueError(f"unknown or unapproved dataset source: {source_id}") from exc
+    budget = min(source.maximum_bytes, max_bytes)
+    if budget < source.expected_bytes:
+        raise ValueError("dataset exceeds the configured download limit")
     parsed = urlparse(source.download_url)
     if parsed.scheme != "https" or parsed.hostname != MIRROR_HOST:
         raise ValueError("approved source URL is outside the configured HTTPS mirror")
@@ -126,7 +131,11 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60) 
         return {"source_id": source_id, "path": str(target), "sha256": digest, "bytes": size, "status": "already_verified"}
 
     offset = partial.stat().st_size if partial.exists() else 0
-    if offset > source.maximum_bytes:
+    if offset == source.expected_bytes and _hash_file(partial)[0] == source.expected_sha256:
+        partial.replace(target)
+        return {"source_id": source_id, "path": str(target), "sha256": source.expected_sha256,
+                "bytes": offset, "status": "resumed"}
+    if offset >= source.expected_bytes:
         partial.unlink()
         offset = 0
     headers = {"User-Agent": "VelveteenNetworkDatasetPrep/0.1", "Accept": "text/plain"}
@@ -144,20 +153,27 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60) 
                     raise ValueError("mirror returned an invalid Content-Range for the resumed download")
             mode = "ab" if resume else "wb"
             written = offset if resume else 0
+            started, initial = time.monotonic(), written
             with partial.open(mode) as stream:
                 while True:
+                    if cancel and cancel.is_set():
+                        raise InterruptedError("download stopped")
                     block = response.read(64 * 1024)
                     if not block:
                         break
                     written += len(block)
-                    if written > source.maximum_bytes:
+                    if written > budget:
                         raise ValueError("dataset exceeded its configured download limit")
                     stream.write(block)
+                    while rate and time.monotonic() - started < (written - initial) / rate:
+                        if cancel and cancel.is_set():
+                            raise InterruptedError("download stopped")
+                        time.sleep(0.1)
                 stream.flush()
                 os.fsync(stream.fileno())
     except BaseException:
         # Keep a bounded partial file so a later retry can resume it.
-        if partial.exists() and partial.stat().st_size > source.maximum_bytes:
+        if partial.exists() and partial.stat().st_size > budget:
             partial.unlink()
         raise
 

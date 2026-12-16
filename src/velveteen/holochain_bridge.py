@@ -210,6 +210,21 @@ class HolochainClient:
         self.signing_credentials_path = self.token_path.resolve().with_suffix(suffix)
         self.role_name = role_name
         self.session = _PeerSession() if checkpoint_sync else None
+        self.education_app_id = None
+        self.transfer_rate = None
+
+    def configure_education(self, app_id, rate):
+        from urllib.parse import urlparse
+        if app_id:
+            for endpoint in (self.admin_url, self.app_url):
+                url = urlparse(endpoint)
+                if (url.scheme != "ws" or url.hostname not in {"127.0.0.1", "::1"} or not url.port
+                        or url.username or url.password):
+                    raise ValueError("educational token renewal requires local WebSocket ports")
+            self.education_app_id = app_id
+            self.education_port = urlparse(self.app_url).port
+        # The inbox allows up to two concurrent outgoing contribution streams.
+        self.transfer_rate = rate // 2
 
     @property
     def app_token(self) -> str:
@@ -217,6 +232,17 @@ class HolochainClient:
         return read_secret_file(self.token_path)
 
     def call(self, operation: str, **payload: Any) -> Any:
+        try:
+            return self._request(operation, payload)
+        except RuntimeError as error:
+            if not self.education_app_id or "InvalidTokenError" not in str(error):
+                raise
+            # Reissue only for the explicitly selected enabled app. Never retry a write here.
+            issue_app_token(admin_url=self.admin_url, app_id=self.education_app_id,
+                            output_path=self.token_path, app_port=self.education_port, replace=True)
+            raise RuntimeError("Local app token renewed. Rechecking network state.") from error
+
+    def _request(self, operation, payload):
         config = {
             "admin_url": self.admin_url,
             "app_url": self.app_url,
@@ -311,6 +337,7 @@ class HolochainClient:
         root = Path(bundle_dir).expanduser().resolve()
         result = call_holochain({
             "operation": "push-contribution-transfer",
+            "bytes_per_second": self.transfer_rate,
             "admin_url": self.admin_url,
             "app_url": self.app_url,
             "app_token": self.app_token,
@@ -320,7 +347,7 @@ class HolochainClient:
             "update_path": str(root / "update.safetensors"),
             "remote_agent_pubkey": remote_agent_pubkey,
             "contribution_id": contribution_id,
-        }, timeout=900.0)
+        }, timeout=900.0 + (128 * 1024**2 / self.transfer_rate if self.transfer_rate else 0))
         if not isinstance(result, dict) or result.get("contribution_id") != contribution_id:
             raise RuntimeError("Holochain did not complete the peer transfer")
         return result

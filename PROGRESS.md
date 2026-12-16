@@ -1,8 +1,26 @@
 # Progress
 
-Updated: 2026-12-15
+Updated: 2026-12-16
 
 ## Session handoff
+
+Continuous decentralized education is implemented from `adb842e` on `main`. See [operator setup](CONTINUOUS_EDUCATION.md), [design](ARCHITECTURE.md#continuous-education-and-trust-policy-schema-3), [measured language results](LANGUAGE_DEVELOPMENT.md#approved-network-trial) and [public evidence](evidence/continuous-education-v1/). The original pilot remains a separate network. No production migration, replacement checkpoint or login service was installed.
+
+### What changed
+
+- `learning_control.py`, `learning.py`, `peer_transport.py`, `server.py` and the dashboard use one registry-bound worker, persistent consent and a single start/stop button. A browser can close while the peer continues. An intentional stop survives restart. Standalone and earlier network policies remain supported.
+- `education.py` and `lessons.json` provide seven stages, 84 original supervised pairs, 12 stories, verified Alice material, deterministic participant streams, replay and 70 development probes. Only approved contributions advance signed cursors. Input milestones at 1M, 10M, 50M and 100M do not end training. Model size, tokenizer and the two-validator threshold are unchanged.
+- `generations.py`, `synchronization.py`, `rounds.py` and `federation.py` check assignments, independent evaluations and signed curriculum transitions. Training has bounded CPU and storage settings, checkpoint recovery and cooling. The app ID check is read-only. The Linux and macOS guides separate the original pilot, educational enrollment and offline study.
+
+### Acceptance and limitations
+
+- The isolated Linux drill ran for 1,713.65 seconds with three initial Holochain conductors and a fourth late joiner. One real dashboard start persisted through refresh, tab closure and two approvals. The contributor stopped in lesson three at step 5/12, stayed off after refresh and resumed to step 12 from that checkpoint. The validator peer interruption lasted about 225 seconds. The late peer installed V2 without V1 weights, published and joined the resumed contributor in V3. Two approvals per generation, no conflicting publications observed, seven incorporated updates and identical final weights across all four peers. All drill services were closed. The trial spanned local eligibility and recovery refinements. The complete Linux suite was rerun on the resulting implementation.
+- With 21,504 approved input positions, Alice improved from 2.801648 to 2.751583 bits/byte and Wizard from 3.279757 to 3.225158. Reading and knowledge losses also fell. V3 still scored 0/70 on development and 0/42 on the private exam. Protected answer loss increased 0.70%. The two separate 25,600-input replay studies improved literary loss, with only the dialogue mix improving protected answer loss. No promotion or conversational proficiency was demonstrated. Keep the exam retired and private.
+- Peak sampled peer RSS was 541.58 MiB and maximum per-node directory size was 666.09 MiB. Disk use increased during the drill. A longer endurance trial and tests on separate participant-owned laptops remain necessary. The host was an i7-7500U. V100 educational coverage uses synthetic signed history with a genuine V101 submission. Real educational training reached V3.
+- Linux regression passed 70 tests with the native Apple Silicon check skipped. Automated tests cover stop across nine phases, deterministic resumption, duplicate ownership, consent, ineligibility, protected pruning, V100 enrollment and synchronized onboarding. The JavaScript client test, syntax checks and offline signature verifier passed. Hosted native exchange and Pages are triggered by the delivery push. Check the commit's Actions before citing hosted results.
+- Resume with `python scripts/ci/verify_education_evidence.py`. Preserve the existing pilot, the ignored language experiment, educational drill registries and private benchmark. Future experiments should improve answer quality using independent development measurements, diversify licensed content and investigate rejected lessons without weakening either approval gate. Use new ignored output directories and an isolated network.
+
+## Previous language-acquisition handoff
 
 The language-acquisition pilot is implemented in the existing `main` checkout. It adds a separately versioned tokenizer and experimental model lineage, reviewed local datasets, assistant-only conversation training, reproducible evaluation, a local progress dashboard and a seven-stage local curriculum. The first experiment improved next-token loss after pretraining, then regressed both literary holdouts after supervised fine-tuning. The experimental checkpoint was not submitted for network approval.
 

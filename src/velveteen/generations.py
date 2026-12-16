@@ -171,7 +171,7 @@ class ActiveModelRegistry:
         finally:
             Path(name).unlink(missing_ok=True)
 
-    def initialize(self, seed_run: Path, members: set[str], evaluation_dataset_ids: list[str], *, round_policy=None) -> dict[str, Any]:
+    def initialize(self, seed_run: Path, members: set[str], evaluation_dataset_ids: list[str], *, round_policy=None, education_policy=None) -> dict[str, Any]:
         if len(members) != 2 or not all(_id(member) for member in members):
             raise ValueError("pilot policy requires two trusted validator IDs")
         if not evaluation_dataset_ids or len(set(evaluation_dataset_ids)) != len(evaluation_dataset_ids) or not all(
@@ -184,7 +184,10 @@ class ActiveModelRegistry:
             if self.path.exists():
                 raise FileExistsError("active registry already exists")
             seed = {**model_identity(seed_run), "run": str(seed_run.resolve()), "generation": 0}
+            if education_policy and not ByteBPETokenizer.load(seed_run / "tokenizer.json").chat_format:
+                raise ValueError("education requires a chat tokenizer")
             state = {
+                **({"education_policy": education_policy} if education_policy else {}),
                 **({"round_policy": round_policy.export()} if round_policy else {}),
                 "version": 1, "members": sorted(members), "evaluation_dataset_ids": evaluation_dataset_ids,
                 "seed": seed, "active": seed, "previous": None, "history": [],
@@ -281,6 +284,17 @@ class ActiveModelRegistry:
                      for row in contributors), key=lambda row: row["agent_id"],
                 ),
             }
+            if policy.education:
+                from .education import advance, measure, progress, verify_assignment
+                windows = {}
+                for path in contributions:
+                    signed = json.loads((path / "manifest.json").read_text())
+                    windows[signed["agent_id"]] = verify_assignment(policy.education, active, signed)
+                stage = progress(active)["stage"]
+                manifest["education"] = advance(policy.education, active, windows,
+                                                measure(parent_model, tokenizer, stage),
+                                                measure(model, tokenizer, stage))
+                policy.check_manifest(manifest, active)
             vote_key = active["model_id"] + "/" + signer
             vote = "sha256:" + sha256_bytes(canonical_json(manifest))
             votes = state.setdefault("votes", {})
@@ -327,6 +341,8 @@ class ActiveModelRegistry:
             SyncPolicy.from_registry(state).check_manifest(manifest, active)
             verify_approvals(manifest, approvals, set(state["members"]))
             selected = {**identity, "run": str(run.resolve()), "generation": manifest["generation"]}
+            if "education" in manifest:
+                selected["education"] = manifest["education"]
             state["history"].append({"action": "activate", "from": parent, "model": selected,
                                      "manifest": manifest, "approvals": approvals})
             state.update(previous=active, active=selected)
@@ -364,6 +380,8 @@ class ActiveModelRegistry:
                 model_id = manifest["model_id"]
                 model = {key: manifest[key] for key in ("model_id", "parent_model_id", "weight_hash",
                          "architecture", "tokenizer_id", "version", "generation")}
+                if "education" in manifest:
+                    model["education"] = manifest["education"]
                 event = present.get(model_id)
                 if event is None:
                     event = {"action": "synchronize", "from": manifest["parent_model_id"],

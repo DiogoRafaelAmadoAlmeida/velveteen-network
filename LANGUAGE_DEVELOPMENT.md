@@ -63,9 +63,9 @@ The shared roster is sorted before assignment, so each unique stable participant
 
 A local ledger tracks assignment, completion tokens, sampled document counts, stage scores and retention failures. A training-progress sidecar stores a compressed bitset of training documents actually sampled up to a saved checkpoint. It is outside the exchanged checkpoint artifact and is validated against the local dataset and checkpoint lineage during resume. The sidecar and ledger survive local restarts. A legacy checkpoint with no sidecar reports incomplete document coverage rather than claiming that all prior documents were observed.
 
-The new curriculum is not yet a distributed Holochain service. It does not synchronize the roster or stage ledger between peers, choose datasets from Holochain records, track a shared stage across participant disconnections, or autonomously continue after generation activation. The existing decentralized signed contribution and two-validator approval path is unchanged. Before an educational candidate can enter that path, compatible tokenizer/model checkpoint publication, diverse pinned holdouts and a three-conductor language experiment must be validated. No mandatory training coordinator was introduced.
+The [network curriculum](CONTINUOUS_EDUCATION.md) adds an independent schema 3 lineage seeded from the experimental SFT checkpoint. It binds a fixed public roster and shared progress to two-validator certificates. The original pilot remains a separate network. A signed assignment identifies a deterministic range of context windows from an approved participant stream. A local completion does not move its approved cursor. Only incorporation advances the cursor, and only measured improvement with retention advances the stage. See the [protocol details](ARCHITECTURE.md#continuous-education-and-trust-policy-schema-3).
 
-Later-stage replay mixing is not yet implemented. The current protection is local retention gating plus the existing validator comparison against pinned evaluation holdouts. This first experiment showed why that gate matters. Supervised training worsened both held-out books and remains ineligible for promotion.
+The MIT [lesson catalog](src/velveteen/lessons.json) adds 12 short original stories and 84 question/answer pairs across all seven stages. The training stream cycles through participant-specific Alice training paragraphs, stories and assistant-masked examples, adding earlier-stage practice after promotion. Wizard stays outside training. [Original reading and knowledge passages](scripts/language/education_material.py) provide two independent loss checks. They and the 70 exact-answer development probes are public development tests. The final private exam is separate.
 
 ## Training configuration
 
@@ -108,16 +108,67 @@ The selected model's tokenizer coverage is byte-complete, but it was trained on 
 
 ## Dashboard and privacy
 
-The dashboard streams tokens from the loaded Velveteen checkpoint through a same-origin local SSE route. It supports cancellation, generation controls, context and token-rate status, browser-memory conversation history and optional helpful, incorrect or suggested-correction controls. Feedback and transcripts are not saved or sent for training. The stop route signals local generation cancellation. Server and browser tests cover both streaming and cancellation. The local sandbox blocked a TCP listener during one HTTP integration test, so that one test was skipped here. Its integration path remains in the cross-platform test workflow.
+The dashboard streams tokens from the loaded Velveteen checkpoint through a same-origin local SSE route. It supports cancellation, generation controls, context and token-rate status, browser-memory conversation history and optional helpful, incorrect or suggested-correction controls. Feedback and transcripts are not saved or sent for training. The stop route signals local generation cancellation. Server and browser tests cover both streaming and cancellation. The continuous education regression run included the local HTTP integration tests.
 
 The Velveteen Learning Progress panel reads reproducible JSON snapshots only from an explicitly configured local directory. It charts byte-normalized holdout loss, same-tokenizer perplexity and token NLL, objective-specific training loss, and exact-match categories. How Velveteen Has Evolved compares saved genuine outputs for the same prompt. It labels the active network model separately from an isolated experimental checkpoint. A private local curriculum ledger may be supplied separately. Reports, feedback, conversation content and dataset text are not uploaded.
 
-## Remaining work and next milestones
+## Mixed replay experiments
 
-The next work should prepare larger, clearly licensed English educational material and an unseen protected evaluation set. It should include explicit grammar, comprehension, instruction and factual datasets with source-level manifests. Any data scaling should be profiled incrementally on the i7-7600U-class participant machine and native Apple Silicon, including thermal limits and long-run memory.
+Both isolated runs resumed the same SFT weights and tokenizer. Each processed 25,600 input positions in 100 steps of two 128-token windows. AdamW used a peak learning rate of 0.00005 and gradient clipping at 0.5. Inputs include masked prompts. Scores below are bits per UTF-8 byte on complete held-out partitions. Lower is better.
 
-The local stage ledger and roster sharding now need a decentralized integration design that binds progress to the existing model lineage without changing validator identities or reducing the two-validator threshold. The next integration test should use at least three disposable Holochain conductors, different compatible stage shards, the current independent evaluation policy, approved activation and exact weight comparison. It must leave the existing pilot conductor and services untouched.
+| Frozen model | Alice | Wizard | Reading | Knowledge | Exact answers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SFT baseline | 2.801648 | 3.279757 | 2.502024 | 2.517942 | 0/70 |
+| [Foundation replay](evidence/continuous-education-v1/replay.json) | 2.761338 | 3.253404 | 2.446324 | 2.463819 | 0/70 |
+| [Everyday dialogue with replay](evidence/continuous-education-v1/dialogue.json) | 2.772572 | 3.263370 | 2.464054 | 2.486169 | 0/70 |
 
-Retention work should add a replay mix from earlier training shards and generation-to-generation holdouts for each unlocked stage. The validators should reject a subject gain that exceeds configured regression tolerances on earlier capabilities. Continuous education remains opt-in follow-on work. It should start only from a verified approved checkpoint, observe CPU and disk budgets, pause safely, and wait for both validators before adopting any new generation.
+Foundation replay used 21,888 targets, 31.63 seconds of optimization on two threads, 186.7% of one CPU core and 460.5 MiB reported RSS. Dialogue replay used 18,746 targets, 80.80 seconds on one thread, 68.7% of one core and 448.0 MiB RSS while the network drill was running. End-to-end times were 104.8 and 241.1 seconds. These timings are not a controlled comparison of thread counts. Both runs improved on the SFT baseline. The dialogue run still fell short of the earlier pretraining-only baseline on both books. Neither result demonstrates conversation ability. Practising an advanced stage offline does not qualify the network for promotion.
 
-No evidence currently demonstrates fluent conversation, broad instruction following, robust reasoning, multilingual ability, autonomous educational cycles, accepted language contributions, or three-conductor language lineage recovery. The existing network infrastructure acceptance results use its established pilot lineage and do not imply that these new language checks have passed.
+Run `python scripts/language/replay_study.py --seed "$SFT" --alice "$ALICE" --wizard "$WIZARD" --output "$NEW_DIRECTORY" --threads 2` from the project root using the prior experiment paths and a fresh destination. For the second sampling study use another new directory, `--practice-stage 4` and `--threads 1`. The 1M, 10M, 50M and 100M evaluation milestones identify the first approved generation crossing each input count with its signed losses and retention scores. They never stop the service. No experiment here establishes performance at those scales.
+
+## Approved network trial
+
+The [public trial record](evidence/continuous-education-v1/network.json) contains the schema 3 policy, three two-validator certificates, consensus weight hashes, service events, sampled resources and interrupted checkpoint digests. The policy starts with the measured SFT checkpoint and its existing tokenizer. All seven incorporated updates were produced by real CPU training in the language foundations stage. Each used 12 steps of two 128-token windows. Counts include replay and masked inputs. Losses below are per evaluated token, with lower values preferred.
+
+| Approved generation | Included participants | Cumulative inputs | Reading loss | Knowledge loss |
+| --- | --- | ---: | ---: | ---: |
+| V0 | SFT seed | 0 | 6.634240 | 6.533741 |
+| V1 | Validators A and B, contributor C | 9,216 | 6.517470 | 6.437891 |
+| V2 | A and C | 15,360 | 6.485137 | 6.410448 |
+| V3 | C and late participant D | 21,504 | 6.434803 | 6.368708 |
+
+B's V2 lesson raised knowledge loss to 6.437920. A and B's V3 lessons raised it to 6.422079 and 6.422803 respectively. Those updates were withheld. Both validators still checked the two independent contributors and approved their V3 aggregate. All four installations agreed on weight hash `sha256:b459e4bebbf3c01be33678d05db3d058c7543258d8a7d903ce110e53aa8e9d4a`. No peer reported two distinct published contribution IDs for the same participant and parent in this trial.
+
+[Full literary evaluation](evidence/continuous-education-v1/approved.json) verified the signed lineage and installed V3 tensors before scoring. Alice improved from 2.801648 to 2.751583 bits/byte and Wizard from 3.279757 to 3.225158. All 70 development probes remained incorrect. Velveteen stayed at stage one.
+
+## Protected evaluation
+
+A single comparison of four frozen checkpoints used 42 previously withheld questions, three per curriculum metric. The private file was checked for repeated questions and exact prompt overlap with known public training and development material. Keep it outside the repository. The [aggregate exam results](evidence/continuous-education-v1/exam.json) contain its digest and model identities. Exact scoring requires every generated answer token and the end marker to match. Answer loss is the token-weighted mean negative log likelihood conditioned on the question and preceding correct answer tokens. Lower is better.
+
+| Checkpoint | Answer loss | Exact |
+| --- | ---: | ---: |
+| SFT seed | 7.053576 | 0/42 |
+| Offline foundation replay | 7.107725 | 0/42 |
+| Offline conversation replay | 6.945087 | 0/42 |
+| Approved V3 | 7.102643 | 0/42 |
+
+The V3 answer loss regressed by 0.70% despite better literary predictions. Only the offline conversation mix improved mean answer loss. These small samples do not demonstrate coherent conversation, reasoning or mastery. Keep this exam retired from tuning and use independently prepared, unseen questions for the next final comparison.
+
+## Operation and resources
+
+The isolated Linux run lasted 1,713.65 seconds including startup and final publication checks. It used four disposable Holochain conductors on one Intel Core i7-7500U laptop with about 15.3 GiB of RAM, one training thread per peer and 15-second cooling. The original three nodes reached V1 at 636.68 seconds and V2 at 1,045.42 seconds. All four reached V3 at 1,668.53 seconds. One browser start at 182.72 seconds covered the first two approvals, including a refresh, closing the tab and reopening it. Stop during the third lesson saved step 5 of 12. The stopped state survived reload. The completed checkpoint after resume names step 5 as its parent and retains the same assignment. B's peer service was stopped for about 225 seconds. D joined with a reserved public ID, installed V2 directly and published while B was offline. B recovered its enabled preference on restart. The drill stopped all learners after V3 and closed its own conductors.
+
+| Participant | Peak sampled peer RSS (MiB) | Peak sampled directory size (MiB) |
+| --- | ---: | ---: |
+| A | 521.79 | 666.08 |
+| B | 541.58 | 666.09 |
+| C | 499.63 | 484.98 |
+| D | 475.39 | 142.60 |
+
+The 332 samples were taken about every 15 seconds while each service was reachable. RSS excludes separate conductor and dashboard processes. Directory sizes include local transfer and sandbox data. Memory stayed within the configured budget. Disk use grew as new checkpoints accumulated. This trial did not measure a multi-day plateau. A separate retention test exercises pruning across 24 historical rounds with protected rollback data. The physical machine differs from the requested i7-7600U reference. No service was installed at login.
+
+### Verification and reproduction
+
+Run `python scripts/ci/verify_education_evidence.py` to validate the public certificate chain, progression, exclusions by membership, final-model references and study identifiers offline. The certificates authenticate validator decisions. Service samples and private-exam aggregates are observations, outside the signed decisions.
+
+For a new isolated drill, prepare the SFT run and verified Alice split above, install the pinned client and Holochain tools, and choose a fresh ignored directory and unused ports. From the project root run `python scripts/ci/run_education.py --root "$NEW_DIRECTORY" --seed-run "$SFT" --source "$ALICE" --browser`. The default contributor dashboard uses loopback port 28662. Give consent and click Train once. To exercise manual cancellation, interrupt an active third lesson and resume it. Omitting `--browser` uses the dashboard API for the initial start. The drill ends at V3 by design. The service itself has no such limit. Use `python scripts/language/approved_study.py --registry "$NEW_DIRECTORY/validator-a/active.json" --generation 3 --alice "$ALICE" --wizard "$WIZARD" --output "$NEW_DIRECTORY/approved.json"` for independent literary scoring. Keep raw logs, local credentials, individual registries and unreleased exams private.

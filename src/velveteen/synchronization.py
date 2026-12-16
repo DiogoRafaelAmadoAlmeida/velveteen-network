@@ -58,12 +58,14 @@ class SyncPolicy:
     evaluation_datasets: tuple[str, ...]
 
     rounds: RoundPolicy | None = None
+    education: dict | None = None
 
     @classmethod
     def from_registry(cls, state: dict[str, Any]) -> SyncPolicy:
         seed = state["seed"]
         return cls.parse({
-            "schema": 2 if "round_policy" in state else 1,
+            "schema": 3 if "education_policy" in state else 2 if "round_policy" in state else 1,
+            **({"education_policy": state["education_policy"]} if "education_policy" in state else {}),
             **({"round_policy": state["round_policy"]} if "round_policy" in state else {}),
             "seed": {key: seed[key] for key in (*IDENTITY_FIELDS, "model_id", "generation")},
             "members": state["members"],
@@ -75,7 +77,8 @@ class SyncPolicy:
         seed = raw["seed"]
         members = raw["members"]
         datasets = raw["evaluation_dataset_ids"]
-        if (raw.get("schema") not in (1, 2) or (raw["schema"] == 2) != ("round_policy" in raw) or seed["version"] != MODEL_ID_VERSION or seed["generation"] != 0
+        if (raw.get("schema") not in (1, 2, 3) or (raw["schema"] == 3) != ("education_policy" in raw)
+                or (raw["schema"] >= 2) != ("round_policy" in raw) or seed["version"] != MODEL_ID_VERSION or seed["generation"] != 0
                 or seed["parent_model_id"] is not None or not isinstance(seed["architecture"], dict)
                 or not _id(seed["tokenizer_id"]) or not _id(seed["weight_hash"]) or seed["model_id"] != _model_id(seed)
                 or not isinstance(members, list) or len(members) != 2 or not all(_id(x) for x in members)
@@ -83,7 +86,7 @@ class SyncPolicy:
                 or not all(_id(x) for x in datasets) or len(set(datasets)) != len(datasets)):
             raise ValueError("invalid pinned synchronization policy")
         rounds = None
-        if raw["schema"] == 2:
+        if raw["schema"] >= 2:
             settings = raw["round_policy"]
             if not isinstance(settings, dict):
                 raise ValueError("incomplete round policy")
@@ -95,7 +98,13 @@ class SyncPolicy:
                 raise ValueError("incomplete round policy")
             if (rounds.max_contributors + 1) * len(datasets) > 48:
                 raise ValueError("round evidence would exceed the Holochain approval envelope")
-        return cls(seed, frozenset(members), tuple(datasets), rounds)
+        education = raw.get("education_policy")
+        if raw["schema"] == 3:
+            from .education import check_policy
+            check_policy(education, members, datasets)
+            if (rounds.max_contributors + 1) * len(datasets) > 40:
+                raise ValueError("education evidence exceeds the approval budget")
+        return cls(seed, frozenset(members), tuple(datasets), rounds, education)
 
     @classmethod
     def read(cls, path: Path) -> SyncPolicy:
@@ -106,11 +115,17 @@ class SyncPolicy:
         return cls.parse(json.loads(raw))
 
     def export(self) -> dict[str, Any]:
-        return {"schema": 2 if self.rounds else 1,
+        return {"schema": 3 if self.education else 2 if self.rounds else 1,
+                **({"education_policy": self.education} if self.education else {}),
                 **({"round_policy": self.rounds.export()} if self.rounds else {}), "seed": self.seed, "members": sorted(self.members),
                 "evaluation_dataset_ids": list(self.evaluation_datasets)}
 
     def check_manifest(self, manifest: dict[str, Any], parent: dict[str, Any]) -> None:
+        if self.education:
+            from .education import verify_progress
+            verify_progress(self.education, parent, manifest)
+        elif "education" in manifest:
+            raise ValueError("educational evidence requires a pinned education policy")
         contributors = manifest["contributors"]
         if (manifest["version"] != MODEL_ID_VERSION or manifest["policy"] != (DYNAMIC_POLICY if self.rounds else "unanimous-pilot-v1")
                 or type(manifest["generation"]) is not int or manifest["generation"] != parent["generation"] + 1

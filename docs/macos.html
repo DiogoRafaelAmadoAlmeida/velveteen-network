@@ -239,11 +239,12 @@
           <a class="button" href="index.html#install-linux">Linux install guide</a>
           <a class="button primary" href="#install-macos">macOS install guide</a>
         </div>
+        <p>Choose your network before step 02. For the original pilot, follow all six steps. Invited educational participants should complete step 01, then go to <a href="#education">Continuous education</a>. Returning users should reuse their existing installation and saved identities.</p>
         <div class="steps">
           <article id="install-macos" class="step platform-guide">
             <span class="step-number">01 · INSTALL · macOS</span>
             <h3>Set up the local app on macOS</h3>
-            <p>Python 3.12 is recommended and was tested on native Apple Silicon. Run <code>python3.12 --version</code> and check for <code>Python 3.12.x</code> before creating the virtual environment. Install Git, curl, and Node.js 20+ as well. The dependency markers select <code>torch==2.15.0</code> on macOS and the CPU-only <code>torch==2.15.0+cpu</code> wheel on Linux. This pilot uses Holochain 0.7.2. Holochain's recommended development setup uses Nix on macOS.</p>
+            <p>Python 3.12 is recommended and was tested on native Apple Silicon. Run <code>python3.12 --version</code> and check for <code>Python 3.12.x</code> before creating the virtual environment. Install Git, curl and Node.js 20+ with npm. Check that <code>uname -m</code> prints <code>arm64</code> in a native terminal. The dependency markers select <code>torch==2.15.0</code> on macOS and the CPU-only <code>torch==2.15.0+cpu</code> wheel on Linux. This pilot uses Holochain 0.7.2. Holochain's recommended development setup uses Nix on macOS.</p>
             <aside class="callout" id="checkpoint-sync"><strong>Checkpoint synchronization preview</strong><p>Join as a consumer or checkpoint provider using the synchronization hApp and a verified public trust policy from the validators. Your local dashboard can wait for an approved checkpoint, show download progress, and recover model state from reachable providers. An existing pilot can stay online while you set up the preview in a separate checkout.</p><p><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#resilient-checkpoint-synchronization-preview">Synchronization setup, restart and recovery commands</a></p><p>On a network configured for registered contributors, your peer can train from the latest verified checkpoint and submit signed updates automatically. Both validators evaluate each update before inclusion. <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#automatic-integration-of-registered-contributors">Set up autonomous contributions and read the dashboard results</a>.</p></aside>
         <div class="links"><a class="text-link" href="https://www.python.org/downloads/macos/">Python for macOS →</a><a class="text-link" href="https://nodejs.org/en/download">Node.js downloads →</a><a class="text-link" href="https://developer.holochain.org/get-started/">Holochain setup guide →</a></div>
             <p>If Holochain's Nix environment is not already set up, open Terminal and run the setup script once. It installs Nix and configures Holochain's binary cache. Skip it if the setup is already installed; do not rerun it.</p>
@@ -251,12 +252,18 @@
             <p>After setup finishes, open a new Terminal, clone the repository, and install its dependencies:</p>
             <pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
 cd velveteen-network
+uname -m
 python3.12 --version
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.lock
-python -m pip install -e .
-npm ci --prefix holochain/client</pre>
+python -m pip install --no-deps -e .
+python -m pip check
+python -c 'import torch; print(torch.__version__)'
+node --version
+npm --version
+npm ci --prefix holochain/client
+npm ls --prefix holochain/client @holochain/client</pre>
             <p>From the repository folder, enter the Holochain 0.7 development shell:</p>
             <pre>nix develop "github:holochain/holonix?ref=main-0.7"</pre>
             <p>Inside the Holochain shell, activate the project environment and verify that both commands report version 0.7.2:</p>
@@ -316,6 +323,9 @@ velveteen peer issue-token \
   --admin-url ws://127.0.0.1:8888 \
   --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token</pre>
+            <p>If Holochain is unavailable, confirm that Terminal 1 is running the saved sandbox. From another terminal in the project, check its installed app IDs and status without changing anything.</p>
+            <pre>node holochain/client/check-apps.mjs 8888</pre>
+            <p>Use the enabled ID for your pilot in both the token command and <code>velveteen serve --app-id</code>. Use the matching token file, app port and original identity. If the default app is disabled, verify the correct ID before renewing a token. Do not generate another sandbox to reconnect.</p>
             <p>Open <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a> in your browser.</p>
             <p>Click <strong>Create identity &amp; connect</strong> on your first connection. Velveteen saves the private signing key locally and publishes its signed public profile through Holochain. If you already have a local identity and need to connect, click <strong>Connect Holochain</strong>. If the button says <strong>Disconnect Holochain</strong>, you are already connected. Leave it alone and continue to step 06.</p>
             <p>With the command above, start the conductor in Terminal 1 before connecting. Starting or stopping it from the dashboard requires the optional managed conductor setup described in the README.</p>
@@ -335,6 +345,32 @@ velveteen peer issue-token \
         <p>On the dashboard, <strong>Published</strong> means an update has been announced. <strong>Accepted</strong> means a validator has approved the individual update. Look for its ID in the approved generation history to confirm it was <strong>incorporated</strong>. With autonomous learning enabled, your peer downloads the approved model and starts the next round.</p>
         <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#autonomous-two-node-learning-pilot">two-validator pilot</a> is also available for networks where only the two validators train.</p>
         <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md">Full setup and API documentation →</a><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SECURITY.md">Security and trust model →</a></div>
+      </section>
+      <section id="education">
+        <h2 class="section-title">Continuous education</h2>
+        <p>Use this route if both validators have invited your public participant ID to the educational network. Complete step 01 on your platform, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md">educational setup and restart guide</a>. Steps 02–06 above are for the original transfer pilot.</p>
+        <div class="steps">
+          <article class="step"><span class="step-number">01 · CHECK THE INSTALLATION</span><h3>Verify your tools</h3>
+            <p>Use Python 3.12, Git, curl, Node.js 20+ with npm, the locked CPU dependencies, and both Holochain 0.7.2 commands. Use a native arm64 terminal on Apple Silicon. Start with one or two CPU threads on a 16 GB laptop. Allow several GB of free storage for the conductor, training and verified checkpoints.</p>
+            <pre>. .venv/bin/activate
+python -m pip check
+python -c 'import torch; print(torch.__version__)'
+node --version
+npm --version
+npm ls --prefix holochain/client @holochain/client
+python -m velveteen curriculum list
+python -m velveteen peer run --help</pre>
+            <p>Look for client 0.21.0, seven stages and <code>--education-cache</code>. No GPU, external model account or new login service is required.</p>
+          </article>
+          <article class="step"><span class="step-number">02 · CHECK THE NETWORK</span><h3>Use the educational app</h3>
+            <p>Use the packaged <code>velveteen_sync.happ</code>, a separate sandbox, unused ports, a new network seed agreed with the two validators, and their verified schema 3 policy. Keep the live pilot and its files intact. Validators verify the 5,263,360-parameter starting model. Later participants can download the latest approved checkpoint directly.</p>
+            <p>Run the conductor, peer service and dashboard with the same enrolled identity and app settings. The peer checks the approved lessons and two independent evaluation datasets. If the conductor reports several apps, use the enabled ID for this network.</p>
+          </article>
+          <article class="step wide"><span class="step-number">03 · TRAIN FROM THE DASHBOARD</span><h3>Start once, stop when you choose</h3>
+            <p>Open the educational dashboard at <a href="http://127.0.0.1:8020">127.0.0.1:8020</a>. Select <strong>Connect Holochain</strong> if disconnected, review the sharing consent, check the box and click <strong>Train Velveteen now</strong> once. Leave the peer and conductor running. Closing the tab is safe. Training resumes after a service restart only if you left it enabled.</p>
+            <p>Expand <strong>Training activity and retention</strong> to compare local work with signed contributions incorporated into approved generations. Waiting for two validators or cooling down is normal. Click <strong>Stop training now</strong> at any time and wait for confirmation. Inference and checkpoint sync remain available. Your ordinary chats stay private. Signed updates and public metadata can reveal information about their training source.</p>
+          </article>
+        </div>
       </section>
       <section id="language-lab">
         <h2 class="section-title">Language development lab</h2>

@@ -200,6 +200,46 @@ function scheduleContributionStatus(delay) {
   contributionTimer = window.setTimeout(loadContributionStatus, delay);
 }
 
+function renderTrainingDetails(job) {
+  const panel = document.querySelector("#education-live");
+  const stats = job.stats || {};
+  document.querySelector("#continuous-note").hidden = !job.managed;
+  panel.hidden = !job.managed;
+  if (panel.hidden) return;
+  const number = value => Number.isFinite(value) ? value.toLocaleString(undefined, {maximumFractionDigits: 1}) : "—";
+  const active = job.phase === "training";
+  const overview = document.querySelector("#education-overview");
+  overview.textContent = [
+    job.enabled ? "Training enabled" : "Training disabled",
+    stats.stage ? "Stage " + stats.stage + " · " + stats.subject : null,
+    stats.generation != null ? "V" + stats.generation : null,
+    job.enabled ? Math.floor(job.duration / 60) + "m " + job.duration % 60 + "s" : null,
+  ].filter(Boolean).join("  /  ");
+  const details = document.querySelector("#education-details");
+  details.replaceChildren();
+  const values = [
+    ["Model", stats.model], ["Material", stats.dataset],
+    ["Local shard · sources sampled", stats.coverage?.[1] ? stats.coverage.join(" / ") : null],
+    ["Local input tokens", number(stats.processed)], ["Approved network input tokens", number(stats.approved_tokens)],
+    ["Evaluation milestones", stats.milestones?.map(m => number(m.target) + " at V" + m.generation).join(" · ")],
+    ["Next evaluation", number(stats.next_evaluation)], ["Input tokens/s", active ? number(stats.rate) : "Idle"],
+    ["Worker CPU · one core", active && Number.isFinite(stats.cpu) ? number(stats.cpu) + "%" : "—"],
+    ["Worker memory · MiB", number(stats.rss)], ["CPU temperature · °C", number(stats.temperature)],
+    ["Local rounds completed", number(stats.rounds)], ["Published", number(stats.published)],
+    ...(stats.withheld ? [["Current local update", "Withheld after evaluation"]] : []),
+    ["Accepted · locally observed", number(stats.accepted)], ["Incorporated", number(stats.incorporated)],
+    ["Validation loss by holdout", stats.losses?.map(row => row.parent_loss.toFixed(5) + " → " + row.candidate_loss.toFixed(5)).join(" · ")],
+    ["Retention · correct per five probes", stats.retention?.join(" · ")]
+  ];
+  for (const [label, value] of values) {
+    const term = document.createElement("dt");
+    const detail = document.createElement("dd");
+    term.textContent = label;
+    detail.textContent = value || "—";
+    details.append(term, detail);
+  }
+}
+
 function renderContributionStatus(data) {
   state.contribution = data;
   const peer = data.peer || { status: "not_configured" };
@@ -211,11 +251,14 @@ function renderContributionStatus(data) {
   state.contributionEnabled = data.enabled === true;
   state.peerConnected = peer.status === "connected";
   state.trainingBusy = active;
+  renderTrainingDetails(job);
 
   elements.peerState.classList.toggle("connected", state.peerConnected);
   elements.peerState.classList.toggle("error", peer.status === "unavailable");
   if (state.peerConnected) {
     elements.peerState.textContent = `Holochain connected · ${peer.agent_id.slice(0, 15)}…`;
+  } else if (peer.status === "checking") {
+    elements.peerState.textContent = "Checking Holochain connection…";
   } else if (peer.status === "not_joined") {
     elements.peerState.textContent = "Holochain identity not joined";
   } else if (peer.status === "identity_missing") {
@@ -228,7 +271,11 @@ function renderContributionStatus(data) {
     elements.peerState.textContent = "Local setup needed";
   }
 
-  if (!state.connectionConfigured) {
+  if (job.managed && (active || !job.worker_online || state.peerConnected)) {
+    elements.contributionStatus.textContent = !active && !job.worker_online
+      ? "The peer service is offline. Training is stopped."
+      : !active ? "Training stopped. Select the consent box to start or resume." : job.message;
+  } else if (!state.connectionConfigured) {
     elements.contributionStatus.textContent = "Start the dashboard with your local Holochain app settings to connect this machine.";
   } else if (joining) {
     elements.contributionStatus.textContent = join.message || "Connecting to Holochain…";
@@ -259,7 +306,8 @@ function renderContributionStatus(data) {
     ? (join.action === "disconnect" ? "Disconnecting…" : "Connecting…")
     : state.peerConnected ? "Disconnect Holochain"
     : peer.status === "identity_missing" ? "Create identity & connect" : "Connect Holochain";
-  elements.joinButton.disabled = !state.connectionConfigured || joining || (state.peerConnected && active);
+  elements.joinButton.disabled = !state.connectionConfigured || joining || peer.status === "checking" || (state.peerConnected && active);
+  if (job.managed && active) elements.shareConsent.checked = job.enabled;
   elements.shareConsent.disabled = !state.contributionEnabled || active;
   updateTrainingButton();
 }
@@ -285,7 +333,7 @@ async function loadContributionStatus() {
     updateTrainingButton();
   } finally {
     if (poll === contributionPoll && !state.trainingRequest) {
-      scheduleContributionStatus(state.trainingBusy ? 500 : 15_000);
+      scheduleContributionStatus(state.trainingBusy || state.contribution?.peer?.status === "checking" ? 1000 : 15_000);
     }
   }
 }
@@ -308,6 +356,7 @@ async function changeTraining() {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message || "Could not change local training.");
+    if (stopping && job.managed) elements.shareConsent.checked = false;
     renderContributionStatus({ ...state.contribution, job: result });
   } catch (error) {
     elements.contributionStatus.textContent = error.message || "Could not change local training.";
@@ -541,6 +590,7 @@ const learningToggle = document.querySelector("#learning-toggle");
 const syncNow = document.querySelector("#sync-now");
 let learningPaused = false;
 let languageSnapshots = [];
+let plottedGeneration = null;
 
 async function refreshLearning() {
   const response = await fetch("/api/learning");
@@ -552,7 +602,9 @@ async function refreshLearning() {
   const data = await response.json();
   learningRow.hidden = data.configured !== true;
   if (learningRow.hidden) return;
-  learningToggle.disabled = false;
+  if (data.education && data.generation !== plottedGeneration) loadLanguageProgress();
+  learningToggle.hidden = data.managed === true;
+  learningToggle.disabled = learningToggle.hidden;
   learningPaused = data.paused;
   learningToggle.textContent = learningPaused ? "Resume learning" : "Pause learning";
   const accepted = data.history.filter(event => ["activate", "synchronize"].includes(event.action));
@@ -593,11 +645,11 @@ async function refreshLearning() {
   }
   if (Number.isInteger(worker?.approvals)) parts.push(`${worker.approvals}/2 approvals`);
   if (data.history.at(-1)?.action === "rollback") parts.push("rolled back");
-  parts.push(learningPaused ? "paused" : phase);
+  if (!data.managed) parts.push(learningPaused ? "paused" : phase);
   if (!learningPaused && worker?.next_round_at) {
     parts.push(`next round after ${new Date(worker.next_round_at * 1000).toLocaleTimeString()}`);
   }
-  if (!learningPaused && worker?.message) parts.push(worker.message);
+  if (!data.managed && !learningPaused && worker?.message) parts.push(worker.message);
   learningStatus.textContent = parts.join(" · ");
   const history = document.querySelector("#generation-history");
   const historyText = document.querySelector("#generation-history-text");
@@ -700,6 +752,9 @@ function renderProgressChart(snapshots, metricKey = progressMetricSelector.value
     validation_loss: { label: "Independent holdout token loss · compare within the same tokenizer lineage", field: "validation_loss", group: "tokenizer_id" },
     training_loss: { label: "Training loss · lines are separated by training objective", field: "training_loss", group: "training_objective" },
   };
+  if (metricKey.startsWith("approved-")) {
+    definitions[metricKey] = { label: "Approved token loss · lower is better", field: metricKey };
+  }
   const accuracyCategory = metricKey.startsWith("accuracy:") ? metricKey.slice("accuracy:".length) : null;
   const definition = accuracyCategory
     ? { label: `${accuracyCategory.replaceAll("_", " ")} exact-match accuracy`, accuracyCategory }
@@ -759,6 +814,7 @@ function renderProgressChart(snapshots, metricKey = progressMetricSelector.value
       tooltip.textContent = `${point.item.stage_label} · ${group}: ${point.value.toFixed(3)}`;
       circle.append(tooltip);
       progressChart.append(circle);
+      if (point.index % Math.ceil(snapshots.length / 8) && point.index !== snapshots.length - 1) continue;
       const label = svgElement("text", { x: point.x, y: height - 19, "text-anchor": "middle", class: "chart-label" });
       label.textContent = point.item.stage_label.replace("After ", "").replace(" training", "");
       progressChart.append(label);
@@ -767,7 +823,7 @@ function renderProgressChart(snapshots, metricKey = progressMetricSelector.value
   for (let index = 0; index <= 4; index += 1) {
     const value = chartMaximum - (chartMaximum - chartMinimum) * index / 4;
     const label = svgElement("text", { x: left - 7, y: top + plotHeight * index / 4 + 3, "text-anchor": "end", class: "chart-label" });
-    label.textContent = value.toFixed(1);
+    label.textContent = value.toFixed(range < 0.5 ? 3 : 1);
     progressChart.append(label);
   }
 }
@@ -794,11 +850,41 @@ function renderEvolution() {
   }
 }
 
+function showApprovedProgress(record) {
+  plottedGeneration = record.generation;
+  progressCards.replaceChildren();
+  progressStatus.textContent = record.series.length
+    ? "Approved model history · two validator signatures per generation"
+    : "The first approved generation will add a baseline and its new validation scores.";
+  progressMetric("Approved generation", "V" + record.generation);
+  progressMetric("Educational stage", record.stage + " · " + record.subject);
+  progressMetric("Incorporated input tokens", record.approved_tokens.toLocaleString());
+  progressMetric("Next evaluation", record.next_evaluation?.toLocaleString() || "All targets reached");
+  const previous = progressMetricSelector.value;
+  progressMetricSelector.replaceChildren();
+  record.losses.forEach((row, i) => {
+    const label = "Holdout " + (i + 1) + " · " + row.dataset_id.slice(7, 17);
+    progressMetricSelector.add(new Option(label, "approved-" + i));
+    progressMetric(label, row.parent_loss.toFixed(4) + " → " + row.candidate_loss.toFixed(4));
+  });
+  if (previous.startsWith("approved-") && record.losses.length) progressMetricSelector.value = previous;
+  languageSnapshots = record.series.map(([generation, losses]) => ({
+    stage_label: "V" + generation, ...Object.fromEntries(losses.map((loss, i) => ["approved-" + i, loss])),
+  }));
+  document.querySelector(".evolution").hidden = true;
+  document.querySelector(".progress-footnote").textContent =
+    "Up to 100 checkpoint measurements from local approval certificates. Lower loss means better next-token prediction on that holdout.";
+  document.querySelector(".progress-chart-wrap").hidden = !languageSnapshots.length;
+  document.querySelector(".progress-chart-control").hidden = !languageSnapshots.length;
+  if (languageSnapshots.length) renderProgressChart(languageSnapshots, progressMetricSelector.value);
+}
+
 async function loadLanguageProgress() {
   try {
     const response = await fetch("/api/language-progress", { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("Could not load local language snapshots.");
     const data = await response.json();
+    if (data.education) return showApprovedProgress(data.education);
     const stageOrder = { random_initialization: 0, after_general_language_pretraining: 1, after_supervised_conversation_training: 2 };
     languageSnapshots = (data.snapshots || []).sort((a, b) => {
       const byDate = String(a.created_utc || "").localeCompare(String(b.created_utc || ""));

@@ -67,7 +67,7 @@ def dataset(root, label):
 
 
 class Node:
-    def __init__(self, path, port, seed):
+    def __init__(self, path, port, seed, *, reserved=None):
         self.path = path
         self.port = port
         (path / "conductors").mkdir(parents=True)
@@ -75,7 +75,12 @@ class Node:
         self.registry = ActiveModelRegistry(path / "active.json")
         self.key = path / "agent"
         self.token = path / "token"
-        self.agent = create_identity(self.key)["agent_id"]
+        if reserved:
+            from velveteen.identity import load_identity, public_key_bytes, agent_id_from_public_key
+            self.key = reserved
+            self.agent = agent_id_from_public_key(public_key_bytes(load_identity(reserved)))
+        else:
+            self.agent = create_identity(self.key)["agent_id"]
         self.args = ["--admin-url", f"ws://127.0.0.1:{port}", "--app-url", f"ws://127.0.0.1:{port+1}",
                      "--app-token-file", str(self.token)]
         self.service = None

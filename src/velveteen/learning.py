@@ -15,6 +15,8 @@ from .config import TrainingConfig
 from .dataset import canonical_json, load_prepared_dataset
 from .federation import aggregate_contributions, create_contribution
 from .generations import ActiveModelRegistry, model_identity, signing_record, verify_approval_signature, verify_approvals
+from .learning_control import LearningControl, read
+from .checkpoint_sync import _durable_json
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .peer_transport import _bundle_manifest, _profile_map, publish_contribution_bundle
 
@@ -29,10 +31,11 @@ class _PauseMarker:
 
 class Learning:
     def __init__(
-        self, registry: Path, identity: Path, dataset: Path, evaluation: list[Path],
+        self, registry: Path, identity: Path, dataset: Path | None, evaluation: list[Path],
         root: Path, steps: int, threads: int, rounds: int, cooldown: int,
         training_timeout: int = 300, *, sync_policy: Any = None, storage_mib: int = 512,
-        memory_mib: int = 1024, retention: int = 3,
+        memory_mib: int = 1024, retention: int = 3, education_cache=None, batch=2,
+        download_limit=524288, thermal_limit=90, rate=2097152,
     ) -> None:
         if not (1 <= steps <= 100 and 1 <= threads <= 4 and 0 <= rounds <= 1000000 and cooldown >= 15):
             raise ValueError("learning requires 1–100 steps, 1–4 threads, 0–1000000 target generations (0 for continuous operation), and at least 15 seconds cooldown")
@@ -55,6 +58,15 @@ class Learning:
         self.recent_decisions = {}
         self.parent = None
         self.registry = ActiveModelRegistry(registry)
+        self.education = getattr(sync_policy, "education", None)
+        self.control = LearningControl(registry) if sync_policy and (self.education or rounds == 0) else None
+        self.connected_validators = None
+        self.stats = {}
+        self.shard_cache = {}
+        self.cache, self.batch, self.rate = education_cache, batch, rate
+        self.download_limit, self.thermal_limit = download_limit, thermal_limit
+        if not (1 <= batch <= 8 and 40 <= thermal_limit <= 110 and 0 <= download_limit <= 16*1024**2):
+            raise ValueError("invalid batch, thermal or download limits")
         self.identity = identity
         self.dataset = dataset
         self.evaluation = evaluation
@@ -65,6 +77,8 @@ class Learning:
         self.cooldown = cooldown
         if sync_policy is None:
             state = self.registry.read()
+            if "education_policy" in state:
+                raise ValueError("the educational registry requires its pinned synchronization policy")
             self.members = set(state["members"])
             evaluation_ids = state["evaluation_dataset_ids"]
         else:
@@ -74,12 +88,20 @@ class Learning:
         self.validator = self.agent in self.members
         if not self.validator and not self.dynamic:
             raise ValueError("local identity is outside learning membership")
-        if self.validator and [load_prepared_dataset(path).manifest["dataset_id"] for path in evaluation] != evaluation_ids:
+        if self.education:
+            if rounds or not self.cache or self.agent not in self.education["roster"]:
+                raise ValueError("educational learning requires roster enrollment, cache and unlimited mode")
+            import torch
+            torch.set_num_threads(threads)
+        if (self.validator or self.education) and [load_prepared_dataset(path).manifest["dataset_id"] for path in evaluation] != evaluation_ids:
             raise ValueError("learning evaluation datasets differ from registry policy")
-        if load_prepared_dataset(dataset).manifest["dataset_id"] in evaluation_ids:
+        if not self.education and load_prepared_dataset(dataset).manifest["dataset_id"] in evaluation_ids:
             raise ValueError("training and evaluation datasets must be independent")
 
     def _status(self, status: str, **fields: Any) -> None:
+        if self.control:
+            fields["session"] = self.control.current().get("id")
+            fields["stats"] = self.stats
         if "entries" in fields:
             self.round_entries = fields.pop("entries")
         fields.update(entries=self.round_entries, parent_model_id=self.parent,
@@ -91,6 +113,14 @@ class Learning:
         temporary.replace(path)
 
     def tick(self, client: Any, shared: Path, incoming: Path | None = None) -> None:
+        if self.education and not self.control.registration.exists():
+            return
+        if self.control and self.control.registration.exists():
+            if self.control.is_set():
+                self.shard_cache.clear()
+                return
+            if getattr(self, "blocked_session", None) == self.control.current().get("id"):
+                return
         if time.monotonic() < self.retry_after:
             return
         self.root.mkdir(parents=True, exist_ok=True)
@@ -100,11 +130,21 @@ class Learning:
             except BlockingIOError:
                 return
             try:
+                if self.control and self.control.registration.exists() and self.control.is_set():
+                    return
                 self._tick(client, shared, incoming)
                 self.failures = 0
-            except InterruptedError:
-                self._status("paused" if self.registry.path.with_suffix(".paused").exists() else "interrupted")
+            except InterruptedError as exc:
+                if str(exc) in {"thermal limit", "memory limit"}:
+                    self._status("cooldown", message=f"Cooling down after reaching the {exc}")
+                else:
+                    self._status("paused" if self.registry.path.with_suffix(".paused").exists() else "interrupted")
+                self.retry_after = time.monotonic() + (0 if self._cancel().is_set() else self.cooldown)
             except Exception as exc:
+                if self.education and isinstance(exc, (ValueError, PermissionError)):
+                    self.blocked_session = self.control.current().get("id")
+                    self._status("blocked", message=str(exc)[:240])
+                    return
                 self.failures += 1
                 self.retry_after = time.monotonic() + min(300, 15 * 2 ** min(self.failures - 1, 5))
                 self._status("error", message=str(exc)[:300])
@@ -123,7 +163,7 @@ class Learning:
             directory = self.root / parent[7:]
             if not directory.is_dir() or directory.is_symlink() or (directory / "pruned").exists():
                 continue
-            for name in ("local-update", "candidate"):
+            for name in ("local-update", "candidate", "resume"):
                 path = directory / name
                 if path.is_dir() and not path.is_symlink():
                     shutil.rmtree(path)
@@ -178,6 +218,11 @@ class Learning:
                     self.recent_decisions = self._recent_decisions(state)
             self.parent = parent
             self.round_entries = {}
+        if self.education:
+            self._education_stats(state)
+            if self.connected_validators == 0:
+                self._status("waiting_for_validators")
+                return
         # A local rollback intentionally stops automatic progress from the earlier model.
         if (self.registry.path.with_suffix(".paused").exists() or (self.rounds and active["generation"] >= self.rounds)
                 or state["history"] and state["history"][-1].get("reason") == "user_requested"):
@@ -192,7 +237,7 @@ class Learning:
             return
         usage = sum(path.stat().st_size for path in self.root.rglob("*") if path.is_file())
         if usage >= self.storage:
-            raise ValueError("learning storage limit reached; archive old artifacts before resuming")
+            raise OSError("Learning storage limit reached. Waiting for more space.")
         base = Path(active["run"])
         weights = (resolve_checkpoint(base) / "model.safetensors").stat().st_size
         slots = self.policy.rounds.max_contributors if self.dynamic and self.validator else 2
@@ -219,17 +264,22 @@ class Learning:
                 self._status("missing_local_update", contribution_id=saved_submission)
                 if not self.validator:
                     return
-        if not local.exists() and not saved_submission and not published.exists():
+        if not local.exists() and not saved_submission and not published.exists() and not self.education:
             self._status("training")
             create_contribution(
                 base_run=base, dataset_dir=self.dataset, identity_path=self.identity,
                 output_dir=local, network_parent_id=parent,
-                cancel=_PauseMarker(self.registry.path.with_suffix(".paused")),
+                cancel=self._cancel(),
                 training_deadline=time.monotonic() + self.training_timeout, agent_name="Velveteen continuous learning",
                 training_config=TrainingConfig(steps=self.steps, num_threads=self.threads, batch_size=2,
                                                eval_interval=self.steps, eval_batches=1),
             )
-        if not published.exists() and local.exists():
+        if self.education and not published.exists() and not saved_submission:
+            if not self._lesson(active, root, local, weights, usage):
+                # A rejected local lesson does not disqualify an independent validator.
+                if not self.validator or not (root / "ineligible").exists():
+                    return
+        if not published.exists() and local.exists() and not (root/"ineligible").exists():
             if self.registry.path.with_suffix(".paused").exists() or self.registry.read()["active"] != active:
                 return
             if self.dynamic:
@@ -237,6 +287,8 @@ class Learning:
                 if self.policy.discover_from(client, active):
                     self._status("awaiting_synchronization")
                     return
+            if self._cancel().is_set():
+                raise InterruptedError
             if self.dynamic:
                 signing_record(self.identity, parent, "submission", _bundle_manifest(local, verify_delta=True)["contribution_id"])
             self._status("publishing")
@@ -244,8 +296,13 @@ class Learning:
                 bundle_dir=local, base_run=base, identity_path=self.identity, share_dir=shared,
                 holochain=client, network_parent_id=parent,
                 max_update_norm=self.policy.rounds.max_update_norm if self.dynamic else 10.0,
+                **({"cancel": self.control} if self.control and self.control.registration.exists() else {}),
             )
             published.touch()
+            if self.education:
+                self._education_stats(state)
+        if self._cancel().is_set():
+            raise InterruptedError
         if not self.validator:
             self._status("published", contribution_id=_bundle_manifest(local, verify_delta=False)["contribution_id"]
                          if local.exists() else None)
@@ -253,6 +310,7 @@ class Learning:
         peer = next(iter(self.members - {self.agent}))
         profiles = _profile_map(client.list_peer_profiles())
         if peer not in profiles:
+            self._status("waiting_for_validators")
             return
         selected = None
         if self.dynamic:
@@ -287,6 +345,8 @@ class Learning:
                 self._status("waiting_for_contribution", contributions=1)
                 return
             bundles = [local, remote[0]]
+        if self._cancel().is_set():
+            raise InterruptedError
         candidate = root / "candidate"
         rejected = root / "rejected"
         vote_path = root / "vote.json"
@@ -300,6 +360,8 @@ class Learning:
                         evaluation_dataset_dir=self.evaluation[0], output_dir=candidate,
                         max_regression=0, network_parent_id=parent,
                     )
+                if self._cancel().is_set():
+                    raise InterruptedError
                 envelope = self.registry.evaluate_and_sign(
                     candidate, self.identity, self.evaluation, bundles, network_parent_id=parent, selected=selected,
                 )
@@ -311,6 +373,8 @@ class Learning:
             temporary.replace(vote_path)
         envelope = json.loads(vote_path.read_text(encoding="utf-8"))
         manifest = envelope["manifest"]
+        if self._cancel().is_set():
+            raise InterruptedError
         client.call("publish-generation-vote", vote={
             "parent_model_id": parent, "envelope_json": canonical_json(envelope).decode("utf-8"),
         })
@@ -342,8 +406,155 @@ class Learning:
         if model_identity(candidate, parent)["model_id"] != manifest["model_id"]:
             raise ValueError("candidate no longer matches approved weights")
         selected = self.registry.activate(candidate, manifest, [envelope["approval"], next(iter(votes.values()))])
+        if self.education:
+            self._education_stats(self.registry.read())
         self._status("activated", approvals=2, contributions=len(bundles))
         print(json.dumps({"status": "generation_activated", "generation": selected["generation"],
                           "model_id": selected["model_id"], "parent_model_id": parent,
                           "checkpoint_id": selected["checkpoint_id"], "losses": envelope["approval"]["losses"]}),
               flush=True)
+
+    def _cancel(self):
+        if self.control and self.control.registration.exists():
+            return self.control
+        return _PauseMarker(self.registry.path.with_suffix(".paused"))
+
+    def _education_stats(self, state):
+        from .education import dashboard_progress, progress
+        from .training import _process_rss_mib
+        current = progress(state["active"])
+        stage = current["stage"]
+        rows = [e for e in state["history"] if e["action"] in {"activate","synchronize"}
+                and e["model"]["generation"] <= state["active"]["generation"]]
+        local = [r for e in rows for r in e["manifest"]["contributors"] if r["agent_id"] == self.agent]
+        accepted = {r["contribution_id"] for r in local}
+        processed = published = completed = 0
+        seen = set()
+        available = None
+        for path in self.root.glob("*/lesson.json"):
+            lesson = read(path)
+            processed += lesson["processed"]
+            published += int((path.parent/"published").is_file())
+            completed += int(lesson["complete"])
+            if stage == lesson["stage"]:
+                seen.update(lesson["seen"])
+                available = lesson["available"]
+            decisions = read(path.parent/"evaluations.json", {}).get("entries", {})
+            accepted.update(row.get("contribution_id", k) for k,row in decisions.items()
+                            if row["agent"] == self.agent and row.get("losses"))
+        self.stats = {
+            **dashboard_progress(state), "dataset": "Alice · original stories · lessons v1",
+            "processed": processed,
+            "coverage": [len(seen),available], "rounds": completed, "published": published,
+            "accepted": len(accepted), "incorporated": len(local),
+            "rss": _process_rss_mib(),
+            "withheld": (self.root / state["active"]["model_id"][7:] / "ineligible").exists(),
+        }
+
+    def _lesson(self, active, root, local, weights, usage):
+        from .education import acquire, assignment, make_lesson, verify_assignment
+        from .federation import evaluate_individual, evaluate_local_delta
+        from .tokenizer import ByteBPETokenizer
+        from .training import _process_rss_mib
+        from .curriculum import CURRICULUM
+        from .resources import temperature
+        cancel = self._cancel()
+        if cancel.is_set():
+            raise InterruptedError
+        if (root/"ineligible").exists():
+            self._status("ineligible", message="Local update failed independent evaluation. Waiting for a new parent.")
+            return False
+        plan = assignment(self.education, active, self.agent, self.steps, self.batch)
+        base = Path(active["run"])
+        losses = None
+        if not local.exists():
+            temp = temperature()
+            if temp is not None and temp >= self.thermal_limit:
+                self._status("thermal", temperature_c=temp)
+                return False
+            if usage + 7 * weights > self.storage or shutil.disk_usage(self.root).free < 7 * weights:
+                raise OSError("Waiting for enough free training storage")
+            self._status("preparing")
+            book = acquire(self.cache, self.download_limit, cancel, self.rate)
+            lesson = make_lesson(self.education, active, plan, book, ByteBPETokenizer.load(base / "tokenizer.json"),
+                                 cancel, self.shard_cache)
+            data, _, seen, available = lesson
+            resume = root / "resume"
+            report = root / "lesson.json"
+            existing = read(report, {})
+            if existing and existing["dataset"] != data.manifest["dataset_id"]:
+                raise ValueError("the interrupted lesson has different dimensions or provenance")
+            started, cpu = time.monotonic(), time.process_time()
+            width = self.batch * active["architecture"]["context_length"]
+            previous = existing.get("processed", 0)
+            total = self.stats["processed"] - previous
+
+            def record(step, targets):
+                elapsed = max(0.001, time.monotonic()-started)
+                processed = step * width
+                entry = {"stage": plan["stage"], "dataset": data.manifest["dataset_id"], "processed": processed,
+                         "targets": targets, "complete": step == self.steps, "seen": seen if step == self.steps else [],
+                         "available": available, "offset": plan["offset"]}
+                _durable_json(report, entry)
+                self.stats.update(processed=total+processed, rate=max(0,processed-previous)/elapsed,
+                                  cpu=100*(time.process_time()-cpu)/elapsed, rss=_process_rss_mib(),
+                                  temperature=temperature(), step=step, steps=self.steps)
+                self._status("training", message="Learning " + CURRICULUM[plan["stage"]]["title"].lower())
+                if (self.stats["temperature"] or 0) >= self.thermal_limit:
+                    raise InterruptedError("thermal limit")
+                if (self.stats["rss"] or 0) * 1024**2 > self.memory:
+                    raise InterruptedError("memory limit")
+            if cancel.is_set():
+                raise InterruptedError
+            self._status("training")
+
+            def check(updates, norm):
+                nonlocal losses
+                self._status("checking")
+                holdouts = [load_prepared_dataset(path) for path in self.evaluation]
+                if tuple(item.manifest["dataset_id"] for item in holdouts) != self.policy.evaluation_datasets:
+                    raise ValueError("evaluation data changed after enrollment")
+                try:
+                    if norm > self.policy.rounds.max_update_norm:
+                        raise ValueError("local norm exceeds the policy")
+                    losses = evaluate_local_delta(base, updates, holdouts, self.policy.rounds.min_improvement, cancel)
+                except ValueError as exc:
+                    (root / "ineligible").write_text(str(exc)[:240])
+                    raise
+
+            try:
+                create_contribution(base_run=base, dataset_dir=self.cache, identity_path=self.identity,
+                    output_dir=local, network_parent_id=active["model_id"], cancel=cancel,
+                    training_deadline=time.monotonic()+self.training_timeout, agent_name="Velveteen education v1",
+                    training_config=TrainingConfig(steps=self.steps, batch_size=self.batch, num_threads=self.threads,
+                        learning_rate=5e-5, grad_clip=0.5, eval_interval=self.steps, eval_batches=1,
+                        checkpoint_interval=min(20, self.steps)),
+                    lesson=lesson, resume_dir=resume, report_step=record, before_sign=check)
+            except ValueError:
+                if not (root / "ineligible").exists():
+                    raise
+                self._education_stats(self.registry.read())
+                self._status("ineligible")
+                return False
+            self._education_stats(self.registry.read())
+        if cancel.is_set():
+            raise InterruptedError
+        self._status("checking")
+        signed = _bundle_manifest(local, verify_delta=True)
+        verify_assignment(self.education, active, signed)
+        # Once the complete signed delta is verified, this private scratch optimizer is superseded.
+        scratch = root / "resume"
+        if scratch.is_dir() and not scratch.is_symlink() and (scratch / "latest.json").is_file():
+            shutil.rmtree(scratch)
+        try:
+            if losses is None:
+                # A crash may leave an intact signed bundle without its eligibility receipt.
+                losses = evaluate_individual(base, local, active["model_id"], self.evaluation, self.agent,
+                                             signed["contribution_id"], self.policy.rounds.max_update_norm,
+                                             self.policy.rounds.min_improvement)
+        except ValueError as exc:
+            (root/"ineligible").write_text(str(exc)[:240])
+            self._status("ineligible", message="Local update failed independent evaluation. Waiting for a new parent.")
+            return False
+        _durable_json(root/"eligibility.json", losses)
+        return True

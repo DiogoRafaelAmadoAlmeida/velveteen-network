@@ -411,7 +411,7 @@ def _loss_micros(metrics: dict[str, Any], key: str) -> int:
     return result
 
 
-def _contribution_record(holochain, manifest):
+def _contribution_record(holochain, manifest, cancel=None):
     """Build the DHT reference using the dataset provenance in a signed bundle."""
     dataset_id = manifest["dataset_id"]
     dataset_records = holochain.list_datasets(dataset_id)
@@ -428,6 +428,8 @@ def _contribution_record(holochain, manifest):
             matching_dataset = record
             break
     if matching_dataset is None:
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("dataset publication stopped")
         published = holochain.publish_dataset({
             "schema_version": 1,
             "dataset_id": dataset_id,
@@ -470,6 +472,7 @@ def publish_contribution_bundle(
     holochain: HolochainClient,
     max_update_norm: float = 10.0,
     network_parent_id: str | None = None,
+    cancel=None,
 ) -> dict[str, Any]:
     manifest = _bundle_manifest(Path(bundle_dir), verify_delta=True)
     base_metadata, tokenizer, base_state = _load_base_state(base_run)
@@ -497,10 +500,14 @@ def publish_contribution_bundle(
             or own_profile["signing_public_key"] != manifest["public_key"]
             or own_profile["holochain_agent_pubkey"] != holochain.local_agent_pubkey()):
         raise ValueError("register this Ed25519 key in the Holochain peer profile before publishing contributions")
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError("publication stopped")
     store = PeerBundleStore(share_dir)
     store.register(bundle_dir)
 
-    holochain_entry, dataset_action_hash = _contribution_record(holochain, manifest)
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError("publication stopped")
+    holochain_entry, dataset_action_hash = _contribution_record(holochain, manifest, cancel)
     existing = holochain.list_contributions(manifest["parent_checkpoint_id"])
     for record in existing:
         entry = record.get("contribution") if isinstance(record, dict) else None
@@ -514,6 +521,8 @@ def publish_contribution_bundle(
                 "transport": "holochain-p2p",
                 "already_published": True,
             }
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError("publication stopped")
     published = holochain.publish_contribution(holochain_entry, dataset_action_hash)
     return {
         "contribution_id": manifest["contribution_id"],
@@ -1213,12 +1222,15 @@ def run_peer_node(
         "shared_dir": str(Path(shared_dir).resolve()),
     }), flush=True)
 
+    failures = 0
+
     def wait_for_poll() -> None:
         if synchronization is None:
             time.sleep(poll_interval)
             return
         marker = synchronization.registry.path.with_suffix(".sync-request")
-        deadline = time.monotonic() + poll_interval
+        interval = max(poll_interval, min(300, 15 * 2 ** min(failures, 5))) if failures else poll_interval
+        deadline = time.monotonic() + interval
         while time.monotonic() < deadline:
             if marker.exists():
                 marker.unlink(missing_ok=True)
@@ -1251,6 +1263,7 @@ def run_peer_node(
                         synchronization.participant_role = "training contributor"
                     active = synchronization.tick(holochain)
                     if active is None:
+                        failures = 0
                         _write_network_status(network_status_file, checkpoint_id=base_checkpoint_id,
                                               connected_nodes=1 + len(connected), poll_interval=poll_interval)
                         wait_for_poll()
@@ -1306,10 +1319,14 @@ def run_peer_node(
                         print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
 
                 if learning is not None:
+                    learning.connected_validators = (len((connected | {own_agent_id}) & synchronization.policy.members)
+                                                     if synchronization else None)
                     learning.transfer_errors = dict(inbox.errors)
                     learning.tick(holochain, inbox.store.root, Path(incoming_dir))
-
+                failures = 0
             except Exception as exc:
+                if learning and getattr(learning, "education", None):
+                    failures += 1
                 if synchronization is not None:
                     synchronization.status_error(exc)
                 print(f"Holochain peer cycle failed: {exc}", flush=True)

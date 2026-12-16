@@ -1,0 +1,377 @@
+{
+  "exam_sha256": "5cb74d5e53d7f8e7c99e01150c2e29e88157f6f4144a55892d8ed598ce097f1b",
+  "results": {
+    "seed": {
+      "weight_hash": "sha256:5bda7218eba503d8f02f14d5d0f8d163636af8948155d518a5f37b8b2848b52a",
+      "tokenizer": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "cases": 42,
+      "exact": 0,
+      "answer_nll": 7.0535762916177,
+      "metrics": {
+        "vocabulary_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 12,
+          "nll": 7.415018717447917
+        },
+        "punctuation_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 6,
+          "nll": 6.669287999471028
+        },
+        "grammar_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.406602339311079
+        },
+        "sentence_construction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.60006685256958
+        },
+        "reading_comprehension_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 19,
+          "nll": 5.736129058034797
+        },
+        "inference_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 5.453967314500075
+        },
+        "conversation_relevance": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.597435092926025
+        },
+        "context_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.745053724809126
+        },
+        "instruction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.940143585205078
+        },
+        "summarization_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 14,
+          "nll": 6.803536415100098
+        },
+        "knowledge_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.80944806879217
+        },
+        "mathematics_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 9.116131067276001
+        },
+        "portuguese_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 7.953915522648738
+        },
+        "english_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 8.019474983215332
+        }
+      }
+    },
+    "foundations": {
+      "weight_hash": "sha256:065de24f3cd58c0d24e25d1e3fa034e56f8b7de78673893b6640a6c1e08ea352",
+      "tokenizer": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "cases": 42,
+      "exact": 0,
+      "answer_nll": 7.107725499039989,
+      "metrics": {
+        "vocabulary_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 12,
+          "nll": 7.3992330233256025
+        },
+        "punctuation_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 6,
+          "nll": 6.601938247680664
+        },
+        "grammar_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.2628045515580615
+        },
+        "sentence_construction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.830208396911621
+        },
+        "reading_comprehension_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 19,
+          "nll": 6.288828598825555
+        },
+        "inference_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 6.00161860539363
+        },
+        "conversation_relevance": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.810075378417968
+        },
+        "context_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.103494470769709
+        },
+        "instruction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.591347260908647
+        },
+        "summarization_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 14,
+          "nll": 6.814110483442034
+        },
+        "knowledge_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.537904912775213
+        },
+        "mathematics_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 9.269455194473267
+        },
+        "portuguese_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 7.678789725670447
+        },
+        "english_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 8.190251111984253
+        }
+      }
+    },
+    "conversation": {
+      "weight_hash": "sha256:b997c8b4adb0323632f156d34e88a47097255e299045e2c72f3286386ba29f08",
+      "tokenizer": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "cases": 42,
+      "exact": 0,
+      "answer_nll": 6.945086840182374,
+      "metrics": {
+        "vocabulary_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 12,
+          "nll": 7.455983797709147
+        },
+        "punctuation_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 6,
+          "nll": 5.4205695788065595
+        },
+        "grammar_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.29885517467152
+        },
+        "sentence_construction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.05192928314209
+        },
+        "reading_comprehension_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 19,
+          "nll": 6.213971288580644
+        },
+        "inference_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 5.296843455387996
+        },
+        "conversation_relevance": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.661121273040772
+        },
+        "context_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.093807567249645
+        },
+        "instruction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.651120532642711
+        },
+        "summarization_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 14,
+          "nll": 6.819768905639648
+        },
+        "knowledge_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.790006984363902
+        },
+        "mathematics_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 9.301926851272583
+        },
+        "portuguese_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 7.759179188654973
+        },
+        "english_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 8.395814418792725
+        }
+      }
+    },
+    "approved_v3": {
+      "weight_hash": "sha256:b459e4bebbf3c01be33678d05db3d058c7543258d8a7d903ce110e53aa8e9d4a",
+      "tokenizer": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "cases": 42,
+      "exact": 0,
+      "answer_nll": 7.102642544245316,
+      "metrics": {
+        "vocabulary_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 12,
+          "nll": 7.376239935557048
+        },
+        "punctuation_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 6,
+          "nll": 6.998452504475911
+        },
+        "grammar_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.337651339444247
+        },
+        "sentence_construction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.737505912780762
+        },
+        "reading_comprehension_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 19,
+          "nll": 5.942330510992753
+        },
+        "inference_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 5.791965631338266
+        },
+        "conversation_relevance": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 20,
+          "nll": 6.706492233276367
+        },
+        "context_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.547421888871626
+        },
+        "instruction_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.96692605452104
+        },
+        "summarization_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 14,
+          "nll": 6.711193902151925
+        },
+        "knowledge_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 11,
+          "nll": 7.550081773237749
+        },
+        "mathematics_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 9.214005708694458
+        },
+        "portuguese_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 13,
+          "nll": 7.896473224346455
+        },
+        "english_retention_accuracy": {
+          "cases": 3,
+          "exact": 0,
+          "target_tokens": 8,
+          "nll": 8.104567050933838
+        }
+      }
+    }
+  }
+}

@@ -20,6 +20,9 @@
 - Use Safetensors for tensors and JSON for metadata. Never execute remote artifacts or deserialize remote pickle files. Check author binding, signatures, hashes, size, parent, architecture, tokenizer, age, replay, finite values and norm bounds. Evaluate individual updates and the aggregate against separate pinned holdouts. Record exclusions. A signature alone cannot establish quality or safety.
 - Keep submission, approval and replication separate. Preserve deterministic ordering, one equally weighted update per eligible identity and two independent validator approvals over the same generation. Never bypass these gates during recovery. Preserve pinned policies and older lineages. Document any necessary migration and test rollback. Local rollback does not erase learned information elsewhere.
 
+- Keep educational schema 3 separate from existing lineages. Verify the roster, assignment, two signatures, independent loss gates, prior scores and signed cursors. Never use private exam prompts for training or development gating. Preserve the registry consent files and interrupted optimizer state. Do not enable a new learner by default or install a startup service.
+- Keep the installed curriculum, two onboarding pages and [educational service guide](CONTINUOUS_EDUCATION.md) aligned. Verify both platform commands with the onboarding tests. Use fresh, ignored output directories and unused ports for the educational drill.
+
 ## Delivery
 
 - Implement focused changes, preserve unrelated work and keep Linux and macOS instructions aligned in `docs/index.html`, `docs/macos.html` and the README. Preserve the platform-specific dependency markers and hApp compatibility when changing installation instructions.

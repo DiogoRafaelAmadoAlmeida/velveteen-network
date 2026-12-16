@@ -99,6 +99,7 @@ def create_contribution(
     network_parent_id: str | None = None,
     training_deadline: float | None = None,
     cancel: Event | None = None,
+    lesson=None, resume_dir: Path | None = None, report_step=None, before_sign=None,
 ) -> dict[str, Any]:
     output = output_dir.expanduser()
     if output.exists() or output.is_symlink():
@@ -135,7 +136,7 @@ def create_contribution(
             or training_config.grad_clip <= 0 or training_config.grad_clip > 100):
         raise ValueError("contribution learning rate, gradient clip, or weight decay exceeds protocol limits")
 
-    dataset = load_prepared_dataset(dataset_dir)
+    dataset = lesson[0] if lesson is not None else load_prepared_dataset(dataset_dir)
     sample_count = len(dataset.train_documents)
     if sample_count < 1 or sample_count > MAX_SAMPLE_COUNT:
         raise ValueError(f"contribution sample count must be between 1 and {MAX_SAMPLE_COUNT}")
@@ -182,16 +183,28 @@ def create_contribution(
         raise ValueError("dataset license must be a non-empty string of at most 200 characters")
 
     with tempfile.TemporaryDirectory(prefix="velveteen-contribution-") as temporary:
+        run_dir = resume_dir or Path(temporary) / "run"
+        resume = (run_dir / "latest.json").is_file()
         trainer = Trainer(
             model=model,
             dataset=dataset,
             tokenizer=tokenizer,
-            run_dir=Path(temporary) / "run",
+            run_dir=run_dir,
             training_config=training_config,
-            resume=False,
+            resume=resume, lesson_windows=lesson[1] if lesson is not None else None, report_step=report_step,
+            rotate_scratch=resume_dir is not None,
         )
-        trainer.parent_checkpoint_ids = [str(parent_checkpoint_id)]
-        result = trainer.run(deadline=training_deadline, cancel=cancel)
+        if not resume:
+            trainer.parent_checkpoint_ids = [str(parent_checkpoint_id)]
+        try:
+            result = trainer.run(deadline=training_deadline, cancel=cancel)
+        except (InterruptedError, TimeoutError):
+            if resume_dir and trainer.global_step and trainer.last_saved_step != trainer.global_step:
+                trainer.metrics["tokens_processed_total"] = trainer.cumulative_tokens_processed
+                if trainer.global_step == trainer.config.steps:
+                    trainer._record_metrics(0.0)
+                trainer._save()
+            raise
         if int(result["step"]) != training_config.steps:
             raise ValueError("contribution training ended before the configured step count")
         trained_state = trainer.model.state_dict()
@@ -200,6 +213,10 @@ def create_contribution(
             for name in sorted(base_state)
         }
         update_norm = _global_l2_norm(updates)
+        if before_sign is not None:
+            before_sign(updates, update_norm)
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("local training stopped before signing")
         local_steps = int(result["step"])
         training_tokens = planned_training_tokens
         raw_metrics = result.get("metrics", {})
@@ -522,11 +539,30 @@ def evaluate_individual(base_run: Path, bundle: Path, parent: str, datasets: lis
     holdouts = [load_prepared_dataset(path) for path in datasets]
     if verified.manifest["dataset_id"] in {item.manifest["dataset_id"] for item in holdouts}:
         raise ValueError("contribution training dataset overlaps the evaluation policy")
-    before = [_validation_loss(model, data, tokenizer) for data in holdouts]
-    model.load_state_dict({name: (value.double() + verified.updates[name].double()).to(value.dtype)
+    return _score_delta(model, tokenizer, verified.updates, holdouts, minimum)
+
+
+def evaluate_local_delta(base_run, updates, datasets, minimum, cancel):
+    _, metadata = read_checkpoint_metadata(base_run)
+    tokenizer = ByteBPETokenizer.load(base_run / "tokenizer.json")
+    model = VelveteenLM(ModelConfig.from_dict(metadata["model_config"])).cpu()
+    load_checkpoint(base_run, model, expected_tokenizer_id=tokenizer.tokenizer_id)
+    return _score_delta(model, tokenizer, updates, datasets, minimum, cancel)
+
+
+def _score_delta(model, tokenizer, updates, holdouts, minimum, cancel=None):
+    state = model.state_dict()
+    before = []
+    for data in holdouts:
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError
+        before.append(_validation_loss(model, data, tokenizer))
+    model.load_state_dict({name: (value.double() + updates[name].double()).to(value.dtype)
                            for name, value in state.items()})
     results = []
     for index, data in enumerate(holdouts):
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError
         after = _validation_loss(model, data, tokenizer)
         if not math.isfinite(before[index]) or not math.isfinite(after) or before[index] - after < (minimum if index == 0 else 0):
             raise ValueError(f"individual holdout {index + 1} rejected update: {before[index]:.7f} -> {after:.7f}")

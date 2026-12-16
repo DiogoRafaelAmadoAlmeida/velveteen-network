@@ -47,7 +47,7 @@
             <p class="eyebrow"><span class="eyebrow-line"></span> A DECENTRALIZED LANGUAGE MODEL EXPERIMENT</p>
             <h1>Velveteen Network</h1>
             <p class="intro-copy">Send a prompt to your local Velveteen checkpoint and watch it continue the text.</p>
-            <div class="research-note"><span class="note-mark" aria-hidden="true">i</span><p><strong>Early research build.</strong> The seed model was trained briefly on a tiny fixture and is not chat fine-tuned. Replies may be incoherent. Each turn is generated on this machine from the recent transcript.</p></div>
+            <div class="research-note"><span class="note-mark" aria-hidden="true">i</span><p><strong>Early research build.</strong> This small model is still learning language. Replies may be incoherent. Each turn is generated on this machine from the recent transcript.</p></div>
           </section>
 
           <section class="contribution-panel" aria-labelledby="contribution-title">
@@ -60,7 +60,12 @@
               <label class="share-consent"><input id="share-consent" type="checkbox"><span>I agree to share signed model updates and public training metadata after each completed round. Updates may reveal information about the local training data.</span></label>
               <button class="training-button" id="training-button" type="button" disabled><span>Train Velveteen now</span><span aria-hidden="true">↗</span></button>
             </div>
+            <p id="continuous-note" hidden>Training continues after you close this tab and resumes when the peer service restarts. Stop here at any time. Your chats stay private.</p>
             <p class="contribution-status" id="contribution-status" role="status" aria-live="polite">Connect a local Holochain app and configure a prepared dataset to enable training.</p>
+            <section id="education-live" hidden aria-label="Continuous education">
+              <div id="education-overview"></div>
+              <details><summary>Training activity and retention</summary><dl id="education-details"></dl></details>
+            </section>
             <div class="join-action-row" id="learning-row" hidden>
               <p id="learning-status" role="status"></p>
               <button class="connect-button" id="learning-toggle" type="button" disabled>Pause learning</button>

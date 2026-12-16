@@ -338,9 +338,15 @@ async function dispatch(cellId, input) {
           manifest_json: toRustByteVector(manifestBytes),
         },
       });
+      const start = performance.now();
       for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
         const remaining = size - chunkIndex * TRANSFER_CHUNK_BYTES;
         const chunk = Buffer.alloc(Math.min(TRANSFER_CHUNK_BYTES, remaining));
+        if (input.bytes_per_second > 0) {
+          const sent = chunkIndex * TRANSFER_CHUNK_BYTES + chunk.length;
+          const delay = 1000 * sent / input.bytes_per_second - (performance.now() - start);
+          if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        }
         let offset = 0;
         while (offset < chunk.length) {
           const count = readSync(updateFd, chunk, offset, chunk.length - offset, null);

@@ -1,0 +1,118 @@
+{
+  "offline_practice_stage": 4,
+  "seed": {
+    "version": 1,
+    "architecture": {
+      "vocab_size": 2048,
+      "context_length": 128,
+      "d_model": 256,
+      "n_layers": 6,
+      "n_heads": 4,
+      "ff_multiplier": 4,
+      "dropout": 0.0,
+      "rope_base": 10000.0,
+      "architecture_version": "velveteen-decoder-v1"
+    },
+    "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+    "weight_hash": "sha256:5bda7218eba503d8f02f14d5d0f8d163636af8948155d518a5f37b8b2848b52a",
+    "parent_model_id": null,
+    "model_id": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+    "checkpoint_id": "sha256:3aab583ccb16944b43d0ee4f0c7b9830e6f2fbf42f3173bbb801b2dedb7c71f8"
+  },
+  "configuration": {
+    "steps": 100,
+    "batch_size": 2,
+    "gradient_accumulation": 1,
+    "learning_rate": 5e-05,
+    "min_lr_ratio": 0.1,
+    "warmup_steps": 2,
+    "weight_decay": 0.01,
+    "grad_clip": 0.5,
+    "eval_interval": 100,
+    "eval_batches": 4,
+    "checkpoint_interval": 100,
+    "seed": 17,
+    "num_threads": 1
+  },
+  "before": {
+    "bits_per_byte": {
+      "Alice's Adventures in Wonderland": 2.8016480189781108,
+      "The Wonderful Wizard of Oz": 3.2797573305273127,
+      "Original Velveteen reading evaluation v1": 2.5020240105290523,
+      "Original Velveteen knowledge evaluation v1": 2.5179419971998183
+    },
+    "correct_by_metric": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "after": {
+    "bits_per_byte": {
+      "Alice's Adventures in Wonderland": 2.7725721656643225,
+      "The Wonderful Wizard of Oz": 3.2633699919315737,
+      "Original Velveteen reading evaluation v1": 2.4640543178443424,
+      "Original Velveteen knowledge evaluation v1": 2.48616871406517
+    },
+    "correct_by_metric": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "input_tokens": 25600,
+  "target_tokens": 18746,
+  "unique_sources_sampled": 147,
+  "shard_sources_available": 159,
+  "training_seconds": 80.80317875603214,
+  "elapsed_seconds": 241.0847339478787,
+  "process_rss_mib": 447.9765625,
+  "cpu_percent": 68.71524346351457,
+  "candidate": {
+    "version": 1,
+    "architecture": {
+      "vocab_size": 2048,
+      "context_length": 128,
+      "d_model": 256,
+      "n_layers": 6,
+      "n_heads": 4,
+      "ff_multiplier": 4,
+      "dropout": 0.0,
+      "rope_base": 10000.0,
+      "architecture_version": "velveteen-decoder-v1"
+    },
+    "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+    "weight_hash": "sha256:b997c8b4adb0323632f156d34e88a47097255e299045e2c72f3286386ba29f08",
+    "parent_model_id": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+    "model_id": "sha256:f58d266ea2bd47fb368924285987206dbc89ca490321ee4917e8ffbd61bee97e",
+    "checkpoint_id": "sha256:1d7094cc0492dcd508d9587ce00dc53b0752d6ce5d931d6bc91eeb6377810790"
+  },
+  "evaluation_targets": [
+    1000000,
+    10000000,
+    50000000,
+    100000000
+  ]
+}

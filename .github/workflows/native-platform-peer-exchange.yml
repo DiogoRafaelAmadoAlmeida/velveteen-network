@@ -83,6 +83,16 @@ jobs:
           .venv/bin/python -m compileall -q src/velveteen scripts/language
           .venv/bin/python -m velveteen.cli curriculum list >/dev/null
           node --check src/velveteen/static/dashboard.js
+          node --check holochain/client/bridge.mjs
+          node --check holochain/client/check-apps.mjs
+
+      - name: Verify educational onboarding and installed curriculum on both platforms
+        run: |
+          .venv/bin/python -m velveteen peer run --help | grep -- --education-cache
+          .venv/bin/python -c 'from velveteen.education import CATALOG; assert len(CATALOG["lessons"]) == 7'
+          .venv/bin/python scripts/language/education_material.py artifacts/education-evaluation
+          .venv/bin/python scripts/ci/verify_education_evidence.py
+          .venv/bin/python -m pytest tests/test_education_onboarding.py tests/test_continuous_education.py
 
       - name: Run unit tests including the native Apple Silicon check
         run: .venv/bin/python -m pytest

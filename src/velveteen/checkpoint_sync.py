@@ -58,7 +58,8 @@ def _verified_run(run: Path, manifest: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("invalid checkpoint Safetensors data") from exc
     if any(identity[key] != manifest[key] for key in (*IDENTITY_FIELDS, "model_id")):
         raise ValueError("checkpoint weights do not match the approved generation")
-    return {**identity, "run": str(run.resolve()), "generation": manifest["generation"]}
+    return {**identity, "run": str(run.resolve()), "generation": manifest["generation"],
+            **({"education": manifest["education"]} if "education" in manifest else {})}
 
 
 def _inventory(files: dict[str, Any], limit: int) -> int:
@@ -132,7 +133,7 @@ class CheckpointSync:
 
     def _status(self, status: str, **fields: Any) -> None:
         _durable_json(self.registry.path.with_suffix(".sync-status.json"), {
-            "status": status, "participant_role": self.participant_role, "serves_checkpoints": self.provide,
+            "status": status, "at": time.time(), "participant_role": self.participant_role, "serves_checkpoints": self.provide,
             "last_successful_sync": self.last_sync, "last_sync_model_id": self.last_sync_model,
             "duration_seconds": self.sync_seconds,
             "transferred_bytes": self.transferred_bytes, "available_providers": self.available_providers,
@@ -140,7 +141,7 @@ class CheckpointSync:
         })
 
     def status_error(self, exc: Exception) -> None:
-        self._status("error", message=str(exc)[:300])
+        self._status("error", message=str(exc)[:300], needs_attention=isinstance(exc, (ValueError, PermissionError)))
 
     def _usage(self) -> int:
         return sum(path.stat().st_size for path in self.directory.rglob("*") if path.is_file())
@@ -499,6 +500,8 @@ def contribute_current(client: Any, registry: ActiveModelRegistry, policy: SyncP
     from .federation import create_contribution
     from .peer_transport import peer_registration_status, publish_contribution_bundle
 
+    if policy.education or registry.path.with_suffix(".learner.json").is_file():
+        raise ValueError("use the enrolled dashboard learner for this registry")
     profile = peer_registration_status(identity_path=identity, holochain=client)
     if profile["status"] != "connected":
         raise ValueError("register this signing identity with the conductor first")

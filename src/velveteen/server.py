@@ -257,6 +257,7 @@ class ContributionService:
         self._join_job: dict[str, Any] = {"status": "idle"}
         self._peer_status: dict[str, Any] | None = None
         self._peer_status_at = 0.0
+        self._checking_peer = False
 
     def _client(self) -> Any:
         from .holochain_bridge import HolochainClient
@@ -353,14 +354,54 @@ class ContributionService:
             self._peer_status_at = time.monotonic()
             return dict(status)
 
+    def _managed_peer_status(self):
+        # Never strand the stop control behind a slow conductor RPC.
+        def refresh():
+            try:
+                self.peer_status(refresh=True)
+            finally:
+                with self._lock:
+                    self._checking_peer = False
+
+        with self._lock:
+            stale = self._peer_status is None or time.monotonic() - self._peer_status_at >= 30
+            if stale and not self._checking_peer:
+                self._checking_peer = True
+                threading.Thread(target=refresh, daemon=True, name="velveteen-peer-check").start()
+            return dict(self._peer_status or {"status": "checking"})
+
+    @property
+    def learner(self):
+        if self.model_registry:
+            from .learning_control import LearningControl
+            control = LearningControl(self.model_registry.path)
+            if control.registration.is_file():
+                return control
+        return None
+
+    def _learning_request(self, control, enabled, job_id=None):
+        from .identity import load_identity, public_key_bytes
+        if enabled and self.peer_status(refresh=True)["status"] != "connected":
+            raise RequestError(409, "not_enrolled", "Connect this enrolled Holochain identity first.")
+        try:
+            # The current session ID can still stop a learner if its identity file became unavailable.
+            agent = (agent_id_from_public_key(public_key_bytes(load_identity(self.identity_path)))
+                     if enabled else control.current().get("agent"))
+            return control.set(enabled, agent, job_id)
+        except (ValueError, OSError) as exc:
+            raise RequestError(409, "learner_state", str(exc)) from exc
+
     def status(self) -> dict[str, Any]:
         with self._lock:
             job = dict(self._job)
             join_job = dict(self._join_job)
+        control = self.learner
+        if control:
+            job = control.job()
         return {
             "configured": True,
-            "enabled": self.dataset_dir is not None,
-            "peer": self.peer_status(),
+            "enabled": job["worker_online"] if control else self.dataset_dir is not None,
+            "peer": self._managed_peer_status() if control else self.peer_status(),
             "join": join_job,
             "job": job,
         }
@@ -379,6 +420,8 @@ class ContributionService:
             return dict(self._join_job)
 
     def disconnect(self) -> dict[str, Any]:
+        if self.learner and self.learner.job()["status"] == "running":
+            raise RequestError(409, "holochain_busy", "Stop training before disconnecting.")
         with self._lock:
             if self._join_job.get("status") in {"queued", "running"} or self._job.get("status") in {"queued", "running"}:
                 raise RequestError(409, "holochain_busy", "Wait for the current connection or training job to finish.")
@@ -465,9 +508,12 @@ class ContributionService:
             self._join_job.update(values)
 
     def start(self) -> dict[str, Any]:
+        if control := self.learner:
+            return self._learning_request(control, True)
         if self.dataset_dir is None:
             raise RequestError(503, "training_not_configured", "Start the dashboard with a prepared local dataset to enable training.")
-        if self.model_registry and self.model_registry.path.with_suffix(".sync-status.json").exists():
+        if self.model_registry and (self.model_registry.path.with_suffix(".sync-status.json").exists()
+                                    or (self.model_registry.path.is_file() and self.model_registry.read().get("education_policy"))):
             raise RequestError(409, "use_learner", "Use the configured autonomous learner for this registry.")
         with self._lock:
             if self._join_job.get("action") == "disconnect" and self._join_job.get("status") == "running":
@@ -490,6 +536,8 @@ class ContributionService:
         return queued
 
     def stop(self, job_id: str) -> dict[str, Any]:
+        if control := self.learner:
+            return self._learning_request(control, False, job_id)
         with self._lock:
             if self._job.get("id") != job_id or self._job.get("status") not in {"queued", "running"}:
                 raise RequestError(409, "training_not_stoppable", "This training session is no longer active.")
@@ -550,6 +598,20 @@ class ContributionService:
         }
 
     def _run(self, job_id: str, cancel: threading.Event) -> None:
+        if not self.model_registry:
+            return self._run_local(job_id, cancel)
+        from .learning_control import LearningControl, exclusive
+        control = LearningControl(self.model_registry.path)
+        try:
+            with exclusive(control.owner):
+                if control.registration.exists() or self.model_registry.path.with_suffix(".sync-status.json").exists():
+                    self._set_job(job_id, status="failed", message="Use the registered peer learner.")
+                    return
+                self._run_local(job_id, cancel)
+        except BlockingIOError:
+            self._set_job(job_id, status="failed", message="Another learner already owns this registry.")
+
+    def _run_local(self, job_id: str, cancel: threading.Event) -> None:
         try:
             from .federation import create_contribution
             from .peer_transport import peer_registration_status, publish_contribution_bundle
@@ -590,7 +652,7 @@ class ContributionService:
                     base_run=base_run,
                     identity_path=self.identity_path,
                     share_dir=self.shared_dir,
-                    holochain=client,
+                    holochain=client, cancel=cancel,
                 )
                 next_round = time.monotonic() + TRAINING_ROUND_INTERVAL
                 self._set_job(
@@ -877,17 +939,33 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError, json.JSONDecodeError):
                 curriculum = {"status": "unavailable"}
         active_generation = None
+        education = None
         registry = self.server.model_registry
         if registry is not None:
             try:
-                active = registry.read()["active"]
+                state = registry.read()
+                active = state["active"]
+                if root is None and state.get("education_policy"):
+                    from .education import dashboard_progress
+                    education = dashboard_progress(state)
+                    education["series"] = []
+                    for event in state["history"]:
+                        if (event["action"] not in {"activate", "synchronize"}
+                                or event["model"]["generation"] > active["generation"]):
+                            continue
+                        losses = event["approvals"][0]["losses"]
+                        if not education["series"]:
+                            education["series"].append([0, [r["parent_loss"] for r in losses]])
+                        education["series"].append([event["model"]["generation"],
+                                                    [r["candidate_loss"] for r in losses]])
+                    education["series"] = education["series"][-100:]
                 active_generation = {"generation": active.get("generation"), "model_id": active.get("model_id"),
                                     "checkpoint_id": active.get("checkpoint_id")}
             except (OSError, ValueError, KeyError, TypeError):
                 active_generation = None
         if root is None:
             return {"configured": False, "snapshots": [], "network": self._network_status(),
-                    "active_generation": active_generation, "curriculum": curriculum}
+                    "active_generation": active_generation, "curriculum": curriculum, "education": education}
         try:
             root.lstat()
             if not root.is_dir() or root.is_symlink():
@@ -1027,7 +1105,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 },
                 "training_available": (
                     self.server.contribution_service is not None
-                    and self.server.contribution_service.dataset_dir is not None
+                    and (self.server.contribution_service.dataset_dir is not None or self.server.contribution_service.learner is not None)
                 ),
             })
             return
@@ -1048,7 +1126,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "network": self._network_status(),
                 "training_available": (
                     self.server.contribution_service is not None
-                    and self.server.contribution_service.dataset_dir is not None
+                    and (self.server.contribution_service.dataset_dir is not None or self.server.contribution_service.learner is not None)
                 ),
                 "model": {
                     "architecture": runtime.model.config.architecture_version,
@@ -1082,7 +1160,11 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 pass
             self._send_json(200, {
                 "configured": True,
-                "paused": registry.path.with_suffix(".paused").exists(),
+                "managed": registry.path.with_suffix(".learner.json").is_file(),
+                "education": bool(state.get("education_policy")) and self.server.language_progress_dir is None,
+                "paused": (self.server.contribution_service.learner.is_set()
+                           if self.server.contribution_service and self.server.contribution_service.learner
+                           else registry.path.with_suffix(".paused").exists()),
                 "worker": worker,
                 "synchronization": synchronization,
                 "network": self._network_status(),
@@ -1257,6 +1339,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 registry = self.server.model_registry
                 if registry is None:
                     raise RequestError(409, "learning_unconfigured", "Configure an active model registry first.")
+                if registry.path.with_suffix(".learner.json").is_file():
+                    raise RequestError(409, "use_learner", "Use the training button and sharing consent.")
                 paused = body.get("paused")
                 if not isinstance(paused, bool):
                     raise RequestError(400, "invalid_setting", "Specify whether to pause learning.")
