@@ -235,7 +235,8 @@ function committeeDetails(job, network, number) {
   }
   if (approved) {
     rows.push(
-      ["Last approved reduction", number(stats.completed_groups) + " groups · level " + number(stats.aggregation_level)],
+      ["Last approved reduction", number(stats.completed_groups) + " groups · " +
+        (stats.prefix_reduction ? "certified prefix tree" : "level " + number(stats.aggregation_level))],
       ["Incorporated in V" + stats.generation, number(stats.incorporated_total)],
     );
   }
@@ -757,7 +758,8 @@ async function refreshLearning() {
       const details = [`Generation ${event.generation} · ${event.model_id}${value == null ? "" : ` · loss ${value.toFixed(6)}`}`];
       if (event.parent_model_id) details.push(`Parent ${event.parent_model_id}`);
       if (event.action === "committee") {
-        details.push(event.included_groups + " groups · reduction level " + event.level + " · " +
+        const method = event.level == null ? "certified prefix tree" : "reduction level " + event.level;
+        details.push(event.included_groups + " groups · " + method + " · " +
           event.incorporated + " incorporated contributions",
           "Verified signatures · root " + event.root_votes + " · final " + event.final_votes +
           " of " + data.panel_size + " (" + data.quorum + " required)");

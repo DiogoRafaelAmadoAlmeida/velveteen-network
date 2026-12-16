@@ -99,7 +99,8 @@ def dashboard_progress(state, *, with_series=False):
             if model["generation"] > active["generation"]:
                 continue
             evidence, losses = model["education"], model["losses"]
-            extra.update(aggregation_level=model["root"]["level"],
+            extra.update(aggregation_level=model["root"].get("level"),
+                         prefix_reduction="allocation" in model["root"],
                          completed_groups=model["root"]["summary"]["groups"],
                          incorporated_total=evidence["count"])
         elif (not committee and event["action"] in {"activate", "synchronize"}

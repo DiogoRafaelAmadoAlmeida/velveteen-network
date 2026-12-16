@@ -27,7 +27,7 @@ from velveteen.parallel_reduction import depth, slot, FANOUT
 from velveteen.server import ContributionService, LocalHTTPServer
 
 
-def start_dashboard(channel, evaluation, alice, readers, stack, *, rehearsal=None):
+def start_dashboard(channel, evaluation, alice, readers, stack, *, rehearsal=None, manual_port=None):
     path = channel.root
     material = path/"material"
     material.mkdir(exist_ok=True)
@@ -46,12 +46,15 @@ def start_dashboard(channel, evaluation, alice, readers, stack, *, rehearsal=Non
                 admin_url=client.admin_url, app_url=client.app_url, token_file=client.token_path, role_name="velveteen",
                 output_dir=path/"unused", shared_dir=path/"shared", agent_name="parallel test",
                 steps=1,num_threads=1,model_registry=channel.registry)
-    web = LocalHTTPServer(rehearsal.dashboard_port if rehearsal else 0, None,
+    web = LocalHTTPServer(rehearsal.dashboard_port if rehearsal else manual_port or 0, None,
                           path/"network.json", service, channel.registry)
     stack.callback(web.server_close)
     threading.Thread(target=web.serve_forever, daemon=True).start()
     stack.callback(web.shutdown)
     node = SimpleNamespace(control=control, web=web)
+    if manual_port is not None:
+        print(f"Local training dashboard http://127.0.0.1:{web.server_port}", flush=True)
+        return learner, node
     assert not control.job()["enabled"]
     if rehearsal:
         stack.callback(stop_training, node)

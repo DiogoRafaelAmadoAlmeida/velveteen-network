@@ -1,0 +1,101 @@
+"""Loop behavior and adversarial receipts. No participant network is emulated here."""
+from copy import deepcopy
+from types import SimpleNamespace
+from threading import Event
+from unittest.mock import Mock
+
+import pytest
+
+from test_continuous_education import lab
+from test_open_registry import activate, generation, trial
+from velveteen import enrollment as en, open_training as ot
+from velveteen.open_registry import OpenRegistry
+
+
+def test_collection_intersection_requires_matching_independent_observations():
+    a, b = sorted(map(en.digest, ["a", "b"]))
+    grants = {a: "first", b: "second"}
+    panel = {"x", "y"}
+    records = {"x": ("cell1", [a, b]), "y": ("cell2", [b])}
+    assert ot.common_receipts(panel, grants, records) == {b}
+    for bad in ([a, a], [b, a], [en.digest("another")], [True], None):
+        with pytest.raises(ValueError):
+            ot.common_receipts(panel, grants, dict(records, x=("cell1", bad)))
+
+    book = {"assignments": {b: {"id": "task"}}}
+    evidence = [{"agent": a, "excluded": "outside certified collection"},
+                {"agent": b, "work": "task", "lease": grants[b], "id": en.digest("update")}]
+    row = {"inputs": en.digest(evidence)}
+    assert ot._admitted(book, grants, row, {"x": {}, "y": {"evidence": evidence}}) == {b: grants[b]}
+    for details in (evidence[1:], evidence[::-1], [evidence[0]]*2, [evidence[0], dict(evidence[1], lease="wrong")]):
+        with pytest.raises(ValueError):
+            ot._admitted(book, grants, {"inputs": en.digest(details)}, {"z": {"evidence": details}})
+
+
+def test_late_member_verifies_prefix_before_only_latest_pull_and_rejects_bad_signatures(trial, monkeypatch):
+    t = trial
+    records = []
+    for _ in range(2):
+        generation_result = generation(t, t.multi)
+        records.append(activate(t, generation_result))
+    new = OpenRegistry(t.tmp_path/"new.json", t.network, t.charter, t.approvals)
+    received, requests = [], []
+    def pull(history, providers, local):
+        assert len(history) == 2 and providers == ["reachable"] and local is None
+        received.append(history[-1]["manifest"]["model_id"])
+        return new.install(generation_result.target, history)[1]
+    ch = SimpleNamespace(client=object(), network=t.network, registry=new, timeout=1, key="unused",
+                         check_consent=lambda: None, certified=lambda p, *_: p["generation"] < len(records),
+                         finalized=lambda p: (records[p["generation"]], ["reachable"]), inherit=pull)
+    monkeypatch.setattr(ot.admission, "request", lambda _, p, *args: requests.append(p["generation"]) or "proof")
+    saved = deepcopy(records[1])
+    records[1]["certificate"]["signatures"].pop()
+    records[1]["certificate"]["signatures"].pop()
+    with pytest.raises(ValueError):
+        ot.catch_up(ch)
+    assert not received and not requests and not new.path.exists()
+    records[1] = saved
+    assert ot.catch_up(ch)["generation"] == 2
+    assert ot.catch_up(ch)["generation"] == 2
+    assert received == [saved["manifest"]["model_id"]] and requests == [2]
+
+
+def test_continues_across_parents_until_stop_without_count_or_round_argument(monkeypatch):
+    control, submitted, installed = Event(), [], []
+    status = Mock()
+    learner = SimpleNamespace(control=control, cooldown=0, stats={}, _status=status)
+    current = {"generation": 0}
+    registry = SimpleNamespace(checked_training_state=lambda: {"active": dict(current), "history": []})
+    transfer = SimpleNamespace(received=0, finish_parent=Mock())
+    ch = SimpleNamespace(control=None, registry=registry, transfer=transfer,
+                         certified=lambda *_: False, finalized=lambda _: ({"manifest": {}}, []))
+    monkeypatch.setattr(ot, "offer", lambda *args: None)
+    monkeypatch.setattr(ot, "contribute", lambda _, parent, __: submitted.append(parent["generation"]))
+    monkeypatch.setattr(ot, "prune_approved", lambda *args: None)
+    def advance(*_):
+        current["generation"] += 1
+        return dict(current, education={"count": 100 + current["generation"]})
+    monkeypatch.setattr(ot, "inherit", advance)
+
+    def stop_after_observation(row, active, record):
+        installed.append(active["generation"])
+        if active["generation"] == 257:
+            control.set()
+
+    ot.learn(ch, learner, observed=stop_after_observation)
+    assert installed == list(range(1, 258)) and submitted == list(range(257))
+    assert transfer.finish_parent.call_count == 256
+    ot.learn(ch, learner)
+    assert len(submitted) == 257 and ch.control.is_set()
+
+
+def test_stop_prevents_binding_queries_and_publication(monkeypatch):
+    ch = object.__new__(ot.OpenChannel)
+    ch.control = Event()
+    ch.control.set()
+    ch.client = Mock()
+    with pytest.raises(InterruptedError):
+        ch.rows("unchecked")
+    with pytest.raises(InterruptedError):
+        ot.offer(ch, {}, SimpleNamespace(control=ch.control))
+    ch.client.call.assert_not_called()

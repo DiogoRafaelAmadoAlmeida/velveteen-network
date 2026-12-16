@@ -149,6 +149,12 @@ class CheckpointSync:
     def _usage(self) -> int:
         return sum(path.stat().st_size for path in self.directory.rglob("*") if path.is_file())
 
+    def _permitted(self, sender: str, target: str, kind: str, payload: str) -> bool:
+        return sender in self.authorized
+
+    def _available(self, sender: str, target: str, kind: str, payload: str) -> dict | None:
+        return self.served.get(target)
+
     def handle(self, event: dict[str, Any]) -> None:
         try:
             sender, message = event["from_agent"], event["message"]
@@ -162,8 +168,8 @@ class CheckpointSync:
                         128 * 1024 if kind == "inventory_response" else 350 * 1024
                     ):
                         pending[3].put_nowait(payload)
-            elif (self.provide and sender in self.authorized and kind in {"inventory", "chunk_request"}
-                  and len(payload) <= 256):
+            elif (self.provide and kind in {"inventory", "chunk_request"} and len(payload) <= 256
+                  and self._permitted(sender, target, kind, payload)):
                 self.requests.put_nowait((sender, message))
         except (KeyError, TypeError, queue.Full):
             return
@@ -181,7 +187,7 @@ class CheckpointSync:
                     continue
                 try:
                     target = message["model_id"]
-                    available = self.served.get(target)
+                    available = self._available(sender, target, message["kind"], message["payload"])
                     payload = ""
                     if available is not None:
                         if message["kind"] == "inventory":

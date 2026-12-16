@@ -1016,9 +1016,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             rows.append({"action": "committee", "generation": manifest["generation"],
                          "model_id": manifest["model_id"], "parent_model_id": manifest["parent_model_id"],
                          "weight_hash": manifest["weight_hash"], "losses": [manifest["losses"]],
-                         "included_groups": root["summary"]["groups"], "level": root["level"],
+                         "included_groups": root["summary"]["groups"], "level": root.get("level"),
                          "incorporated": manifest["education"]["count"],
-                         "root_votes": len(record["root_certificate"]["signatures"]),
+                         "root_votes": len((record["root_certificate"]["proof"] if "allocation" in root
+                                            else record["root_certificate"])["signatures"]),
                          "final_votes": len(record["certificate"]["signatures"])})
         return rows
 

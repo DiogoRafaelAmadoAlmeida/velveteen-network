@@ -1,0 +1,553 @@
+"""One independently operated participant in a prefix-certified learning network.
+
+Only signed Holochain records and authenticated native pulls cross this boundary.
+The rotating proposer can delay or omit work, but cannot approve any allocation,
+update, reduction or successor alone.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from itertools import chain
+from pathlib import Path
+
+from safetensors.torch import save_file
+
+from . import coordination, enrollment as en, open_admission as admission, scheduling
+from .checkpoint_sync import _durable_json
+from .dataset import canonical_json
+from .generations import _id
+from .open_registry import OPEN_RULES, OpenRegistry, candidate, verify_manifest
+from .open_schedule import books, fold
+from .open_transfer import OpenTransfer
+from .parallel_network import Channel, wait_for
+from .parallel_reduction import Reduction, slot
+from .prefix_exchange import PrefixExchange
+from .prefix_reduction import PrefixMetadata, PrefixReduction, plan_slot, result_slot
+
+PLAN = "open-plan-v1"
+
+
+class OpenChannel(Channel):
+    transfer_type = OpenTransfer
+    verify_final = staticmethod(verify_manifest)
+
+    def __init__(self, client, key, registry, **kwargs):
+        if not isinstance(registry, OpenRegistry) or registry.charter["rules"] != OPEN_RULES:
+            raise ValueError("explicit open training authority required")
+        admission._check_policy(registry.education)
+        super().__init__(client, key, registry, **kwargs)
+        self.transfer.set_ticket(self.agent)
+        self.transfer.set_verifier(self._checkpoint_member)
+        self.control = None
+
+    def _checkpoint_member(self, sender, target, ticket):
+        # The short inventory ticket is a lookup hint, never a bearer credential.
+        if not _id(ticket):
+            return False
+        active = self.registry.read()["active"]
+        if active["model_id"] != target:
+            return False
+        if coordination.profiles_by_id(self.client, [ticket]).get(ticket, {}).get("holochain_agent_pubkey") != sender:
+            return False
+        if ticket in self.auth.charter["eligible"]:
+            return True
+        policy = self.network.education
+        proof = en.fetch(self.client, policy, ticket, active["generation"])
+        if not proof:
+            return False
+        en.verify(policy, ticket, active["generation"], proof)
+        return True
+
+    def check_consent(self):
+        if self.control is not None and self.control.is_set():
+            raise InterruptedError("learning stopped")
+
+    def rows(self, *parts):
+        self.check_consent()
+        return super().rows(*parts)
+
+    def put(self, value, *parts, cancel=None):
+        super().put(value, *parts, cancel=cancel)
+        # A local publication must have succeeded first. Nothing in this
+        # bounded response cache has independent voting authority.
+        self.transfer.remember_control(self.address(*parts), value)
+
+    def _records(self, sources, *parts):
+        rows = self.rows(*parts)
+        if not self.transfer.listener:
+            return rows
+        seen = {author for author, _ in rows}
+        address = self.address(*parts)
+        for agent in sorted(set(sources) - {self.agent}):
+            self.check_consent()
+            peer = self.bindings[agent]
+            if peer in seen:
+                continue
+            value = self.transfer.control_hint(self.client, peer, address)
+            if value is not None:
+                rows.append((peer, value))
+        return rows
+
+    def forget_page(self):
+        keep = set(self.auth.charter["eligible"]) | {self.agent}
+        self.bindings = {k: v for k, v in self.bindings.items() if k in keep}
+
+
+def _visible(query):
+    try:
+        return query()
+    except admission.Pending:
+        return None
+
+
+def _check_child(tree, layout, prefix, expected):
+    tree._end(layout)
+    if layout["prefix"] != prefix or expected is not None and en.digest(layout) != expected:
+        raise ValueError("layout outside the certified parent prefix")
+
+
+def _book(tree, proposal, layout):
+    book = scheduling.restore(proposal["spec"], [])
+    scheduling.check(book, tree.parent, tree.policy)
+    grants, spec = proposal["grants"], book["spec"]
+    if (spec["group_size"] != 3 or spec["reserve"] or spec["waiting"] or spec["batch"] != 2
+            or len(book["groups"]) != 1 or set(grants) != set(book["assignments"])
+            or set(grants).intersection(tree.auth.charter["eligible"])
+            or set(grants).intersection(tree.policy["validators"] + tree.policy["issuers"])
+            or canonical_json(layout) != canonical_json(tree.layout(book))):
+        raise ValueError("invalid bounded allocation or conflicting lease holders")
+    for agent, proof in grants.items():
+        en.verify(tree.policy, agent, tree.parent["generation"], proof)
+    return book, grants
+
+
+class Allocation:
+    """A signed root points to immutable proposals. Only quorum-certified paths can train."""
+
+    def __init__(self, channel, parent):
+        self.ch, self.parent = channel, parent
+        self.tree = PrefixMetadata(channel.auth, parent)
+        self.proposer = channel.auth.panel(parent, *plan_slot(""))[0]
+        self.ch.resolve([self.proposer])
+
+    def _sweep(self):
+        return admission.offer_pages(self.ch.client, self.parent, self.tree.policy)
+
+    def propose(self, *, minimum=2, lead=30, page_size=3):
+        if self.ch.agent != self.proposer or not 1 <= page_size <= 3 or minimum < 2:
+            raise ValueError("invalid proposer or local collection settings")
+        folder = self.ch.root / "proposals"
+        folder.mkdir(parents=True, exist_ok=True)
+        pinned = folder / (self.parent["model_id"][7:] + ".json")
+
+        def collect():
+            # No population list or global disk spool. Complete a read-only
+            # sweep before publishing bounded proposals under content keys.
+            if sum(len(page) for _, page in self._sweep()) < minimum:
+                return None
+
+            def publish(layout, **page):
+                if layout["prefix"]:
+                    self.ch.send(dict(layout=layout, **page), PLAN, self.parent["model_id"], en.digest(layout))
+                return layout
+
+            def leaves():
+                pages = iter(self._sweep())
+                first = next(pages, None)
+                if first is None:
+                    raise admission.Pending("capacity sweep temporarily unavailable")
+                stream = books(self.parent, self.tree.policy, chain([first], pages),
+                               start=int(time.time())+lead, page_size=page_size, lease_seconds=600)
+                for book, grants in stream:
+                    layout = self.tree.layout(book)
+                    yield layout["prefix"], publish(layout, spec=book["spec"], grants=grants)
+
+            # A pending sweep can leave unreferenced children. It cannot
+            # publish a root or change the issuer's already durable decision.
+            root = fold(leaves(), lambda p, children: publish(self.tree.branch(p, list(children.values()))))
+            return root if root["assigned"] >= minimum else None
+
+        if not pinned.exists():
+            layout = wait_for("eligible capacity", lambda: _visible(collect), self.ch.timeout, interval=3)
+            _durable_json(pinned, layout)
+        layout = json.loads(pinned.read_text())
+        _check_child(self.tree, layout, "", None)
+        self.ch.send(dict(layout=layout), PLAN, self.parent["model_id"], "")
+        return layout
+
+    def proposal(self, prefix, expected=None):
+        def read():
+            return self.ch.messages(PLAN, self.parent["model_id"], expected if prefix else "",
+                                    sources=(self.proposer,)).get(self.proposer)
+        _, value = wait_for("proposed prefix " + prefix, read, self.ch.timeout)
+        _check_child(self.tree, value["layout"], prefix, expected)
+        return value
+
+    def certify(self, prefix="", expected=None):
+        ch, parent = self.ch, self.parent
+        value = self.proposal(prefix, expected)
+        layout = value["layout"]
+        position = plan_slot(prefix)
+        assigned = ch.agent in ch.auth.panel(parent, *position)
+        if layout["children"]:
+            children = [self.certify(k, v) for k, v in sorted(layout["children"].items())]
+            if canonical_json(self.tree.branch(prefix, children)) != canonical_json(layout):
+                raise ValueError("inconsistent certified sibling reservations")
+        else:
+            book, grants = _book(self.tree, value, layout)
+            if assigned:
+                for agent, lease in grants.items():
+                    offer = dict(lease=lease, steps=book["spec"]["capacities"][agent])
+                    wait_for("signed capacity", lambda: _visible(lambda: admission.verify_offer(
+                        ch.client, parent, self.tree.policy, agent, offer)), ch.timeout)
+            # A checkpoint provider may serve this verified page without a
+            # global profile query. Other eligible joiners use a native ticket.
+            if assigned and ch.agent in ch.auth.panel(parent, "final", 0):
+                ch.transfer.allow_checkpoint(ch.resolve(grants))
+            ch.forget_page()
+        if assigned:
+            ch.decide(parent, *position, layout)
+        approved, _, _ = ch.await_certificate(parent, *position)
+        _check_child(self.tree, approved, prefix, en.digest(layout))
+        return approved
+
+    def mine(self):
+        """A trainer reads one path and one leaf, irrespective of total population."""
+        prefix, expected = "", None
+        while True:
+            layout, _, _ = self.ch.await_certificate(self.parent, *plan_slot(prefix))
+            _check_child(self.tree, layout, prefix, expected)
+            if not layout["children"]:
+                book, grants = _book(self.tree, self.proposal(prefix, en.digest(layout)), layout)
+                return (book, grants[self.ch.agent]) if self.ch.agent in grants else None
+            prefix = self.ch.agent[7:8+len(prefix)]
+            expected = layout["children"].get(prefix)
+            if expected is None:
+                return None
+
+
+def _admitted(book, grants, row, sources):
+    """Recover the certified subset, including explicit holes, from a matching receipt."""
+    for vote in sources.values():
+        receipts = vote.get("evidence")
+        if not isinstance(receipts, list) or en.digest(receipts) != row["inputs"]:
+            continue
+        if [r["agent"] for r in receipts] != sorted(grants):
+            raise ValueError("certified contributor list differs from the assignment")
+        admitted = {}
+        for receipt in receipts:
+            a = receipt["agent"]
+            if "id" in receipt:
+                if (receipt["work"] != book["assignments"][a]["id"] or receipt["lease"] != grants[a]
+                        or not _id(receipt["id"]) or "excluded" in receipt):
+                    raise ValueError("invalid admitted receipt")
+                admitted[a] = grants[a]
+            elif receipt != {"agent": a, "excluded": "outside certified collection"}:
+                raise ValueError("unexplained omission")
+        return admitted
+    raise ValueError("no matching page evidence")
+
+
+def common_receipts(panel, grants, observations):
+    subset = set(grants)
+    for agent in panel:
+        members = observations[agent][1]
+        if (not isinstance(members, list) or not all(_id(a) for a in members)
+                or members != sorted(set(members)) or not set(members) <= grants.keys()):
+            raise ValueError("invalid collection receipt")
+        subset.intersection_update(members)
+    return subset
+
+
+class Review:
+    """Visit in canonical postorder, holding at most one group of updates per worker."""
+
+    def __init__(self, allocation, evaluation):
+        self.allocation, self.ch, self.parent = allocation, allocation.ch, allocation.parent
+        self.red = Reduction(self.ch.auth, self.parent, evaluation)
+        self.tree = PrefixReduction(self.red)
+        self.exchange = PrefixExchange(self.ch, self.tree)
+        self.folder = self.ch.root / "reductions" / self.parent["model_id"][7:]
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.work = self.branches = self.pages = 0
+
+    def retire(self):
+        """Drop only local, recomputable sums for an already certified parent."""
+        state = self.ch.registry.checked_training_state()
+        if not any(r["manifest"]["parent_model_id"] == self.parent["model_id"] for r in state["history"]):
+            raise ValueError("cannot retire unfinished reductions")
+        for path in self.folder.glob("*.safetensors"):
+            if not path.is_symlink() and path.is_file():
+                path.unlink()
+        inbox = self.ch.root / "inbox" / self.parent["model_id"][7:]
+        for path in inbox.glob("*/update.safetensors"):
+            if not path.parent.is_symlink() and not path.is_symlink() and path.is_file():
+                path.unlink()
+        # Candidates are checkpoints. Protect the current and rollback runs,
+        # plus the recent advertised cache, including on an interrupted retry.
+        keep = self.ch.transfer.retention
+        if len(state["history"]) > keep:
+            old = state["history"][-keep-1]["manifest"]
+            protected = {Path(v["run"]).resolve() for v in (state["active"], state["previous"]) if v}
+            target = self.folder.parent / old["parent_model_id"][7:] / "candidate"
+            if (not target.is_symlink() and not target.parent.is_symlink() and target.is_dir()
+                    and target.resolve() not in protected):
+                self.ch.transfer.served.pop(old["model_id"], None)
+                shutil.rmtree(target)
+
+    def _save(self, total, name):
+        path = self.folder / (name + ".safetensors")
+        stage = path.with_suffix(".tmp")
+        save_file(total, str(stage))
+        stage.replace(path)
+        return path
+
+    def _collect(self, book, grants):
+        # Observe locally before expiry. Absence can only create an exclusion
+        # after the deadline, and two independent panels must agree on it.
+        ch, parent = self.ch, self.parent
+        end = book["spec"]["start"] + book["spec"]["lease_seconds"]
+        ch.resolve(grants)
+        received = {}
+        while len(received) < len(grants) and time.time() < end:
+            for a in sorted(grants.keys() - received.keys()):
+                if a in ch.messages("submission", parent["model_id"], a, sources=(a,)) and time.time() < end:
+                    received[a] = ch.receive_leaf(parent, book, grants[a], a)
+            if len(received) < len(grants):
+                time.sleep(1)
+        # A boundary delivery may be timely on only one independent clock.
+        # Agree on the intersection *before* locking irretractable work votes.
+        # Never accept a peer's timestamp in lieu of a local observation.
+        slot_id = slot(0, 0, book["spec"]["shard"])
+        panel = set(ch.auth.panel(parent, *slot_id))
+        ch.resolve(panel)
+        at = ("open-observed-v1", parent["model_id"], book["window"])
+        ch.send(sorted(received), *at)
+
+        def observed():
+            records = ch.messages(*at, sources=panel)
+            return records if panel <= records.keys() else None
+
+        observations = wait_for("independent collection receipts", observed, ch.timeout)
+        subset = common_receipts(panel, grants, observations)
+        return self.red.work(book, 0, {a: grants[a] for a in subset}, received.__getitem__)
+
+    def _leaf(self, layout, selected):
+        ch, parent, prefix = self.ch, self.parent, layout["prefix"]
+        work = slot(0, 0, prefix)
+        assigned = ch.agent in ch.auth.panel(parent, *work)
+        if not assigned and not selected:
+            return
+        book, grants = _book(self.tree, self.allocation.proposal(prefix, en.digest(layout)), layout)
+        if assigned:
+            total, result, evidence = self._collect(book, grants)
+            path = self._save(total, prefix+"-work")
+            readers = ch.resolve(ch.auth.panel(parent, *result_slot(layout)))
+            reference = ch.transfer.offer(path, readers)
+            ch.decide(parent, *work, result, reference=reference, evidence=evidence)
+            self.work += 1
+            ch.forget_page()
+            del total
+        if selected:
+            row, cert, sources = ch.await_certificate(parent, *work)
+            self.red.verify_node(row, cert, 0, 0)
+            admitted = _admitted(book, grants, row, sources)
+            _, _, values = ch._fetch_sum(row, cert, sources)
+            self.pages += 1
+            return self.tree.page(book, admitted, row, cert, values)
+
+    def visit(self, prefix="", expected=None):
+        ch, parent = self.ch, self.parent
+        layout, proof, _ = ch.await_certificate(parent, *plan_slot(prefix))
+        _check_child(self.tree, layout, prefix, expected)
+        position = result_slot(layout)
+        selected = ch.agent in ch.auth.panel(parent, *position)
+        if layout["children"]:
+            for key, commitment in sorted(layout["children"].items()):
+                self.visit(key, commitment)
+            if selected:
+                total, result = self.exchange.combine(layout, proof)
+                self.branches += 1
+        else:
+            outcome = self._leaf(layout, selected)
+            if selected:
+                total, result = outcome
+        if selected:
+            path = self._save(total, prefix or "root")
+            attachments = {}
+            if not prefix:
+                attachments["reference"] = ch.transfer.offer(path, ch.resolve(ch.auth.panel(parent, "final", 0)))
+            ch.decide(parent, *position, result, **attachments)
+            if prefix:
+                approved, certificate, _ = ch.await_certificate(parent, *position)
+                if en.digest(result) != en.digest(approved):
+                    raise ValueError("local reduction differs from certified sum")
+                self.exchange.publish(layout, proof, result, certificate, path)
+        if not prefix and ch.agent in ch.auth.panel(parent, "final", 0):
+            root, certificate, sources = ch.await_certificate(parent, *position)
+            self.tree.verify_metadata(layout, root, certificate)
+            try:
+                _, _, sums = ch._fetch_sum(root, certificate, sources)
+            except RuntimeError:
+                # The quorum may have completed before this reviewer. Follow
+                # only a fully verified successor and never sign unseen bytes.
+                if ch.certified(parent, "final", 0):
+                    return None
+                raise
+            evidence = dict(layout=layout, layout_proof=proof, proof=certificate)
+            target = self.folder / "candidate"
+            manifest = candidate(self.red, sums, root, evidence, target)
+            verify_manifest(ch.auth, parent, manifest, evidence)
+            ch.transfer._advertise(target, manifest)
+            ch.decide(parent, "final", 0, manifest, root_certificate=evidence)
+            return target
+
+
+def offer(ch, parent, learner):
+    ch.control = learner.control
+    ch.check_consent()
+    policy = ch.network.education
+    learner._status("enrollment")
+
+    def get():
+        ch.check_consent()
+        return _visible(lambda: admission.request(ch.client, parent, policy, ch.key))
+
+    proof = wait_for("membership quorum", get, ch.timeout, interval=3)
+    ch.check_consent()
+    scheduling.publish_offer(ch.client, parent, policy, ch.key, proof, learner.steps, control=learner.control)
+    learner._status("collecting")
+
+
+def contribute(ch, parent, learner):
+    ch.check_consent()
+    allocation = Allocation(ch, parent).mine()
+    if not allocation:
+        return {"waiting": True}
+    book, proof = allocation
+    task = book["assignments"][ch.agent]
+    while time.time() < task["start"]:
+        ch.check_consent()
+        time.sleep(min(.25, max(0, task["start"] - time.time())))
+    ch.check_consent()
+    result = {"prefix": book["spec"]["shard"], "work": task["id"]}
+
+    def publish(folder, signed):
+        ch.submission(parent, book, proof, folder, signed, learner.control)
+        result["contribution"] = signed["contribution_id"]
+
+    if time.time() < task["deadline"] and learner.parallel_lesson(book, proof, publish):
+        result.update({k: learner.stats[k] for k in ("first_step_ns", "last_step_ns", "step", "assigned_source")})
+    else:
+        ch.check_consent()
+        result["withheld"] = True
+    return result
+
+
+def inherit(ch, history, providers, local=None):
+    def attempt():
+        ch.check_consent()
+        try:
+            return ch.inherit(history, providers, local)
+        except RuntimeError as err:
+            if "no verified checkpoint provider" not in str(err):
+                raise
+    return wait_for("certified checkpoint", attempt, ch.timeout, interval=4)
+
+
+def learn(ch, learner, *, observed=lambda *args: None):
+    """Follow certified parents until local Stop. No participant count or round target."""
+    ch.control = learner.control
+    while not ch.control.is_set():
+        try:
+            state = ch.registry.checked_training_state()
+            parent, history = state["active"], state["history"]
+            if ch.certified(parent, "final", 0):
+                learner._status("awaiting_synchronization")
+                catch_up(ch)
+                continue
+            offer(ch, parent, learner)
+            row = contribute(ch, parent, learner)
+            record, providers = ch.finalized(parent)
+            history.append(record)
+            active = inherit(ch, history, providers)
+            learner.stats.update(committee="Finalized", incorporated_total=active["education"]["count"],
+                                 generation=active["generation"], received=ch.transfer.received)
+            learner._status("activated")
+            observed(row, active, record)
+            if ch.control.is_set():
+                break
+            ch.transfer.finish_parent()
+            prune_approved(ch, learner)
+            learner._status("cooldown")
+            until = time.monotonic() + learner.cooldown
+            while not ch.control.is_set() and time.monotonic() < until:
+                time.sleep(.25)
+        except InterruptedError:
+            if not ch.control.is_set():
+                raise
+        except (admission.Pending, TimeoutError):
+            if not ch.control.is_set():
+                learner._status("reconnecting")
+                time.sleep(1)
+
+
+def catch_up(ch):
+    """Reconstruct the signed prefix and pull only its most recent reachable checkpoint."""
+    state = ch.registry.checked_training_state() if ch.registry.path.exists() else None
+    history = list(state["history"]) if state else []
+    auth, parent = ch.registry.replay(history)
+    providers = []
+    while True:
+        ch.check_consent()
+        if not ch.certified(parent, "final", 0):
+            if history:
+                break
+            # A new device has no bootstrap weights and cannot train on V0.
+        record, providers = ch.finalized(parent)
+        parent = auth.accept(parent, record["manifest"], record["certificate"],
+                             lambda p, m: verify_manifest(auth, p, m, record["root_certificate"]))
+        history.append(record)
+    if not providers:
+        return state["active"]
+    # Enrollment precedes the first payload pull. A sender proves its author
+    # binding using its authenticated inventory request and the current lease.
+    def lease():
+        ch.check_consent()
+        return _visible(lambda: admission.request(ch.client, parent, ch.network.education, ch.key))
+
+    wait_for("membership before catch-up", lease, ch.timeout, interval=3)
+    return inherit(ch, history, providers)
+
+
+def prune_approved(ch, learner=None):
+    """Reuse the local retention rules without changing the historical registry schema."""
+    state = ch.registry.checked_training_state()
+    entries = [{"action": "synchronize", "model": r["manifest"], "manifest": r["manifest"]}
+               for r in state["history"]]
+    local = {**state, "history": entries}
+    if learner is not None:
+        learner._prune_rounds(local, None, None)
+    ch.transfer._prune(local, state["active"]["model_id"])
+
+
+def serve(ch, learner):
+    """Keep the loopback dashboard responsive. Only a user action can re-enable Stop."""
+    ch.control = learner.control
+    while True:
+        if ch.control.is_set():
+            time.sleep(.5)
+            continue
+        try:
+            if not ch.registry.path.exists():
+                learner._status("awaiting_synchronization")
+                catch_up(ch)
+            learn(ch, learner)
+        except InterruptedError:
+            if not ch.control.is_set():
+                raise
+        except (admission.Pending, TimeoutError):
+            learner._status("reconnecting")
+            time.sleep(2)

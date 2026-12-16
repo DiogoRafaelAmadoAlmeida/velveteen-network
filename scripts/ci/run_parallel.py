@@ -40,9 +40,9 @@ sys.path.insert(0, str(REPO_ROOT/"scripts"/"language"))
 from education_material import prepare
 
 
-def bridge(path, port):
+def bridge(path, port, *, sharded=False):
     return HolochainClient(admin_url=f"ws://127.0.0.1:{port}", app_url=f"ws://127.0.0.1:{port+1}",
-                          token_file=path/"app.token", checkpoint_sync=True)
+                          token_file=path/"app.token", checkpoint_sync=True, discovery_session=sharded)
 
 
 def register_fresh_cell(client, key, agent):
@@ -91,7 +91,10 @@ def fixtures(root, alice, readers):
 
 
 def participant(config):
-    from parallel_actor import actor
+    if config.pop("sharded", False):
+        from open_actor import actor
+    else:
+        from parallel_actor import actor
     actor(**config)
 
 
@@ -122,11 +125,17 @@ def infrastructure(bootstrap, native_bootstrap, native_relay, seed, late_mode, r
 
 
 def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=False, late_mode="embedded",
-        native_bootstrap=None, native_relay=None, network_seed=None):
+        native_bootstrap=None, native_relay=None, network_seed=None, open_bundle=None):
     uri, relay, net = infrastructure(bootstrap, native_bootstrap, native_relay, network_seed, late_mode, rounds)
+    sharded = open_bundle is not None
+    bundle = open_bundle if sharded else LEARNING_HAPP
+    if sharded and (late_mode != "embedded" or rounds < 0 or workers < 2 or port+2*(workers+7) > 65535
+                    or sha256(bundle.read_bytes()).hexdigest() !=
+                    "7e7da381c8f1531a8a5d3b552bc1cc23472b61c97211a81595199f6dc377264e"):
+        raise ValueError("use a verified sharded bundle and private lab ports")
     if (not root.is_relative_to((REPO_ROOT/"work").resolve())
             or sha256(LEARNING_HAPP.read_bytes()).hexdigest() != LEARNING_HAPP_SHA256
-            or not 3 <= workers <= 16 - int(rounds >= 3)
+            or not sharded and not 3 <= workers <= 16 - int(rounds >= 3)
             or not 1024 <= port <= 65000 or port <= 8889 and port+2*(workers+7) > 8888
             or bootstrap is not None and port <= bootstrap < port + 64):
         raise ValueError("use an isolated work directory, verified hApp and unused ports")
@@ -150,7 +159,7 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         p = port + 2*index
         cmd = sandbox_command(path, network_seed=net, admin=p, app=p+1)
         # Iroh appends its own relay path to the configured base URL.
-        cmd[cmd.index(str(LEARNING_HAPP)):] = [str(LEARNING_HAPP), "network", "--bootstrap", uri, "quic", relay]
+        cmd[cmd.index(str(LEARNING_HAPP)):] = [str(bundle), "network", "--bootstrap", uri, "quic", relay]
         with (path/"conductor.log").open("x") as log:
             proc = start_sandbox_process(cmd, path, log)
         key = path/"agent"
@@ -164,10 +173,15 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
                         app_port=p+1, output_path=path/"app.token")
         if not register:
             return node
-        node.client = bridge(path, p)
+        node.client = bridge(path, p, sharded=sharded)
         node.agent = create_identity(key)["agent_id"]
         try:
-            register_fresh_cell(node.client, key, node.agent)
+            if sharded:
+                from velveteen.discovery import register as keyed_register
+                if keyed_register(node.client, key) != node.agent:
+                    raise ValueError("unexpected registration key")
+            else:
+                register_fresh_cell(node.client, key, node.agent)
         finally:
             node.client.close()
         event(name, "registered")
@@ -189,14 +203,18 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         # The operator keeps its own pre-delegation trust anchor for offline replay.
         # No actor receives a file or reads another participant's observations.
         (root/"original-policy.sha256").write_text(pin+"\n", encoding="ascii")
-        if late_mode == "external":
+        if late_mode == "external" or sharded and rounds == 0:
             event("original installation trust pin", pin)
+            if sharded:
+                event("private Holochain network seed", net)
         for n in originals:
-            proposal = en.proposal(network, network.seed, [reviewers[0].agent], rate_seconds=3600)
+            proposal = (en.proposal(network, network.seed, [r.agent for r in reviewers], rate_seconds=60, replicas=4)
+                        if sharded else en.proposal(network, network.seed, [reviewers[0].agent], rate_seconds=3600))
             hc.endorse(n.client, network, network.seed, proposal, n.key)
         for n in originals:
             upgraded = wait_for("membership policy", lambda: hc.discover(n.client, pin))
-            delegate(n.client, upgraded, [r.agent for r in reviewers], n.key)
+            from velveteen.parallel_reduction import OPEN_RULES, RULES
+            delegate(n.client, upgraded, [r.agent for r in reviewers], n.key, rules=OPEN_RULES if sharded else RULES)
             n.client.close()
         event("both original authorities delegated through Holochain")
         with ThreadPoolExecutor(max_workers=startup_parallelism) as pool:
@@ -212,7 +230,7 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         def launch(n, role, late=0):
             config = dict(path=n.path, port=n.port, role=role, pin=pin, seed=seed if not late else None,
                           evaluation=evaluation, alice=alice, readers=readers, workers=workers,
-                          rounds=rounds, late=late)
+                          rounds=rounds, late=late, sharded=sharded)
             proc = ctx.Process(target=participant, args=(config,), name=n.name)
             proc.start()
             actors.append(proc)
@@ -221,8 +239,9 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         for n in cohort:
             launch(n, "train")
         auditor = min(originals, key=lambda x: x.agent)
-        launch(auditor, "audit")
-        if rounds >= 3:
+        if not sharded:
+            launch(auditor, "audit")
+        if rounds >= 3 and not sharded:
             from velveteen.parallel_network import discover, Channel
             observer = max(originals, key=lambda x: x.agent)
             registry = wait_for("governance", lambda: discover(observer.client, pin, observer.path/"observer.json"))
@@ -252,7 +271,7 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         deadline = time.monotonic()+1200*rounds
         while any(p.is_alive() for p in actors):
             failed = [p.name for p in actors if p.exitcode not in (0, None)]
-            if failed or time.monotonic() > deadline:
+            if failed or rounds and time.monotonic() > deadline:
                 raise RuntimeError(f"actor failure or timeout: {failed}")
             time.sleep(2)
         assert all(p.exitcode == 0 for p in actors)
@@ -264,7 +283,11 @@ def run(root, alice, readers, port, bootstrap, workers, rounds, *, interactive=F
         assert len(results) == len(actors)
         report = {"environment": sys.platform, "setup_head": commit, "commit": revision, "seconds": time.monotonic()-started,
                   "conductors": len(nodes), "training_population": workers, "actors": results,
-                  "delegation": json.loads((auditor.path/"public.json").read_text())}
+                  "delegation": json.loads(((reviewers[0] if sharded else auditor).path/"public.json").read_text())}
+        if sharded:
+            from open_actor import verify_trial
+            report["observed"] = verify_trial(results, workers, rounds)
+            event("prefix training", report["observed"])
         assert all(n.proc.poll() is None for n in nodes)
         if late_mode == "external":
             # Never collect the other computer's files or interpret its clock as ours.
@@ -306,7 +329,11 @@ if __name__ == "__main__":
     cli.add_argument("--native-bootstrap", help="authorized private native Holochain bootstrap base URL")
     cli.add_argument("--native-relay", help="authorized private native Holochain relay base URL")
     cli.add_argument("--network-seed", help="fresh preconfigured external rehearsal seed")
-    cli.add_argument("--workers", type=int, choices=range(3, 17), default=9)
-    cli.add_argument("--rounds", type=int, choices=range(1, 4), default=1)
+    cli.add_argument("--open-bundle", type=lambda s: Path(s).resolve(), help="opt into the isolated prefix rules")
+    cli.add_argument("--workers", type=int, default=9)
+    cli.add_argument("--rounds", type=int, default=1, help="0 opens persistent, manually enabled dashboards with --open-bundle")
     cli.add_argument("--interactive", action="store_true", help="hold isolated cells for a local operator before starting")
-    run(**vars(cli.parse_args()))
+    args = cli.parse_args()
+    if args.open_bundle is None and not 1 <= args.rounds <= 3:
+        cli.error("the original rehearsal uses one to three rounds")
+    run(**vars(args))

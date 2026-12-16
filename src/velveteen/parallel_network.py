@@ -38,14 +38,14 @@ def wait_for(label, query, timeout=300, interval=1):
         time.sleep(interval)
 
 
-def delegate(client, network, eligible, key):
-    charter = authority.proposal(network, network.seed, eligible, rules=RULES)
+def delegate(client, network, eligible, key, *, rules=RULES):
+    charter = authority.proposal(network, network.seed, eligible, rules=rules)
     signature = authority.endorse(network, network.seed, charter, key)
     hc.post(client, hc.topic(DOMAIN, "transition", en.digest(network.export())),
             {"charter": charter, "signature": signature})
 
 
-def discover(client, pin, path):
+def discover(client, pin, path, *, registry_type=ParallelRegistry):
     network = hc.discover(client, pin)
     if not network:
         return None
@@ -65,12 +65,15 @@ def discover(client, pin, path):
         approvals.setdefault(proposal, (charter, {}))[1][signer] = sig
     for charter, signatures in approvals.values():
         if network.members == signatures.keys():
-            return ParallelRegistry(path, network, charter, list(signatures.values()))
+            return registry_type(path, network, charter, list(signatures.values()))
     return None
 
 
 class Channel:
     """One local identity, conductor, credential and transfer cache. No participant file exchange."""
+    transfer_type = ParallelTransfer
+    verify_final = staticmethod(verify_manifest)
+
     def __init__(self, client, key, registry, *, timeout=360):
         self.client, self.key, self.registry = client, key, registry
         self.root, self.timeout = registry.path.parent, timeout
@@ -78,7 +81,7 @@ class Channel:
         self.network = self.auth.network
         self.agent = wait_for("own profile", lambda: hc.bound(client, key), timeout)
         self.bindings = {self.agent: wait_for("local Holochain identity", client.local_agent_pubkey, timeout)}
-        self.transfer = ParallelTransfer(registry, self.network, self.root/"cache", timeout=40, retention=16)
+        self.transfer = self.transfer_type(registry, self.network, self.root/"cache", timeout=40, retention=16)
         self.completed = None
         self.reads = self.writes = self.control_bytes = 0
 
@@ -126,10 +129,13 @@ class Channel:
         body = {"at": self.address(*parts), "value": value}
         self.put({"body": body, "signature": en.sign(load_identity(self.key), DOMAIN, body)}, *parts, cancel=cancel)
 
-    def messages(self, *parts):
+    def _records(self, sources, *parts):
+        return self.rows(*parts)
+
+    def messages(self, *parts, sources=()):
         address = self.address(*parts)
         found = {}
-        for author, row in self.rows(*parts):
+        for author, row in self._records(sources, *parts):
             try:
                 body = row["body"]
                 if body["at"] != address:
@@ -154,7 +160,7 @@ class Channel:
         panel = self.auth.panel(parent, kind, position)
         self.resolve(panel)
         by_digest, ballots, authors = {}, [], {}
-        for author, row in self.rows(parent["model_id"], kind, position):
+        for author, row in self._records(panel, parent["model_id"], kind, position):
             try:
                 result, ballot = row["result"], row["ballot"]
                 value = en.digest(result)
@@ -179,7 +185,7 @@ class Channel:
     def submission(self, active, book, lease, folder, signed, control):
         task = book["assignments"][self.agent]
         group = task["group"]
-        readers = self.auth.panel(active, *slot(0, group))
+        readers = self.auth.panel(active, *slot(0, group, book["spec"]["shard"]))
         if getattr(self, "reference_auditor", None):
             readers = [*readers, self.reference_auditor]
         target = self.transfer.offer(folder/"update.safetensors", self.resolve(readers))
@@ -193,7 +199,7 @@ class Channel:
     def receive_leaf(self, active, book, lease, agent, *, certified_id=None, audit=None):
         self.resolve([agent])
         def offered():
-            return self.messages("submission", active["model_id"], agent).get(agent)
+            return self.messages("submission", active["model_id"], agent, sources=(agent,)).get(agent)
         author, offer = wait_for("individual update", offered, self.timeout)
         m, ref = offer["manifest"], offer["reference"]
         if (m["agent_id"] != agent or m["delta_sha256"] != ref["sha256"]
@@ -225,10 +231,13 @@ class Channel:
             audit[agent] = offer
         return folder
 
-    def receive_sum(self, reduction, level, index):
+    def receive_sum(self, reduction, level, index, prefix=""):
         parent = reduction.parent
-        row, cert, sources = self.await_certificate(parent, *slot(level, index))
+        row, cert, sources = self.await_certificate(parent, *slot(level, index, prefix))
         reduction.verify_node(row, cert, level, index)
+        return Channel._fetch_sum(self, row, cert, sources)
+
+    def _fetch_sum(self, row, cert, sources):
         # A certificate can propagate before the signal route or payload is ready.
         # Keep the verified commitment fixed and retry only unavailable providers.
         pending = sorted(sources, key=lambda a: (a == self.agent, a))
@@ -303,7 +312,7 @@ class Channel:
         for vote in votes.values():
             try:
                 proof = vote["root_certificate"]
-                verify_manifest(self.auth, parent, manifest, proof)
+                self.verify_final(self.auth, parent, manifest, proof)
             except (KeyError, ValueError, TypeError):
                 continue
             return {"manifest": manifest, "certificate": cert, "root_certificate": proof}, sorted(votes)

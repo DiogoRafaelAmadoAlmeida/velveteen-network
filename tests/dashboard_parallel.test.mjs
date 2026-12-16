@@ -74,6 +74,10 @@ test("committee approval view uses verified votes and bounds its history", async
   assert.match(get("#learning-status").textContent, /0.50 MiB\/s/);
   assert.match(get("#generation-history-text").textContent, /root 2 · final 3 of 4/);
   assert.match(get("#generation-history-text").textContent, /Showing the last 1 approved generations/);
+  data.history[0].level = null;
+  await api.refreshLearning();
+  assert.match(get("#generation-history-text").textContent, /3 groups · certified prefix tree/);
+  assert.doesNotMatch(get("#generation-history-text").textContent, /level null/);
   assert.equal(get("#learning-toggle").hidden, true);
   data.rolled_back = true;
   data.verified_height = 30;

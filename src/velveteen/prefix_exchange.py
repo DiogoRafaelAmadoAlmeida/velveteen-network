@@ -67,7 +67,7 @@ class PrefixExchange:
 
         def read():
             nonlocal commitment
-            rows = ch.messages(DOMAIN, self.parent["model_id"], key)
+            rows = ch.messages(DOMAIN, self.parent["model_id"], key, sources=allowed)
             sources = {}
             for agent in sorted(allowed.intersection(rows) - rejected):
                 author, value = rows[agent]

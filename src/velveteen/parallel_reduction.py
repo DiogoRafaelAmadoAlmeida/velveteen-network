@@ -26,6 +26,11 @@ FANOUT = 3
 RULES = digest(["velveteen-distributed-counted-v5", FANOUT, scheduling.VERSION,
                 "binary64-sum-ordered-children", "one-member-one-update",
                 "two-independent-loss-gates", "retention-v1"])
+# Original single-page charters remain pinned to RULES. Prefix activation
+# requires a new, explicit signature from each original authority.
+PREFIX_DOMAIN = "velveteen-prefix-v1"
+OPEN_RULES = digest(["velveteen-open-prefix-root-v1", RULES, PREFIX_DOMAIN, 16, scheduling.PAGE_SIZE,
+                     "ordered-nibble-children", "reserved-lanes-v1", "layout-and-result-quorums"])
 
 
 def depth(groups):
@@ -78,7 +83,7 @@ class Reduction:
     def __init__(self, auth, active, evaluation):
         self.auth = auth
         self.network = network = auth.network
-        if auth.charter["rules"] != RULES or "legacy" not in network.education:
+        if auth.charter["rules"] not in (RULES, OPEN_RULES) or "legacy" not in network.education:
             raise ValueError("explicit enrollment and reduction delegation required")
         self.base = Path(active["run"])
         _verified_run(self.base, active)
@@ -165,12 +170,19 @@ class Reduction:
         return total, self._record(total, summary, level, index, inputs), inputs
 
     def candidate(self, sums, result, certificate, target):
+        if self.auth.charter["rules"] != RULES:
+            raise ValueError("this charter cannot activate a single-page result")
         summary = result["summary"]
         self.verify_node(result, certificate, depth(summary["groups"]), 0)
         if summary["count"] < 2 or tensor_digest(sums) != result["tensors"]:
             raise ValueError("invalid root sum or participation")
         checked = self.empty()
         _add(checked, sums, torch.float64)
+        return self._finish(checked, result, target)
+
+    def _finish(self, checked, result, target):
+        """Apply a verified sum once, using the same loss, retention and checkpoint rules."""
+        summary = result["summary"]
         delta = {k: v / summary["count"] for k, v in checked.items()}
         losses = evaluate_local_delta(self.base, delta, self.data, self.network.rounds.min_improvement, None)
         validate_losses(self.network, losses)
@@ -204,7 +216,7 @@ def verify_manifest(auth, parent, manifest, root_certificate):
     network = auth.network
     root = manifest["root"]
     s = root["summary"]
-    if (auth.charter["rules"] != RULES or manifest["protocol"] != 5 or manifest["policy"] != auth.policy
+    if (auth.charter["rules"] != RULES or "allocation" in root or manifest["protocol"] != 5 or manifest["policy"] != auth.policy
             or root["policy"] != auth.policy or root["level"] != depth(s["groups"]) or root["index"] != 0
             or not _id(root["inputs"]) or not _id(root["tensors"])
             or manifest["parent_model_id"] != parent["model_id"] or manifest["generation"] != parent["generation"]+1

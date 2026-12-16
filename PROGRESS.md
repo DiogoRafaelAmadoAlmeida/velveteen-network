@@ -4,6 +4,15 @@ Updated: 2026-12-16
 
 ## Session handoff
 
+The open-training continuation starts from `7c51078` on `main`. Keep the pilot unchanged. The separate `OPEN_RULES` charter pins multi-page activation at an untouched seed. This path requires the isolated sharded hApp, a fresh identity set, both founding approvals and a separate registry. It cannot convert the installed protocol.
+
+- [Sharded admission](OPEN_ADMISSION.md) and `open_schedule.py` stream independent signed capacity offers into disjoint prefix reservations. `open_training.py` checks signed group assignments, two-person work decisions, counted child tensors and final votes over the verified successor. Local dashboard consent remains separate from membership. The supported lab mode uses the existing Holochain zomes and loopback dashboard.
+- The [offline CPU trial](evidence/open-prefix-v1/offline-cpu.json) incorporated 24 signed local updates from three approved sources in one generation. All 15 tensors matched a flat reference. Its two-worker limit was experimental. Simulated delivery tests separately certified a 17-worker plan and scheduled 10,240 signed synthetic offers. Neither test represents that many network peers.
+- The native DHT-only trial reached ten isolated conductors, four registered learners with overlapping optimizer intervals and four reviewing actors. Publication latency motivates the bounded, separately tested Holochain inventory hints. Final native results are still being checked. Local regression passed 242 Python tests with one platform skip and seven JavaScript tests.
+- Next, verify a completed native trial with `python scripts/ci/open_report.py work/private-open work/open-public.json` and independently replay its original trust pin with `scripts/ci/verify_open.py`. Check the experimental Linux and Apple Silicon jobs before drawing platform conclusions. Preserve all earlier evidence and journals. Physical separation and sustained scale remain open.
+
+## Previous single-window handoff
+
 The open-ended training milestone is **partially implemented** on `main`, resumed from [292ea0e](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/292ea0e0b6153721ed884b729c3629567fa9f4e6). The last native recovery rehearsal targets [7623cac](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/7623cac). The last implementation commit is [a72529a](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/a72529a472a3013db5994bb0c3d288eb80b9c95a). Only evidence and documentation follow it. Check the current handoff revision with `git rev-parse HEAD`. Read the [18 answers and A–M ledger](PARALLEL_REPORT.md) first. Both historical verifiers passed before changes. No further baseline audit, clone, key generation, live policy migration or service restart is required.
 
 ### Current boundaries

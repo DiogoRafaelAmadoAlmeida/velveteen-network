@@ -3,6 +3,10 @@ name: Isolated parallel education
 on:
   workflow_dispatch:
     inputs:
+      open_prefix:
+        description: Run the separately authorized sharded hApp and multi-page activation
+        type: boolean
+        default: false
       platform:
         description: Native operating system to rehearse
         type: choice
@@ -130,7 +134,34 @@ jobs:
               print(key, SPLITS[key])
               sleep(3)
           PY
+      - name: Verify the multi-page CPU reference and native prefix network
+        if: inputs.open_prefix
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/scripts/ci:$PWD/src"
+          .venv/bin/python scripts/ci/open_cpu.py --alice work/readers/alice --readers work/readers > work/offline.json
+          work/kitsune/debug/local-kitsune 36598 > work/kitsune.log 2>&1 &
+          relay=$!
+          trap 'kill "$relay" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if grep -q 'listening#127.0.0.1:36598' work/kitsune.log; then break; fi
+            sleep 1
+          done
+          grep -q 'listening#127.0.0.1:36598' work/kitsune.log
+          .venv/bin/python -u scripts/ci/run_parallel.py --root work/private-open \
+            --alice work/readers/alice --readers work/readers --port 28520 --bootstrap 36598 \
+            --workers 4 --rounds 2 --open-bundle holochain/experimental/velveteen_sharded_v1.happ \
+            > work/open.log 2>&1 || {
+              grep -E 'registered$|quorum approved|published prefix tree|installed [0-9]|verified separate delegation' work/open.log | tail -32 || true
+              grep -Eo '[a-z_]+\.py", line [0-9]+, in [a-zA-Z_<>]+' work/open.log | tail -32 || true
+              grep -Eo '^[A-Za-z]+(Error|Exception):' work/open.log | tail -12 || true
+              exit 1
+            }
+          .venv/bin/python scripts/ci/open_report.py work/private-open work/open-public.json > work/verified-metrics.json
+          cat work/verified-metrics.json
       - name: Train three generations on a private native network
+        if: ${{ !inputs.open_prefix }}
         shell: bash
         run: |
           set -euo pipefail

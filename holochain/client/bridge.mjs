@@ -208,10 +208,15 @@ async function main() {
   if (lines) {
     // A synchronized peer polls frequently and transports one checkpoint chunk
     // per call. Reuse its authenticated socket, never its credentials across cells.
-    const allowed = input.operation === "discovery-page-v1"
-      ? new Set(["discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"])
-      : new Set(["generation-page", "list-generation-votes", "list-peer-profiles",
+    let allowed;
+    if (input.operation === "profiles-by-id") {
+      allowed = new Set(["profiles-by-id"]);
+    } else if (input.operation === "discovery-page-v1") {
+      allowed = new Set(["discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"]);
+    } else {
+      allowed = new Set(["generation-page", "list-generation-votes", "list-peer-profiles",
         "list-contributions", "checkpoint-message", "publish-generation-vote"]);
+    }
     for await (const line of lines) {
       try {
         const request = JSON.parse(line);

@@ -13,10 +13,10 @@ from . import scheduling
 from .dataset import canonical_json
 from .enrollment import digest
 from .generations import _id
-from .parallel_reduction import RULES, _add, depth
+from .parallel_reduction import OPEN_RULES, PREFIX_DOMAIN, RULES, _add, depth
 from .reduction import tensor_digest
 
-DOMAIN = "velveteen-prefix-v1"
+DOMAIN = PREFIX_DOMAIN
 SUMMARY_FIELDS = {"parent", "epoch", "policy", "schedule", "first_group", "stop_group", "groups",
                   "first_shard", "last_shard", "count", "windows", "lanes"}
 
@@ -45,16 +45,15 @@ def _reservation(summary):
     return row
 
 
-class PrefixReduction:
-    """Use a verified single-page Reduction and its pinned authority, parent and tensor shapes."""
+class PrefixMetadata:
+    """Validate compact layout and result proofs without retaining historical model files."""
 
-    def __init__(self, reduction):
-        self.red = reduction
-        self.auth, self.parent = reduction.auth, reduction.parent
-        self.policy = self.auth.network.education
-        if self.auth.charter["rules"] != RULES or self.auth.network != reduction.network:
+    def __init__(self, auth, parent):
+        self.auth, self.parent = auth, parent
+        self.policy = auth.network.education
+        if auth.charter["rules"] not in (RULES, OPEN_RULES):
             raise ValueError("unexpected page reduction rules")
-        self.base = scheduling._base(self.parent, self.policy)
+        self.base = scheduling._base(parent, self.policy)
 
     def layout(self, book):
         """Bind the whole scheduled page, including every exclusion and handover range."""
@@ -120,6 +119,26 @@ class PrefixReduction:
         self._end(plan)
         return plan
 
+    def verify_metadata(self, plan, row, cert):
+        """Check the signed child commitment before requesting any tensor bytes."""
+        self._end(plan)
+        if (set(row) != {"allocation", "summary", "inputs", "tensors"} or row["allocation"] != digest(plan)
+                or not _id(row["inputs"]) or not _id(row["tensors"])
+                or canonical_json(_reservation(row["summary"])) != canonical_json(plan["reserved"])
+                or row["summary"]["count"] > plan["assigned"]):
+            raise ValueError("certified summary differs from the planned range")
+        self.auth.verify(self.parent, *result_slot(plan), digest(row), cert)
+
+
+class PrefixReduction(PrefixMetadata):
+    """Use a verified page Reduction and its pinned authority, parent and tensor shapes."""
+
+    def __init__(self, reduction):
+        if reduction.auth.network != reduction.network:
+            raise ValueError("unexpected page reduction rules")
+        super().__init__(reduction.auth, reduction.parent)
+        self.red = reduction
+
     @staticmethod
     def _record(plan, summary, total, inputs):
         return dict(allocation=digest(plan), summary=summary, tensors=tensor_digest(total), inputs=digest(inputs))
@@ -145,16 +164,6 @@ class PrefixReduction:
         total = self.red.empty()
         self._accumulate(total, row, tensors)
         return total, self._record(plan, expected, total, [digest(row)])
-
-    def verify_metadata(self, plan, row, cert):
-        """Check the signed child commitment before requesting any tensor bytes."""
-        self._end(plan)
-        if (set(row) != {"allocation", "summary", "inputs", "tensors"} or row["allocation"] != digest(plan)
-                or not _id(row["inputs"]) or not _id(row["tensors"])
-                or canonical_json(_reservation(row["summary"])) != canonical_json(plan["reserved"])
-                or row["summary"]["count"] > plan["assigned"]):
-            raise ValueError("certified summary differs from the planned range")
-        self.auth.verify(self.parent, *result_slot(plan), digest(row), cert)
 
     def verify(self, plan, row, cert, tensors, *, total=None):
         """Authenticate one certified child and its FP64 payload against the committed layout."""
