@@ -1,5 +1,11 @@
 # Velveteen Network project instructions
 
+## Permanent Holochain communication boundary
+
+Holochain is the exclusive application-level communication and coordination technology between Velveteen Network participants. Use it for enrollment, authorization, membership management, peer discovery, educational assignments, learning contributions, validation committees, hierarchical aggregation, checkpoint distribution, model synchronization, governance and any permitted peer sharing of educational material. Keep large payloads off the DHT and use Holochain remote calls for peer transfer.
+
+Do not add direct peer HTTP, HTTPS, WebSocket, TCP, gRPC, a centralized service, a file drop or another side channel. Preserve native Holochain bootstrap, relays, transport and local conductor communication. Keep the local dashboard and API on loopback. HTTPS acquisition from approved external educational sources remains allowed. If Holochain constrains scalability, document the bottleneck and investigate remedies inside Holochain first. An alternative peer technology requires the user's explicit approval.
+
 ## Resume an existing checkout
 
 1. Run `git rev-parse --show-toplevel`, `git remote get-url origin`, `git status --short --branch` and `git log -1 --oneline`. The upstream is [DiogoRafaelAmadoAlmeida/velveteen-network](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network). Respect the current branch and any uncommitted work.
@@ -21,6 +27,7 @@
 - Keep submission, approval and replication separate. Preserve deterministic ordering, one equally weighted update per eligible identity and two independent validator approvals over the same generation. Never bypass these gates during recovery. Preserve pinned policies and older lineages. Document any necessary migration and test rollback. Local rollback does not erase learned information elsewhere.
 
 - Keep educational schema 3 separate from existing lineages. Verify the roster, assignment, two signatures, independent loss gates, prior scores and signed cursors. Never use private exam prompts for training or development gating. Preserve the registry consent files and interrupted optimizer state. Do not enable a new learner by default or install a startup service.
+- Keep schema 4 changes explicit. Require two original endorsements, verify older signatures under their original policy, protect the issuer journal and test admission with disposable identities. Shadow review certificates and counted trees have no activation authority. Run both offline evidence verifiers and preserve the original language model.
 - Keep the installed curriculum, two onboarding pages and [educational service guide](CONTINUOUS_EDUCATION.md) aligned. Verify both platform commands with the onboarding tests. Use fresh, ignored output directories and unused ports for the educational drill.
 
 ## Delivery

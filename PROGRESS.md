@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Session handoff
 
-The growth milestone starts from clean main at `7e10e38`. Read [the audit and decisions](SCALABILITY.md) before resuming. Original Linux baseline 70 passed, one native Mac skip in 17.70 s. The offline evidence verifier confirmed both signatures and 21,504 inputs through V3. No migration or live service changes. Next implement catalog pins and an explicitly authorized enrollment boundary. Keep the prior handoff below as the operator map.
+The growth milestone starts from clean main at `7e10e38`. Read [the audit and decisions](SCALABILITY.md) before resuming. Original Linux baseline 70 passed, one native Mac skip in 17.70 s. The offline evidence verifier confirmed both signatures and 21,504 inputs through V3. No migration or live service changes. The phases below extend that baseline. Keep the prior handoff as the operator map.
 
 Catalog phase after `6d3d515` — direct restricted HTTPS acquisition verified PG 14668 (121,639 bytes, 474 training passages) and PG 21 (272,338 bytes, 326 training passages). Seven language data tests passed. Wizard remains held out. These downloads alone establish no quality gain.
 
@@ -13,6 +13,8 @@ Enrollment phase after `84b6e95` — schema 4 now verifies a joint transition fr
 Synchronization and workload phase after `c0e1fc1` — repeated discovery audits the recent tip and a rotating earlier page after full verification in this process. A rotating set of at most 16 profiles receives presence probes. Adaptive steps freeze before acquisition. Linux regression 85 passed, one native Mac skip in 23.26 s, including the experimental review and reduction work. The Node client test and dashboard syntax passed. The local synthetic V10,000 run queried 10,001 parents initially and 25 on repeat. No hosted or production scale conclusion follows.
 
 Experimental aggregation and review phase after `c1b8852` — flat reduction now verifies and streams deltas in stable signing-ID order. Counted float64 trees and 3-of-4 rotating review panels remain experimental. Tests cover 37 unequal leaves at four fanouts, tampering, duplicate leaves, wrong parent, quorum loss, repeated votes and double signing. No committee or tree result can replace either live validator.
+
+Holochain admission phase after `a60b621` — permanent communication boundary in AGENTS.md and ARCHITECTURE.md. The operator CLI and worker use the existing hApp for proposals endorsed by both validators, requests, grants and nonrenewal. No membership-file alternative. Four disposable conductors verified policy discovery, an unreserved applicant, a grant and signed nonrenewal in 183.09 s. Nine enrollment tests and both onboarding tests passed. See [operator commands](DYNAMIC_ENROLLMENT.md). No live registry was staged.
 
 ## Previous continuous education handoff
 

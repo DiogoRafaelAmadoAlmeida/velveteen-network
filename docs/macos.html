@@ -348,7 +348,7 @@ velveteen peer issue-token \
       </section>
       <section id="education">
         <h2 class="section-title">Continuous education</h2>
-        <p>Use this route if both validators have invited your public participant ID to the educational network. Complete step 01 on your platform, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md">educational setup and restart guide</a>. Steps 02–06 above are for the original transfer pilot.</p>
+        <p>Existing schema 3 participants use their reserved ID. On a network upgraded to schema 4, follow <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/DYNAMIC_ENROLLMENT.md">dynamic enrollment</a> to join with a new identity. Complete step 01 on your platform, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md">educational setup and restart guide</a>. Steps 02–06 above are for the original transfer pilot.</p>
         <div class="steps">
           <article class="step"><span class="step-number">01 · CHECK THE INSTALLATION</span><h3>Verify your tools</h3>
             <p>Use Python 3.12, Git, curl, Node.js 20+ with npm, the locked CPU dependencies, and both Holochain 0.7.2 commands. Use a native arm64 terminal on Apple Silicon. Start with one or two CPU threads on a 16 GB laptop. Allow several GB of free storage for the conductor, training and verified checkpoints.</p>
@@ -359,11 +359,12 @@ node --version
 npm --version
 npm ls --prefix holochain/client @holochain/client
 python -m velveteen curriculum list
-python -m velveteen peer run --help</pre>
+python -m velveteen peer run --help
+python scripts/enroll.py --help</pre>
             <p>Look for client 0.21.0, seven stages and <code>--education-cache</code>. No GPU, external model account or new login service is required.</p>
           </article>
           <article class="step"><span class="step-number">02 · CHECK THE NETWORK</span><h3>Use the educational app</h3>
-            <p>Use the packaged <code>velveteen_sync.happ</code>, a separate sandbox, unused ports, a new network seed agreed with the two validators, and their verified schema 3 policy. Keep the live pilot and its files intact. Validators verify the 5,263,360-parameter starting model. Later participants can download the latest approved checkpoint directly.</p>
+            <p>Use the packaged <code>velveteen_sync.happ</code>, a separate sandbox, unused ports, the existing educational network seed and the trusted original policy pin. On schema 4, bind your identity, discover both validator endorsements through Holochain, synchronize with training off, then request and verify a grant. Keep the live pilot and its files intact. Validators verify the 5,263,360-parameter starting model. Later participants can inherit the latest approved checkpoint and curriculum over Holochain. Only approved external texts are downloaded for lessons over HTTPS.</p>
             <p>Run the conductor, peer service and dashboard with the same enrolled identity and app settings. The peer checks the approved lessons and two independent evaluation datasets. If the conductor reports several apps, use the enabled ID for this network.</p>
           </article>
           <article class="step wide"><span class="step-number">03 · TRAIN FROM THE DASHBOARD</span><h3>Start once, stop when you choose</h3>

@@ -1,5 +1,11 @@
 # Architecture
 
+## Permanent Holochain communication boundary
+
+Holochain is the exclusive application-level communication and coordination technology between Velveteen Network participants. Use it for enrollment, authorization, membership management, peer discovery, educational assignments, learning contributions, validation committees, hierarchical aggregation, checkpoint distribution, model synchronization, governance and any permitted peer sharing of educational material. Keep large payloads off the DHT and use Holochain remote calls for peer transfer.
+
+Do not add direct peer HTTP, HTTPS, WebSocket, TCP, gRPC, a centralized service, a file drop or another side channel. Preserve native Holochain bootstrap, relays, transport and local conductor communication. Keep the local dashboard and API on loopback. HTTPS acquisition from approved external educational sources remains allowed. If Holochain constrains scalability, document the bottleneck and investigate remedies inside Holochain first. An alternative peer technology requires the user's explicit approval.
+
 ## Design goals
 
 Velveteen starts as a local-first model trained from random initialization. The first machine is CPU-only, so the first configuration is small and makes no performance claims. The dimensions are configuration data, not baked into the implementation.
@@ -98,3 +104,19 @@ The schema 3 policy retains the two-member validator set, dynamic round rules, s
 The signed dataset manifest hash commits to the policy digest, participant, stage, parent, tokenizer, offset and number of windows. Both validators reconstruct these claims and check the training configuration and input count. This authenticates the assignment claim. It cannot prove the operations on another computer. Independent evaluation of signed deltas and deterministic reconstruction of the candidate remain essential.
 
 Each validator computes whole-answer scores for both current and all previously unlocked subjects. Exact greedy correctness requires every conditional argmax through the message-end token to match the key. Both sign the same before/after counts and per-author window counts, post-generation cursors and cumulative input count. Verification reconstructs the transition at every link, including the previous baseline. Current skills must each reach 4/5 and improve in aggregate for promotion. At five probes per subject a single lost answer exceeds even the largest allowed tolerance of 0.05. Earlier-stage regression, a missing signature or a failed pinned loss check blocks adoption. Only incorporated identities consume their cursors. Promotion starts new stage cursors. A late peer verifies the certificates and retrieves just the latest needed weights. It never trains the historical chain.
+
+## Educational schema 4
+
+The [validator rehearsal](DYNAMIC_ENROLLMENT.md#explicit-validator-transition-rehearsal) extends an existing verified schema 3 lineage. Both original validators must sign the same parent ID, generation, canonical previous-policy digest, issuer list, catalog and admission limits. The vote journal excludes incompatible choices. The peer checks old certificates under the old rules, then enforces the signed transition at exactly the selected parent. A mismatched parent halts verification. Staging uses a new registry with consent off and retains the original checkpoint. It neither rewrites a prior signature nor starts a learner.
+
+### Holochain control records
+
+The packaged synchronization hApp is unchanged. Small JSON records reuse the vote publication and lookup functions under domain-separated SHA-256 addresses. A control address cannot be interpreted as a generation certificate. A local pin anchors discovery of the two endorsements. Each applicant signs an epoch statement and publishes it under its designated issuer and one of 16 partitions. The issuer verifies the current Holochain author binding and signs a non-voting lease. The worker looks up the proof by policy, agent and epoch. Issuer decisions are serialized in an adjacent SQLite journal. Nonrenewal blocks future grants without invalidating active work. Historical verification checks the signatures directly and never requires a live registrar.
+
+Review charters and independently computed review ballots have separate Holochain addresses and signing domains. The [committee experiment](DISTRIBUTED_VALIDATION.md) has no model activation path. Large checkpoints and contribution bundles use the existing bounded Holochain remote-call transfers. [Intermediate reduction](HIERARCHICAL_AGGREGATION.md) is a local experiment. Distributing intermediate sums will require an authorized Holochain protocol with auditable leaves and recovery.
+
+### Work and resource limits
+
+Version 2 assignments hash the policy, approved parent and participant into two candidate streams, then prefer the less advanced one. Three pinned readers provide eight lanes each. Stream count is independent of member count. Simultaneous collisions can repeat material. The signed cursor advances to the largest approved end offset, so overlap never skips unstudied windows. Input totals count actual accepted work, including replay. Transition preserves cumulative inputs, stage and scores. Legacy per-ID offsets remain in the signed history and cannot be reinterpreted as stream positions.
+
+Each worker limits steps using its own measured seconds per step, the round time budget and configured maximum. An atomic local allocation record freezes the choice for retries. There is no global scheduler. Two validators still evaluate every selected delta and the combined result. The ordinary reducer streams verified leaves in canonical order. A collection window still accepts two to eight contributions. [Measured costs and next Holochain changes](SCALABILITY.md#holochain-limits-and-next-experiment) constrain deployment.

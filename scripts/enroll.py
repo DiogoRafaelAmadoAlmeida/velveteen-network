@@ -29,26 +29,35 @@ def checked(registry):
     return policy, state["active"], chain
 
 
+def connection(args):
+    from velveteen.holochain_bridge import HolochainClient
+    if not all(1 <= port <= 65535 for port in (args.admin_port, args.app_port)):
+        raise ValueError("invalid loopback conductor ports")
+    return HolochainClient(admin_url=f"ws://127.0.0.1:{args.admin_port}",
+                           app_url=f"ws://127.0.0.1:{args.app_port}", token_file=args.token)
+
+
 def run(args):
-    if args.command in {"propose", "endorse", "assemble", "stage"}:
+    from velveteen import coordination as hc
+    if args.command in {"pin", "propose", "endorse", "stage"}:
         old, active, chain = checked(args.registry)
+        if args.command == "pin":
+            return {"trust_pin": en.digest(old.export())}
         if args.command == "propose":
-            body = en.proposal(old, active, args.issuer, duration=args.duration, quota=args.quota)
+            body = en.proposal(old, active, args.issuer, duration=args.duration, quota=args.quota,
+                               rate_seconds=args.rate_seconds)
             en.check_proposal(old, body)
             return body
         if args.command == "endorse":
-            return en.endorse(old, active, read(args.proposal), args.key)
-        if args.command == "assemble":
-            policy = en.upgrade(old, read(args.proposal), [read(p) for p in args.signature])
-        else:
-            policy = SyncPolicy.read(args.policy)
+            body = read(args.proposal)
+            if args.digest != en.digest(body):
+                raise ValueError("review the exact proposal digest before endorsement")
+            return {"posted": hc.endorse(connection(args), old, active, body, args.key)}
+        policy = SyncPolicy.read(args.policy)
         if (policy.export()["schema"] != 4 or policy.education["previous"] != en.digest(old.export())
                 or policy.education["anchor"] != active["model_id"]
                 or policy.education["generation"] != active["generation"]):
             raise ValueError("transition does not match the selected original registry")
-        if args.command == "assemble":
-            return policy.export()
-        # Separate registry, fresh consent. Never replace or relabel the old evidence.
         dest = ActiveModelRegistry(args.destination)
         dest.path.parent.mkdir(parents=True, exist_ok=True)
         if dest.path.exists() or any(dest.path.parent.glob(dest.path.stem+".*")):
@@ -59,64 +68,69 @@ def run(args):
             dest.initialize(Path(active["run"]), set(old.members), list(old.evaluation_datasets),
                             round_policy=old.rounds, education_policy=policy.education)
         return {"staged": active["model_id"], "generation": active["generation"], "consent": False}
+    if args.command == "inspect":
+        return {"proposal": read(args.proposal), "digest": en.digest(read(args.proposal))}
+    client = connection(args)
+    if args.command == "discover":
+        policy = hc.discover(client, args.pin)
+        if not policy:
+            raise ValueError("both valid policy endorsements are not yet visible")
+        with args.output.open("xb") as stream:
+            stream.write(canonical_json(policy.export()) + b"\n")
+        return {"policy": en.digest(policy.export()), "authorized_by": sorted(policy.members)}
     policy = SyncPolicy.read(args.policy)
     if policy.export()["schema"] != 4:
         raise ValueError("this operation requires an authorized schema 4 policy")
     p, g = policy.education, args.generation
     if args.command == "request":
-        return en.request(p, args.key, g)
+        return hc.apply(client, p, args.key, g)
+    if args.command == "pending":
+        return {"requests": sorted(hc.pending(client, p, args.key, g, args.shard))}
     if args.command == "revoke":
-        return en.authorize(p, args.key, g, args.agent, revoke=True)
+        return {"posted": hc.revoke(client, p, args.key, g, args.agent)}
     if args.command == "grant":
-        app = read(args.application)
-        if app["body"]["agent"] != args.agent:
-            raise ValueError("application differs from the independently checked participant")
-        proof = en.authorize(p, args.key, g, app)
-        return {"epoch": en.epoch(p, g), "lease_v1": proof}
-    lease = read(args.lease)
-    en.verify(p, args.agent, g, lease["lease_v1"])
-    if lease["epoch"] != en.epoch(p, g):
-        raise ValueError("wrong membership epoch")
-    if args.command == "publish":
-        from velveteen.holochain_bridge import HolochainClient
-        client = HolochainClient(admin_url=f"ws://127.0.0.1:{args.admin_port}",
-                    app_url=f"ws://127.0.0.1:{args.app_port}", token_file=args.token)
-        if not en.fetch(client, p, args.agent, g):
-            client.call("publish-generation-vote", vote={"parent_model_id": en.mailbox(p, args.agent, g),
-                        "envelope_json": canonical_json({"lease_v1": lease["lease_v1"]}).decode()})
-    return {"authorized": args.agent, "epoch": lease["epoch"], "role": "contributor"}
+        return {"posted": hc.grant(client, p, args.key, g, args.agent)}
+    proof = en.fetch(client, p, args.agent, g)
+    denied = hc.nonrenewal(client, p, g, args.agent)
+    if not proof:
+        raise ValueError("no valid grant visible for this epoch")
+    return {"authorized": args.agent, "epoch": en.epoch(p, g), "role": "contributor",
+            "nonrenewal_recorded_in_epoch": denied}
 
 
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
-    for name in ("propose", "endorse", "assemble", "stage", "request", "grant", "revoke", "verify", "publish"):
+    for name in ("pin", "propose", "inspect", "endorse", "discover", "stage",
+                 "request", "pending", "grant", "revoke", "verify"):
         sub = commands.add_parser(name)
-        if name in {"propose", "endorse", "assemble", "stage"}:
+        if name in {"pin", "propose", "endorse", "stage"}:
             sub.add_argument("--registry", type=Path, required=True)
-        else:
+        if name in {"request", "pending", "grant", "revoke", "verify"}:
             sub.add_argument("--generation", type=int, required=True)
-        if name not in {"propose", "endorse", "assemble"}:
+        if name in {"stage", "request", "pending", "grant", "revoke", "verify"}:
             sub.add_argument("--policy", type=Path, required=True)
-        if name in {"endorse", "request", "grant", "revoke"}:
+        if name in {"endorse", "request", "pending", "grant", "revoke"}:
             sub.add_argument("--key", type=Path, required=True)
-        if name in {"grant", "revoke", "verify", "publish"}:
+        if name in {"grant", "revoke", "verify"}:
             sub.add_argument("--agent", required=True)
-        if name in {"endorse", "assemble"}:
+        if name in {"inspect", "endorse"}:
             sub.add_argument("--proposal", type=Path, required=True)
+        if name == "endorse":
+            sub.add_argument("--digest", required=True)
         if name == "propose":
             sub.add_argument("--issuer", action="append", required=True)
             sub.add_argument("--duration", type=int, default=32)
             sub.add_argument("--quota", type=int, default=256)
-        if name == "assemble":
-            sub.add_argument("--signature", action="append", type=Path, required=True)
+            sub.add_argument("--rate-seconds", type=int, default=3600)
+        if name == "discover":
+            sub.add_argument("--pin", required=True)
+            sub.add_argument("--output", type=Path, required=True)
         if name == "stage":
             sub.add_argument("--destination", type=Path, required=True)
-        if name == "grant":
-            sub.add_argument("--application", type=Path, required=True)
-        if name in {"verify", "publish"}:
-            sub.add_argument("--lease", type=Path, required=True)
-        if name == "publish":
+        if name == "pending":
+            sub.add_argument("--shard", type=int, choices=range(16), required=True)
+        if name not in {"pin", "inspect", "propose", "stage"}:
             sub.add_argument("--token", type=Path, required=True)
             sub.add_argument("--admin-port", type=int, default=8906)
             sub.add_argument("--app-port", type=int, default=8907)

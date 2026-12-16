@@ -14,22 +14,22 @@ The [four-participant trial](LANGUAGE_DEVELOPMENT.md#approved-network-trial) sho
 
 ## Before joining
 
-This is an isolated research network with a fixed roster of two to eight participants, including two validators. An invited late participant needs a reserved public signing ID, both validators' matching policy, the agreed network seed and a reachable checkpoint provider. A new roster requires a coordinated new policy and lineage. No existing pilot is converted by these instructions.
+Choose the policy already in force. Legacy schema 3 has two validators and two to eight reserved participants. **For an upgraded schema 4 network**, follow [dynamic enrollment](DYNAMIC_ENROLLMENT.md) before enabling training. It uses Holochain to discover the authorized policy, request admission and obtain a lease. Existing models and services are never automatically converted. Both routes require trusted network settings and a reachable checkpoint provider.
 
 1. Complete step 01 of the [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos) guide. Reuse an up-to-date installation. Use Python 3.12 with the platform lock, Git, curl, Node.js 20+, npm and Holochain CLI and conductor 0.7.2. The pinned client is 0.21.0. No GPU is required.
 2. Keep several GB free for weights, temporary deltas, cache and conductor data. Use the same software revision on all participants. Start each terminal in the project root. Only the conductor terminal moves into the separate sandbox directory. Choose unused ports if these are occupied.
-3. Check that the packaged synchronization hApp SHA-256 equals `18923af484a9383026045c89eae788a895cecaf845d492b732b35d9373050662`. On Linux run `sha256sum holochain/happ/velveteen_sync.happ`. On macOS run `shasum -a 256 holochain/happ/velveteen_sync.happ`. Use a separate sandbox, registry, token, identity and network seed. Keep existing services, checkpoint paths and signing journals intact.
+3. Check that the packaged synchronization hApp SHA-256 equals `18923af484a9383026045c89eae788a895cecaf845d492b732b35d9373050662`. On Linux run `sha256sum holochain/happ/velveteen_sync.happ`. On macOS run `shasum -a 256 holochain/happ/velveteen_sync.happ`. Use a separate sandbox, registry, token and identity with the correct educational network seed. Keep existing services, checkpoint paths and signing journals intact.
 
 ## First installation only
 
-In Terminal 1, use the Holochain shell. Set `NETWORK_SEED` to the new value agreed with both validators. Do not generate a second sandbox when returning.
+In Terminal 1, use the Holochain shell. Set `NETWORK_SEED` to the installation's trusted educational network seed. Do not generate a second sandbox when returning.
 
 ```sh
 project="$PWD"
 mkdir -p artifacts/education/sandbox/conductors
 cd artifacts/education/sandbox
 hc sandbox --force-admin-ports=8906 generate \
-  --app-id velveteen_education --network-seed "${NETWORK_SEED:?Set the agreed educational seed}" \
+  --app-id velveteen_education --network-seed "${NETWORK_SEED:?Set the existing educational seed}" \
   --root "$PWD/conductors" --directories education --run=8907 --in-process-lair \
   "$project/holochain/happ/velveteen_sync.happ" network \
   --bootstrap https://dev-test-bootstrap2.holochain.org/ \
@@ -51,7 +51,7 @@ velveteen identity show --key "$E/agent.ed25519"
 python scripts/language/education_material.py "$E/evaluation"
 ```
 
-Share only your public agent ID with the validators. Keep secrets and the adjacent signing journal private. The peer acquires the pinned Project Gutenberg Alice text over HTTPS on demand and validates its size, digest and prepared split. Check the source licensing for your location. A preverified split can be installed once at `artifacts/education/material/alice`. For offline use, the prepared dataset ID must be `sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c`. No personal training folder is used.
+The join command publishes a signed Holochain binding. On schema 4, return to [policy discovery](DYNAMIC_ENROLLMENT.md#new-participant) now. Keep secrets and the adjacent signing journal private. The peer acquires a pinned Project Gutenberg text over HTTPS on demand (Alice on schema 3 or one of [three approved readers](INTERNET_EDUCATION.md) on schema 4) and validates its size, digest and prepared split. Check the source licensing for your location. A preverified split can be installed once at `artifacts/education/material/alice`. For offline use, the prepared dataset ID must be `sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c`. No personal training folder is used.
 
 ### Validator setup for a fresh lineage
 
@@ -71,7 +71,7 @@ velveteen generation --registry "$E/active.json" export-sync-policy > "$E/policy
 python -c "from hashlib import sha256; from pathlib import Path; print(sha256(Path('artifacts/education/policy.json').read_bytes()).hexdigest())"
 ```
 
-Both validators must agree on the exported file, model ID, roster, ordered evaluation IDs, network settings and file digest over a trusted channel. Distribute the public policy to each enrolled participant as `artifacts/education/policy.json`. Check the digest locally with the last command above. Never distribute a private registry or key. Participants can verify the signed chain and fetch only the latest approved checkpoint after V0.
+This legacy initialization assumes the model, ordered holdouts, roster and network settings are already pinned locally. Check the exported digest on each validator. Never forward a registry, token or key. For an explicit transition, follow the [validator rehearsal](DYNAMIC_ENROLLMENT.md#explicit-validator-transition-rehearsal). Upgraded peers discover both signed endorsements through Holochain. After V0, they verify the chain and fetch only the latest approved checkpoint.
 
 ## Start the services
 

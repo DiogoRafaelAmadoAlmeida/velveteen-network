@@ -53,7 +53,7 @@ class Learning:
         root: Path, steps: int, threads: int, rounds: int, cooldown: int,
         training_timeout: int = 300, *, sync_policy: Any = None, storage_mib: int = 512,
         memory_mib: int = 1024, retention: int = 3, education_cache=None, batch=2,
-        download_limit=524288, thermal_limit=90, rate=2097152, membership=None, cache_mib=8,
+        download_limit=524288, thermal_limit=90, rate=2097152, cache_mib=8,
     ) -> None:
         if not (1 <= steps <= 100 and 1 <= threads <= 4 and 0 <= rounds <= 1000000 and cooldown >= 15):
             raise ValueError("learning requires 1–100 steps, 1–4 threads, 0–1000000 target generations (0 for continuous operation), and at least 15 seconds cooldown")
@@ -82,7 +82,6 @@ class Learning:
         self.stats = {}
         self.shard_cache = {}
         self.cache, self.batch, self.rate = education_cache, batch, rate
-        self.membership = membership
         self.lease = None
         self.lease_epoch = None
         if type(cache_mib) is not int or not 1 <= cache_mib <= 1024:
@@ -241,12 +240,6 @@ class Learning:
         generation = active["generation"]
         interval = enrollment.epoch(policy, generation)
         proof = "validator" if self.validator else self.lease if interval == self.lease_epoch else None
-        if not proof and self.membership and self.membership.exists():
-            if self.membership.stat().st_size > 1024:
-                raise ValueError("membership file too large")
-            record = read(self.membership)
-            if record["epoch"] == interval:
-                proof = record["lease_v1"]
         if not proof:
             proof = enrollment.fetch(client, policy, self.agent, generation)
         if not proof:

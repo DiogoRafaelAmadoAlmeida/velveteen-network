@@ -1,0 +1,121 @@
+{
+  "scope": "control-plane only, no trained generation",
+  "events": [
+    {
+      "event": "validator-a registered",
+      "seconds": 28.51
+    },
+    {
+      "event": "validator-b registered",
+      "seconds": 63.03
+    },
+    {
+      "event": "issuer registered",
+      "seconds": 99.43
+    },
+    {
+      "event": "validator-a posted endorsement",
+      "seconds": 106.13
+    },
+    {
+      "event": "validator-b posted endorsement",
+      "seconds": 113.67
+    },
+    {
+      "event": "issuer verified policy",
+      "seconds": 118.04
+    },
+    {
+      "event": "newcomer registered",
+      "seconds": 152.64
+    },
+    {
+      "event": "newcomer verified policy",
+      "seconds": 153.74
+    },
+    {
+      "event": "application posted",
+      "seconds": 159.08
+    },
+    {
+      "event": "newcomer verified grant",
+      "seconds": 175.22
+    },
+    {
+      "event": "newcomer verified signed nonrenewal",
+      "seconds": 183.09
+    }
+  ],
+  "trust_pin": "sha256:252a6a747d430606bbd3f5f1bba7de06fe5ecfb535c224f65265c0cc5dfa7177",
+  "policy": {
+    "schema": 4,
+    "education_policy": {
+      "anchor": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "catalog": "sha256:edd0e7591542f289639a13a37c1a074ce86dca66955dfa6e25bce647e231382c",
+      "epoch_length": 32,
+      "generation": 0,
+      "grants_per_issuer": 256,
+      "issuance_period_seconds": 3600,
+      "issuers": [
+        "sha256:bc8005c4d37a8943615000c87f6e6b49bcba9f2777839f98efcd5ad0c616f2a2"
+      ],
+      "previous": "sha256:252a6a747d430606bbd3f5f1bba7de06fe5ecfb535c224f65265c0cc5dfa7177",
+      "retention_tolerance": 0.0,
+      "validators": [
+        "sha256:6cf644d1f24ef098879838e0e7b5690fe2c758531e84ec95c228a27b1e236dbc",
+        "sha256:940677bb1af567031f818bc7889e87dfce162c44e9c3cd0c248b4d0f8164b914"
+      ],
+      "version": "velveteen-enrollment-v1",
+      "legacy": {
+        "catalog": "sha256:f2717772f4b8919c086a51f608c4808d94e30affae63beb7f051a7e58a75d784",
+        "retention_tolerance": 0.0,
+        "roster": [
+          "sha256:6cf644d1f24ef098879838e0e7b5690fe2c758531e84ec95c228a27b1e236dbc",
+          "sha256:940677bb1af567031f818bc7889e87dfce162c44e9c3cd0c248b4d0f8164b914"
+        ],
+        "version": "velveteen-education-v1"
+      },
+      "endorsements": [
+        "6b0f46d07b07c8c14c67c0b2766931fe91d6da6c889a26368c87c16a58b241d53490464893a2a9bbc7af1df183e8a5ea111f13840930b8555acbfef02ac65d908a3c15f75b336d218c01fc29fdb4b4e724801730e605a362b68e6d2d1b0f720a",
+        "d18c5611771a63420b1da0905b1d4a00a5844a4f4d736f53ffa1de58c0ccbd696a0c4e4248e96c6fcc5d7a364947f6b2ff82516b065844f630fb367e1f33407f3de7a10f300300e405997642b1c36cb5837f8251a5cac1f2f4b6a22f5ba7ea00"
+      ]
+    },
+    "round_policy": {
+      "max_contributors": 4,
+      "min_improvement": 1e-06,
+      "max_update_norm": 10.0,
+      "collection_seconds": 60,
+      "max_age_seconds": 86400,
+      "reconcile_partial": true
+    },
+    "seed": {
+      "architecture": {
+        "architecture_version": "velveteen-decoder-v1",
+        "context_length": 128,
+        "d_model": 256,
+        "dropout": 0.0,
+        "ff_multiplier": 4,
+        "n_heads": 4,
+        "n_layers": 6,
+        "rope_base": 10000.0,
+        "vocab_size": 2048
+      },
+      "generation": 0,
+      "model_id": "sha256:9ca85e0d7916c330faa9225ccde9c0fc0dabf1ba0628ef805aeaaade5e8fcbf6",
+      "parent_model_id": null,
+      "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "version": 1,
+      "weight_hash": "sha256:5bda7218eba503d8f02f14d5d0f8d163636af8948155d518a5f37b8b2848b52a"
+    },
+    "members": [
+      "sha256:6cf644d1f24ef098879838e0e7b5690fe2c758531e84ec95c228a27b1e236dbc",
+      "sha256:940677bb1af567031f818bc7889e87dfce162c44e9c3cd0c248b4d0f8164b914"
+    ],
+    "evaluation_dataset_ids": [
+      "sha256:9a94efc7a0574c8d417eba2892079df546f5d9c6397e7c94cf61eed60a07fb59",
+      "sha256:5951951742bbbdd9ae181b507526c852d2ce98210de1a5ca8ed88e6874e1e51a"
+    ]
+  },
+  "agent": "sha256:ea6de4e867c9ca0502034ebd4da05e7c069cf8a5daa7d1da12274a9738801698",
+  "lease": "4fab1bf0d010e769dba140ff833c03cb1f0154fa7d42887daf0a22b30859ce7bdf156692a3ac899c3d36653acaf7f468bfe1495e0fe63999978ef4ba48a9b5a8b56977302f4d17628ad4640944fc35c0312f7866844c29616a2669cf22ed1600"
+}

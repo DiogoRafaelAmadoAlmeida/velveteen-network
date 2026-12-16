@@ -26,3 +26,11 @@ N denotes participants, K accepted updates and G generations. Neither signed enr
 5. Exercise real CPU lessons and isolated conductors, document measurements, limitations, platform setup and the next reproducible step.
 
 These decisions authorize no migration. Use disposable keys, separate registries, an isolated network seed and previously unused paths and ports. No experiment may write to the existing pilot or read the retired exam.
+
+## Holochain limits and next experiment
+
+The current hApp supports small control records without a DNA replacement. [Admission](DYNAMIC_ENROLLMENT.md) uses 16 partitions per registrar per epoch and one lookup per granted identity. Retries reuse a signature and avoid republishing an already visible identical record. A mailbox rejects 128 or more returned rows. The envelope budget is 16 KiB. Floods can therefore deny service even when no invalid signature is accepted. Sixteen partitions are an interim bound, not a population guarantee. Untrusted profiles still require a broad read with a 10,000-record safety guard. Sampling 16 providers or probes limits fanout only after that read. A partition or slow DHT dependency can delay otherwise valid endorsements.
+
+The [signed-history test](NETWORK_BENCHMARKS.md) reduces repeated queries by verifying cached rows and polling the tip plus rotating historical pages. Keep full verification on cold start. A compact signed anchor needs independently verifiable ancestry, conflict challenges, rollback semantics and explicit authorization. Operators must retain signing decisions. No transport change removes this trust requirement.
+
+The next isolated hApp experiment should implement keyed binding lookups, paged DHT link indexes by epoch and hash prefix, and bounded admission windows before large transfers. Bind each page to its index and reject gaps, conflicting authors and truncated responses. Compare independent Holochain conductors with the same seed across gaps, duplicate links, partition healing and adversarial saturation. Measure bytes, queue lengths, read latency, retry load, memory and disk per actor. Test compatibility of the coordinator update before any rollout. Preserve native bootstrap, relay and conductors. All interparticipant messages, including retries, remain on Holochain.

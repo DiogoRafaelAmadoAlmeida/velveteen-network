@@ -145,25 +145,56 @@ def test_reproducible_assignment_and_bounded_streams(lab, tmp_path):
     assert len(policy.verify_chain([row])["education"]["cursors"]) <= 3
 
 
-def test_operator_upgrade_and_lease_commands(lab, tmp_path):
-    from scripts.enroll import parser, run
+def test_operator_upgrade_and_lease_commands(lab, tmp_path, monkeypatch):
+    from scripts import enroll
+    from velveteen import coordination as hc
+    from velveteen.peer_transport import _peer_profile
+
+    issuer = tmp_path/"registrar"
+    registrar = create_identity(issuer)["agent_id"]
+    keys = [*lab.keys, issuer]
+    profiles = [{"profile": _peer_profile(identity_path=k, holochain_agent_pubkey=k.name),
+                 "holochain_agent_pubkey": k.name} for k in keys]
+    index = {}
+
+    class Client:
+        def __init__(self, path):
+            self.author = path.name
+
+        def local_agent_pubkey(self):
+            return self.author
+
+        def list_peer_profiles(self):
+            return profiles
+
+        def call(self, operation, **payload):
+            if operation == "list-generation-votes":
+                return index.get(payload["parent_model_id"], [])
+            assert operation == "publish-generation-vote"
+            vote = payload["vote"]
+            index.setdefault(vote["parent_model_id"], []).append({"author": self.author, **vote})
+
+    monkeypatch.setattr(enroll, "connection", lambda args: Client(args.token))
 
     def operate(*args):
-        return run(parser().parse_args(list(map(str, args))))
-
-    def written(name, obj):
-        path = tmp_path/name
-        path.write_text(json.dumps(obj))
-        return path
+        return enroll.run(enroll.parser().parse_args(list(map(str, args))))
 
     registry = lab.registry.path
     snapshot = registry.read_bytes()
-    issuer = tmp_path/"registrar"
-    registrar = create_identity(issuer)["agent_id"]
-    proposal = written("change.json", operate("propose", "--registry", registry, "--issuer", registrar))
-    common = ["--registry", registry, "--proposal", proposal]
-    proofs = [written(str(i), operate("endorse", *common, "--key", key)) for i,key in enumerate(lab.keys[:2])]
-    policy = written("approved.json", operate("assemble", *common, "--signature", proofs[0], "--signature", proofs[1]))
+    proposal = tmp_path/"change.json"
+    proposal.write_text(json.dumps(operate("propose", "--registry", registry, "--issuer", registrar)))
+    approved = operate("inspect", "--proposal", proposal)["digest"]
+    pin = operate("pin", "--registry", registry)["trust_pin"]
+    common = ["--registry", registry, "--proposal", proposal, "--digest", approved]
+    policy = tmp_path/"approved.json"
+    discover = ["discover", "--token", issuer, "--pin", pin, "--output", policy]
+    for i, key in enumerate(lab.keys[:2]):
+        assert operate("endorse", *common, "--key", key, "--token", key)["posted"]
+        assert not operate("endorse", *common, "--key", key, "--token", key)["posted"]
+        if not i:
+            with pytest.raises(ValueError, match="not yet visible"):
+                operate(*discover)
+    assert operate(*discover)["authorized_by"] == sorted(lab.agents[:2])
     staged = tmp_path/"staged.json"
     assert not operate("stage", "--registry", registry, "--policy", policy, "--destination", staged)["consent"]
     assert ActiveModelRegistry(staged).read()["active"] == lab.active
@@ -171,12 +202,27 @@ def test_operator_upgrade_and_lease_commands(lab, tmp_path):
     with pytest.raises(FileExistsError):
         operate("stage", "--registry", registry, "--policy", policy, "--destination", staged)
     args = ["--policy", policy, "--generation", 0]
-    app = written("apply.json", operate("request", *args, "--key", lab.keys[2]))
-    lease = written("lease.json", operate("grant", *args, "--key", issuer,
-                     "--application", app, "--agent", lab.agents[2]))
-    assert operate("verify", *args, "--agent", lab.agents[2], "--lease", lease)["role"] == "contributor"
+    user, key = lab.agents[2], lab.keys[2]
+    with pytest.raises(ValueError, match="binding"):
+        operate("request", *args, "--key", key, "--token", issuer)
+    operate("request", *args, "--key", key, "--token", key)
+    auth = ["--key", issuer, "--token", issuer]
+    shard = int(user[7], 16)
+    box = hc.application_topic(SyncPolicy.read(policy).education, 0, registrar, shard)
+    index[box][0]["author"] = "impostor"
+    with pytest.raises(ValueError, match="author-bound"):
+        operate("grant", *args, *auth, "--agent", user)
+    index[box][0]["author"] = key.name
+    assert operate("pending", *args, *auth, "--shard", shard)["requests"] == [user]
+    operate("grant", *args, *auth, "--agent", user)
+    assert operate("verify", *args, "--agent", user, "--token", key)["role"] == "contributor"
+    operate("revoke", *args, *auth, "--agent", user)
+    assert operate("verify", *args, "--agent", user, "--token", key)["nonrenewal_recorded_in_epoch"] == 0
     with pytest.raises(ValueError):
-        operate("verify", *args, "--agent", lab.agents[3], "--lease", lease)
+        operate("verify", *args, "--agent", lab.agents[3], "--token", key)
+    index[box] *= 128
+    with pytest.raises(ValueError, match="saturated"):
+        operate("pending", *args, *auth, "--shard", shard)
 
 
 def test_incremental_poll_checks_tip_and_rotating_old_conflicts(lab, tmp_path):
@@ -227,3 +273,21 @@ def test_private_adaptive_allocation_preserves_interrupted_size(tmp_path):
     assert workload_steps(tmp_path, fast, 12, 15) == 12
     with pytest.raises(ValueError):
         workload_steps(tmp_path, slow, 2, 15)
+
+
+def test_rolling_rate_has_no_epoch_population_ceiling(lab, tmp_path, monkeypatch):
+    issuer = tmp_path/"rate-issuer"
+    registrar = create_identity(issuer)["agent_id"]
+    body = en.proposal(lab.policy, lab.active, [registrar], quota=1, rate_seconds=60)
+    p = en.upgrade(lab.policy, body, [en.endorse(lab.policy, lab.active, body, k) for k in lab.keys[:2]]).education
+    now = [1000.]
+    monkeypatch.setattr(en.time, "time", lambda: now[0])
+    first, second = [en.request(p, k, 0) for k in lab.keys[2:]]
+    proof = en.authorize(p, issuer, 0, first)
+    assert en.authorize(p, issuer, 0, first) == proof
+    with pytest.raises(ValueError, match="rate capacity"):
+        en.authorize(p, issuer, 0, second)
+    now[0] += 61
+    other = en.authorize(p, issuer, 0, second)
+    en.verify(p, lab.agents[2], 0, proof)
+    en.verify(p, lab.agents[3], 0, other)

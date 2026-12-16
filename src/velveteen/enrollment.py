@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from contextlib import closing
 
 from cryptography.exceptions import InvalidSignature
@@ -35,7 +36,7 @@ def signer(proof, domain, body):
     return agent_id_from_public_key(raw[:32])
 
 
-def proposal(previous, active, issuers, *, duration=32, quota=256):
+def proposal(previous, active, issuers, *, duration=32, quota=256, rate_seconds=None):
     from .education import VERSION as LEGACY
     if not previous.education or previous.education["version"] != LEGACY:
         raise ValueError("transition requires an existing schema 3 policy")
@@ -43,12 +44,16 @@ def proposal(previous, active, issuers, *, duration=32, quota=256):
             "anchor": active["model_id"], "generation": active["generation"],
             "validators": sorted(previous.members), "issuers": sorted(issuers),
             "epoch_length": duration, "grants_per_issuer": quota,
+            **({"issuance_period_seconds": rate_seconds} if rate_seconds is not None else {}),
             "retention_tolerance": previous.education["retention_tolerance"]}
 
 
 def check_proposal(previous, body):
     ids = body["issuers"]
     generation = body["generation"]
+    period = body.get("issuance_period_seconds")
+    if period is not None and (type(period) is not int or not 1 <= period <= 86400):
+        raise ValueError("invalid issuance rate period")
     if (type(generation) is not int or generation < 0 or not _id(body["anchor"])
             or generation == 0 and body["anchor"] != previous.seed["model_id"]
             or not isinstance(ids, list) or not 1 <= len(ids) <= 64 or not all(map(_id, ids))
@@ -57,7 +62,8 @@ def check_proposal(previous, body):
             or type(body["grants_per_issuer"]) is not int or not 1 <= body["grants_per_issuer"] <= 65536
             or len(previous.evaluation_datasets) != 2 or set(previous.evaluation_datasets) & set(SPLITS.values())
             or canonical_json(body) != canonical_json(proposal(previous, {"generation": generation,
-                "model_id": body["anchor"]}, ids, duration=body["epoch_length"], quota=body["grants_per_issuer"]))):
+                "model_id": body["anchor"]}, ids, duration=body["epoch_length"], quota=body["grants_per_issuer"],
+                rate_seconds=period))):
         raise ValueError("invalid enrollment transition or catalog")
 
 
@@ -167,8 +173,20 @@ def authorize(policy, identity, generation, application, *, revoke=False):
                            (network, interval, agent)).fetchone()
         if prior:
             return prior[0]
-        if db.execute("SELECT COUNT(*) FROM leases WHERE network=? AND epoch=?",
-                      (network, interval)).fetchone()[0] >= policy["grants_per_issuer"]:
+        if "issuance_period_seconds" in policy:
+            # One rolling admission budget per issuer and network, independent of how
+            # long the current training epoch lasts. Existing grants are idempotent.
+            now = time.time()
+            db.execute("CREATE TABLE IF NOT EXISTS admissions (network TEXT, issued REAL)")
+            db.execute("CREATE INDEX IF NOT EXISTS recent ON admissions(network,issued)")
+            db.execute("DELETE FROM admissions WHERE network=? AND issued<=?",
+                       (network, now-policy["issuance_period_seconds"]))
+            used = db.execute("SELECT COUNT(*) FROM admissions WHERE network=?", (network,)).fetchone()[0]
+            if used >= policy["grants_per_issuer"]:
+                raise ValueError("issuer rate capacity exhausted")
+            db.execute("INSERT INTO admissions VALUES(?,?)", (network, now))
+        elif db.execute("SELECT COUNT(*) FROM leases WHERE network=? AND epoch=?",
+                        (network, interval)).fetchone()[0] >= policy["grants_per_issuer"]:
             raise ValueError("issuer epoch capacity exhausted")
         proof = sign(key, "velveteen-lease-v1", body)
         db.execute("INSERT INTO leases VALUES(?,?,?,?)", (network, interval, agent, proof))
@@ -180,12 +198,10 @@ def mailbox(policy, agent, generation):
 
 
 def fetch(client, policy, agent, generation):
-    rows = client.call("list-generation-votes", parent_model_id=mailbox(policy, agent, generation))
-    if not isinstance(rows, list) or len(rows) >= 128:
-        raise ValueError("membership mailbox saturated")
-    for row in rows:
+    from .coordination import records
+    for _, record in records(client, mailbox(policy, agent, generation)):
         try:
-            proof = json.loads(row["envelope_json"])["lease_v1"]
+            proof = record["lease_v1"]
             verify(policy, agent, generation, proof)
             return proof
         except (ValueError, KeyError, TypeError):
