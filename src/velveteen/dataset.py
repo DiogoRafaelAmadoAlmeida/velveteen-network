@@ -35,6 +35,8 @@ class PreparedDataset:
     train_documents: list[str]
     validation_documents: list[str]
     manifest: dict[str, object]
+    train_conversations: list[list[dict[str, str]]] | None = None
+    validation_conversations: list[list[dict[str, str]]] | None = None
 
     @property
     def manifest_hash(self) -> str:
@@ -114,6 +116,31 @@ def prepare_dataset(
 def load_prepared_dataset(directory: str | Path) -> PreparedDataset:
     root = Path(directory)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("dataset_kind") == "supervised-conversation":
+        from .conversation import conversation_text, read_conversation_jsonl
+
+        train_bytes = (root / "train.jsonl").read_bytes()
+        validation_bytes = (root / "validation.jsonl").read_bytes()
+        if sha256_bytes(train_bytes) != manifest["train_sha256"]:
+            raise ValueError("conversation training split hash mismatch")
+        if sha256_bytes(validation_bytes) != manifest["validation_sha256"]:
+            raise ValueError("conversation validation split hash mismatch")
+        digest_data = dict(manifest)
+        claimed_id = digest_data.pop("dataset_id", None)
+        expected_id = "sha256:" + sha256_bytes(canonical_json(digest_data))
+        if claimed_id != expected_id:
+            raise ValueError("dataset manifest hash mismatch")
+        train_conversations = read_conversation_jsonl(root / "train.jsonl")
+        validation_conversations = read_conversation_jsonl(root / "validation.jsonl")
+        train_documents = [conversation_text(row) for row in train_conversations]
+        validation_documents = [conversation_text(row) for row in validation_conversations]
+        return PreparedDataset(
+            train_documents,
+            validation_documents,
+            manifest,
+            train_conversations=train_conversations,
+            validation_conversations=validation_conversations,
+        )
     train_text = (root / "train.txt").read_text(encoding="utf-8")
     validation_text = (root / "validation.txt").read_text(encoding="utf-8")
     if sha256_bytes(train_text.encode("utf-8")) != manifest["train_sha256"]:

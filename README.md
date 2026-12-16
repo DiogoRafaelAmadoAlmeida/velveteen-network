@@ -4,6 +4,8 @@ Velveteen is an open research project for building a small decentralized languag
 
 The first implementation is a CPU-first research prototype. It contains an independently trained byte-level BPE tokenizer, a hand-written decoder-only Transformer in PyTorch, a local next-token training loop, safe tensor checkpoints, and a reproducible dataset preparation command. The first run uses a small original CC0 text fixture to validate the pipeline; it is not evidence of useful general language ability.
 
+The language-acquisition work adds reviewed, checksummed public-domain sources, bounded resumable downloads, streaming local text preparation, versioned chat formatting, assistant-only supervised loss, held-out language and generation evaluation, seven measured local curriculum stages, deterministic roster-based data shards, response streaming, and an opt-in local progress dashboard. The initial educational checkpoints are isolated research lineages. The new tokenizer and curriculum have not been activated by the two validators or replicated through Holochain. See [LANGUAGE_DEVELOPMENT.md](LANGUAGE_DEVELOPMENT.md) and [TRAINING.md](TRAINING.md).
+
 **Pilot onboarding:** [open the public join guide](https://diogorafaelamadoalmeida.github.io/velveteen-network/). Dashboard and Holochain credentials stay local to each participant's computer. Participants use the same Velveteen hApp/DNA and Holochain bootstrap and relay configuration. Each peer must keep `velveteen peer run` active to receive transfers and serve its validated local bundles. A clean two-way signed transfer passed between GitHub-hosted Linux x86_64 and native macOS Apple Silicon agents; participant-owned machines still need a separate validation.
 
 ## Current status
@@ -35,6 +37,21 @@ Generate a short sample:
 
     velveteen generate --run artifacts/seed-run --prompt "Velveteen Network"
 
+## Language-acquisition experiment
+
+The original CC0 fixture remains a smoke test. To prepare reviewed English study data, inspect the approved catalog, download the source files with size and digest checks, and keep prepared corpora in the ignored local data directory:
+
+    velveteen dataset sources
+    mkdir -p work/language-development/raw
+    velveteen dataset download pg-alice-11 --output work/language-development/raw/alice.txt
+    velveteen dataset prepare pg-alice-11 --input work/language-development/raw/alice.txt --output data/processed/alice-v1
+    velveteen dataset download pg-wizard-55 --output work/language-development/raw/wizard.txt
+    velveteen dataset prepare pg-wizard-55 --input work/language-development/raw/wizard.txt --output data/processed/wizard-holdout-v1
+
+Wizard of Oz is a separate evaluation source in the initial study. Do not copy its training split into the Alice experiment. The scripts and fixed prompt files are in the language development and evaluation directories. See [the full study report](LANGUAGE_DEVELOPMENT.md) for measurements and a complete experiment command.
+
+The seven local curriculum stages require measured scores to advance. To make complementary shards, provide the same stable participant roster JSON array to each participant. Its sorted order assigns one unique shard per participant. This local roster and progress ledger are not currently synchronized through Holochain. The existing network continues to require both validators to approve a shared candidate.
+
 ## Local dashboard and API
 
 Start the browser dashboard with the local checkpoint:
@@ -54,7 +71,7 @@ The dashboard action trains from the configured prepared dataset and the loaded 
 
 The conversation panel shows **Nodes connected**: this peer service plus trusted peers in closed mode, or discovered peers in open mode, that answer a Holochain remote presence call. It does not count every DHT profile or indicate that optimizer steps are running. The peer service writes this status to `artifacts/peer-node/network-status.json`; the dashboard reads that same path by default. If you choose another path, pass it to both `velveteen peer run --network-status-file ...` and `velveteen serve --network-status-file ...`.
 
-The dashboard offers a chat-style view, but the model is only trained for next-token prediction, not conversation. Its short smoke-training run can produce incoherent replies. The browser sends the recent transcript with each request; generation uses only the last tokens that fit the checkpoint's context window. Starting a new conversation clears the browser transcript.
+The dashboard offers a streaming chat view and can load a chat-formatted local checkpoint. The released pilot seed and the initial research checkpoints can produce incoherent replies. The browser sends the recent transcript with each request; generation uses only the last tokens that fit the checkpoint's context window. Starting a new conversation clears the browser transcript. Optional helpful, incorrect and suggested-correction controls are held in browser memory and are not submitted for training.
 
 The JSON API is served from the same origin:
 

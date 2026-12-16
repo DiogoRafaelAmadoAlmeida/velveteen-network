@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import torch
 from safetensors.torch import load_file
@@ -47,8 +49,15 @@ def test_training_checkpoint_recovery_and_resume(tmp_path):
     assert first.global_step == 0
     result = first.run()
     assert result["step"] == 1
+    assert result["tokens_processed"] == 16
+    assert result["cumulative_tokens_processed"] == 16
+    assert 1 <= result["unique_documents_processed"] <= len(dataset.train_documents)
+    assert result["document_coverage_complete"] is (result["unique_documents_processed"] == result["training_documents_available"])
     assert (run_dir / "dataset_manifest.json").is_file()
     assert (run_dir / "latest.json").is_file()
+    assert json.loads((run_dir / "training-progress.json").read_text())[
+        "unique_documents_processed"
+    ] == result["unique_documents_processed"]
     checkpoint_dir, metadata = read_checkpoint_metadata(run_dir)
     assert metadata["tokenizer_id"] == tokenizer.tokenizer_id
     assert checkpoint_dir.is_dir()
@@ -66,6 +75,9 @@ def test_training_checkpoint_recovery_and_resume(tmp_path):
     resumed = Trainer(VelveteenLM(model_config), dataset, tokenizer, run_dir, resumed_config, resume=True)
     resumed_result = resumed.run()
     assert resumed_result["step"] == 2
+    assert resumed_result["cumulative_tokens_processed"] == 32
+    assert resumed_result["unique_documents_processed"] >= result["unique_documents_processed"]
+    assert resumed_result["document_coverage_complete"] is (resumed_result["unique_documents_processed"] == resumed_result["training_documents_available"])
 
     recovered = VelveteenLM(model_config)
     torch.manual_seed(999)

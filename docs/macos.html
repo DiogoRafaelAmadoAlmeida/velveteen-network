@@ -336,6 +336,36 @@ velveteen peer issue-token \
         <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#autonomous-two-node-learning-pilot">two-validator pilot</a> is also available for networks where only the two validators train.</p>
         <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md">Full setup and API documentation →</a><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SECURITY.md">Security and trust model →</a></div>
       </section>
+      <section id="language-lab">
+        <h2 class="section-title">Language development lab</h2>
+        <p>This optional study runs beside the participant pilot. It uses separate local corpus, checkpoint and report paths. It does not replace the installed pilot model, update a network identity, change a Holochain sandbox, or alter the two-validator policy.</p>
+        <p>From the existing repository and activated Python environment, inspect the reviewed catalog and prepare a small English training source plus a separate holdout. Downloads are size-limited, resumable and checked against pinned SHA-256 values.</p>
+        <pre>velveteen dataset sources
+mkdir -p work/language-development/raw
+velveteen dataset download pg-alice-11 --output work/language-development/raw/alice.txt
+velveteen dataset prepare pg-alice-11 \
+  --input work/language-development/raw/alice.txt \
+  --output data/processed/alice-v1
+velveteen dataset download pg-wizard-55 --output work/language-development/raw/wizard.txt
+velveteen dataset prepare pg-wizard-55 \
+  --input work/language-development/raw/wizard.txt \
+  --output data/processed/wizard-holdout-v1</pre>
+        <p>Run the genuine from-scratch experiment with separate output paths. It evaluates random initialization, general language pretraining and assistant-only conversation training.</p>
+        <pre>python scripts/language/run_initial_experiment.py \
+  --pretraining-dataset data/processed/alice-v1 \
+  --heldout-dataset data/processed/wizard-holdout-v1 \
+  --conversation-input data/language/english_conversations_v1.jsonl \
+  --conversation-dataset work/language-development/conversations-v1 \
+  --evaluation-cases data/evaluation/language_en_v1.jsonl \
+  --session-cases data/evaluation/language_sessions_en_v1.jsonl \
+  --pretraining-run work/language-development/pretraining-v1 \
+  --conversation-run work/language-development/sft-v1 \
+  --output work/language-development/progress/experiment-v1.json</pre>
+        <p>The prepared books, experiment checkpoints, local ledgers and reports remain on this computer. The dashboard can display the committed reproducible report without activating its experimental model:</p>
+        <pre>velveteen serve --run artifacts/seed-run \
+  --language-progress-dir evidence/language-acquisition-v1</pre>
+        <p>The first study is an early language-model experiment. It lowered held-out word-prediction loss but did not answer its basic questions or retain a name across turns. It is not a fluent chatbot and has not been submitted to the Holochain validators. See the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/LANGUAGE_DEVELOPMENT.md">measurements, data provenance and remaining work</a>.</p>
+      </section>
     </main>
     <footer><span>Velveteen Network · open research preview</span><span>Holochain coordinates metadata and carries signed model updates between peers.</span></footer>
   </div>

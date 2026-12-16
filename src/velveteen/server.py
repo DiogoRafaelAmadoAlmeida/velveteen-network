@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -12,6 +14,7 @@ import subprocess
 import threading
 import time
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -24,6 +27,7 @@ import torch
 from .identity import agent_id_from_public_key
 from .checkpoint import load_checkpoint, read_checkpoint_metadata
 from .config import ModelConfig, TrainingConfig
+from .conversation import encode_chat_prompt
 from .generations import ActiveModelRegistry
 from .model import VelveteenLM
 from .tokenizer import ByteBPETokenizer
@@ -118,6 +122,92 @@ class ModelRuntime:
             for char in continuation
         )
         return cleaned, actual_seed, min(len(prompt_ids), self.model.config.context_length)
+
+    def generate_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_new_tokens: int,
+        temperature: float,
+        top_k: int | None,
+        top_p: float,
+        seed: int | None,
+    ) -> tuple[str, int, int]:
+        if not self.tokenizer.chat_format:
+            raise ValueError("active tokenizer has no conversation format")
+        actual_seed = secrets.randbelow(2**32) if seed is None else seed
+        prompt_ids = encode_chat_prompt(messages, self.tokenizer)
+        generator = torch.Generator(device="cpu").manual_seed(actual_seed)
+        eos_ids = (
+            self.tokenizer.special_token_id("<|message_end|>"),
+            self.tokenizer.special_token_id("<|conversation_end|>"),
+            self.tokenizer.special_token_id("<|eos|>"),
+        )
+        with self.generation_lock:
+            result_ids = self.model.generate(
+                prompt_ids,
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                generator=generator,
+                eos_id=eos_ids,
+            )
+        continuation = self.tokenizer.decode(result_ids[len(prompt_ids):])
+        cleaned = "".join(
+            char if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"} else "�"
+            for char in continuation
+        )
+        return cleaned, actual_seed, min(len(prompt_ids), self.model.config.context_length)
+
+    def generate_chat_stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_new_tokens: int,
+        temperature: float,
+        top_k: int | None,
+        top_p: float,
+        seed: int | None,
+        cancellation_event: threading.Event,
+    ) -> tuple[Iterator[tuple[str, int]], int, int]:
+        if not self.tokenizer.chat_format:
+            raise ValueError("active tokenizer has no conversation format")
+        actual_seed = secrets.randbelow(2**32) if seed is None else seed
+        prompt_ids = encode_chat_prompt(messages, self.tokenizer)
+        generator = torch.Generator(device="cpu").manual_seed(actual_seed)
+        eos_ids = (
+            self.tokenizer.special_token_id("<|message_end|>"),
+            self.tokenizer.special_token_id("<|conversation_end|>"),
+            self.tokenizer.special_token_id("<|eos|>"),
+        )
+
+        def pieces() -> Iterator[tuple[str, int]]:
+            generated_ids: list[int] = []
+            emitted = ""
+            with self.generation_lock:
+                for token_id in self.model.generate_tokens(
+                    prompt_ids,
+                    max_new_tokens=max_new_tokens,
+                    temperature=temperature,
+                    top_k=top_k,
+                    top_p=top_p,
+                    generator=generator,
+                    eos_id=eos_ids,
+                    cancellation_event=cancellation_event,
+                ):
+                    generated_ids.append(token_id)
+                    decoded = self.tokenizer.decode(generated_ids)
+                    # Keep an incomplete UTF-8 suffix buffered until later byte tokens arrive.
+                    stable = decoded.rstrip("�")
+                    delta = stable[len(emitted):] if stable.startswith(emitted) else stable
+                    emitted = stable
+                    yield delta, len(generated_ids)
+                decoded = self.tokenizer.decode(generated_ids)
+                if len(decoded) > len(emitted):
+                    yield decoded[len(emitted):], len(generated_ids)
+
+        return pieces(), actual_seed, min(len(prompt_ids), self.model.config.context_length)
 
 
 class ContributionService:
@@ -553,12 +643,20 @@ class LocalHTTPServer(ThreadingHTTPServer):
         network_status_file: Path,
         contribution_service: ContributionService | None = None,
         model_registry: ActiveModelRegistry | None = None,
+        language_progress_dir: Path | None = None,
+        curriculum_ledger: Path | None = None,
+        curriculum_participant_id: str | None = None,
     ) -> None:
         self._runtime = runtime
         self._runtime_lock = threading.Lock()
         self.model_registry = model_registry
+        self.language_progress_dir = language_progress_dir.expanduser() if language_progress_dir else None
+        self.curriculum_ledger = curriculum_ledger.expanduser() if curriculum_ledger else None
+        self.curriculum_participant_id = curriculum_participant_id
         self.network_status_file = network_status_file.expanduser()
         self.contribution_service = contribution_service
+        self.generation_lock = threading.Lock()
+        self.generations: dict[str, threading.Event] = {}
         super().__init__(("127.0.0.1", port), LocalRequestHandler)
 
     @property
@@ -608,6 +706,86 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
 
     def _send_error_json(self, status: int, code: str, message: str) -> None:
         self._send_json(status, {"error": {"code": code, "message": message}})
+
+    def _send_sse_event(self, event: str, value: object) -> None:
+        body = f"event: {event}\ndata: {json.dumps(value, ensure_ascii=False, separators=(',', ':'))}\n\n".encode("utf-8")
+        self.wfile.write(body)
+        self.wfile.flush()
+
+    def _stream_chat_response(self, messages: list[dict[str, str]], body: dict[str, Any]) -> None:
+        request_id = body.get("request_id")
+        if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", request_id):
+            raise RequestError(400, "invalid_request_id", "A short safe request_id is required for streamed chat.")
+        with self.server.generation_lock:
+            if request_id in self.server.generations:
+                raise RequestError(409, "duplicate_request_id", "That generation request is already active.")
+            if len(self.server.generations) >= 8:
+                raise RequestError(429, "generation_limit", "The local dashboard already has eight active generations.")
+            cancellation = threading.Event()
+            self.server.generations[request_id] = cancellation
+        started = time.perf_counter()
+        generated_tokens = 0
+        headers_sent = False
+        try:
+            try:
+                runtime = self.runtime
+            except (OSError, ValueError, RuntimeError, KeyError) as exc:
+                raise RequestError(503, "active_model_unavailable", "No verified model checkpoint is ready.") from exc
+            options = self._generation_options(body, runtime)
+            if not runtime.tokenizer.chat_format:
+                # Legacy pilot checkpoints retain the original one-shot endpoint behavior.
+                raise RequestError(409, "streaming_unavailable", "Token streaming requires a conversation-format checkpoint.")
+            pieces, seed, context_tokens = runtime.generate_chat_stream(
+                messages, **options, cancellation_event=cancellation,
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            headers_sent = True
+            self.close_connection = True
+            self._send_sse_event("start", {
+                "request_id": request_id,
+                "seed": seed,
+                "checkpoint_id": runtime.metadata.get("checkpoint_id"),
+                "context_tokens": context_tokens,
+                "context_length": runtime.model.config.context_length,
+            })
+            for delta, generated_tokens in pieces:
+                if delta:
+                    self._send_sse_event("token", {"text": delta})
+            elapsed = max(time.perf_counter() - started, 1e-9)
+            self._send_sse_event("done", {
+                "request_id": request_id,
+                "seed": seed,
+                "checkpoint_id": runtime.metadata.get("checkpoint_id"),
+                "context_tokens": context_tokens,
+                "context_length": runtime.model.config.context_length,
+                "generated_tokens": generated_tokens,
+                "tokens_per_second": generated_tokens / elapsed,
+                "cancelled": cancellation.is_set(),
+            })
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            cancellation.set()
+        except RequestError as exc:
+            if not headers_sent:
+                raise
+            try:
+                self._send_sse_event("error", {"message": exc.message, "code": exc.code})
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+        except Exception as exc:
+            cancellation.set()
+            if not headers_sent:
+                raise
+            try:
+                self._send_sse_event("error", {"message": str(exc)[:300]})
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+        finally:
+            with self.server.generation_lock:
+                self.server.generations.pop(request_id, None)
 
     def _host_is_local(self) -> bool:
         header = self.headers.get("Host", "")
@@ -686,6 +864,138 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return offline
 
+    def _language_progress_data(self) -> dict[str, Any]:
+        root = self.server.language_progress_dir
+        curriculum = None
+        if self.server.curriculum_ledger is not None and self.server.curriculum_participant_id is not None:
+            try:
+                from .curriculum import curriculum_status
+
+                curriculum = curriculum_status(
+                    self.server.curriculum_ledger, self.server.curriculum_participant_id,
+                )
+            except (OSError, ValueError, json.JSONDecodeError):
+                curriculum = {"status": "unavailable"}
+        active_generation = None
+        registry = self.server.model_registry
+        if registry is not None:
+            try:
+                active = registry.read()["active"]
+                active_generation = {"generation": active.get("generation"), "model_id": active.get("model_id"),
+                                    "checkpoint_id": active.get("checkpoint_id")}
+            except (OSError, ValueError, KeyError, TypeError):
+                active_generation = None
+        if root is None:
+            return {"configured": False, "snapshots": [], "network": self._network_status(),
+                    "active_generation": active_generation, "curriculum": curriculum}
+        try:
+            root.lstat()
+            if not root.is_dir() or root.is_symlink():
+                return {"configured": True, "snapshots": [], "network": self._network_status(),
+                        "active_generation": active_generation, "curriculum": curriculum}
+        except OSError:
+            return {"configured": True, "snapshots": [], "network": self._network_status(),
+                    "active_generation": active_generation, "curriculum": curriculum}
+        snapshots: list[dict[str, Any]] = []
+        for path in sorted(root.glob("*.json"), key=lambda item: item.name)[:50]:
+            try:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
+                    continue
+                raw = path.read_bytes()
+                report = json.loads(raw)
+                if report.get("schema_version") != 1 or not isinstance(report.get("stages"), dict):
+                    continue
+                lineage = report.get("lineage", {})
+                training = report.get("training", {})
+                data = report.get("data", {})
+                stages = report["stages"]
+                stage_order = ("random_initialization", "after_general_language_pretraining", "after_supervised_conversation_training")
+                for stage_name in stage_order:
+                    stage = stages.get(stage_name)
+                    if not isinstance(stage, dict):
+                        continue
+                    if stage_name == "random_initialization":
+                        tokens_processed = 0
+                        training_hours = 0.0
+                        training_loss = None
+                        training_validation_loss = None
+                        training_objective = None
+                        documents_seen = 0
+                        documents_available = 0
+                        document_coverage_complete = None
+                    elif stage_name == "after_general_language_pretraining":
+                        run = training.get("general_language", {})
+                        tokens_processed = run.get("tokens_processed")
+                        training_hours = float(run["elapsed_seconds"]) / 3600 if isinstance(run.get("elapsed_seconds"), (int, float)) else None
+                        run_metrics = run.get("metrics", {})
+                        training_loss = run_metrics.get("train_loss")
+                        training_validation_loss = run_metrics.get("validation_loss")
+                        training_objective = run_metrics.get("training_objective")
+                        documents_seen = run_metrics.get("training_documents_seen", run.get("unique_documents_processed"))
+                        documents_available = data.get("pretraining_train_documents")
+                        document_coverage_complete = run_metrics.get("training_document_coverage_complete")
+                        if not isinstance(document_coverage_complete, bool) and isinstance(documents_seen, int) and isinstance(documents_available, int):
+                            document_coverage_complete = documents_seen == documents_available
+                    else:
+                        training_runs = [training.get("general_language", {}), training.get("supervised_conversation", {})]
+                        token_values = [run.get("tokens_processed") for run in training_runs]
+                        tokens_processed = sum(token_values) if all(isinstance(value, int) for value in token_values) else None
+                        elapsed_values = [run.get("elapsed_seconds") for run in training_runs]
+                        training_hours = sum(elapsed_values) / 3600 if all(isinstance(value, (int, float)) for value in elapsed_values) else None
+                        general_metrics = training_runs[0].get("metrics", {})
+                        run_metrics = training_runs[1].get("metrics", {})
+                        training_loss = run_metrics.get("train_loss")
+                        training_validation_loss = run_metrics.get("validation_loss")
+                        training_objective = run_metrics.get("training_objective")
+                        seen_values = [general_metrics.get("training_documents_seen"), run_metrics.get("training_documents_seen")]
+                        documents_seen = sum(seen_values) if all(isinstance(value, int) for value in seen_values) else None
+                        document_values = [data.get("pretraining_train_documents"), data.get("supervised_train_documents")]
+                        documents_available = sum(document_values) if all(isinstance(value, int) for value in document_values) else None
+                        coverage_values = []
+                        for run, metrics, available in zip(training_runs, (general_metrics, run_metrics), document_values, strict=True):
+                            complete = metrics.get("training_document_coverage_complete")
+                            seen = metrics.get("training_documents_seen", run.get("unique_documents_processed"))
+                            coverage_values.append(complete if isinstance(complete, bool) else seen == available if isinstance(seen, int) and isinstance(available, int) else None)
+                        document_coverage_complete = all(coverage_values) if all(isinstance(value, bool) for value in coverage_values) else None
+                    heldout = stage.get("heldout_language", {})
+                    independent = next((value for key, value in heldout.items() if "independent" in key), None)
+                    conversation = stage.get("conversation_cases", {})
+                    snapshots.append({
+                        "snapshot_id": report.get("snapshot_id") or "sha256:" + hashlib.sha256(raw).hexdigest(),
+                        "created_utc": report.get("created_utc"),
+                        "experiment": report.get("experiment", "Local language experiment"),
+                        "stage": stage_name,
+                        "stage_label": {
+                            "random_initialization": "Random initialization",
+                            "after_general_language_pretraining": "After language pretraining",
+                            "after_supervised_conversation_training": "After conversation training",
+                        }.get(stage_name, stage_name),
+                        "generation": report.get("network_generation"),
+                        "checkpoint_id": lineage.get("supervised_checkpoint_id") if stage_name == "after_supervised_conversation_training" else lineage.get("pretraining_checkpoint_id") if stage_name == "after_general_language_pretraining" else None,
+                        "parameters": lineage.get("trainable_parameters"),
+                        "vocabulary_size": lineage.get("tokenizer_vocab_size"),
+                        "tokenizer_id": lineage.get("tokenizer_id"),
+                        "tokens_processed": tokens_processed,
+                        "training_documents_seen": documents_seen,
+                        "training_documents_available": documents_available,
+                        "training_document_coverage_complete": document_coverage_complete,
+                        "training_hours": training_hours,
+                        "training_tokens_per_second": (training.get("supervised_conversation", {}) if stage_name == "after_supervised_conversation_training" else training.get("general_language", {})).get("metrics", {}).get("tokens_per_second"),
+                        "training_loss": training_loss,
+                        "training_validation_loss": training_validation_loss,
+                        "training_objective": training_objective,
+                        "validation_perplexity": independent.get("perplexity") if isinstance(independent, dict) else None,
+                        "validation_loss": independent.get("mean_negative_log_likelihood") if isinstance(independent, dict) else None,
+                        "validation_bits_per_byte": independent.get("bits_per_byte") if isinstance(independent, dict) else None,
+                        "validation_source": independent.get("source") if isinstance(independent, dict) else None,
+                        "category_metrics": conversation.get("category_metrics", {}),
+                        "outputs": conversation.get("outputs", []),
+                    })
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, AttributeError, TypeError, ValueError):
+                continue
+        return {"configured": True, "snapshots": snapshots, "network": self._network_status(),
+                "active_generation": active_generation, "curriculum": curriculum}
+
     def do_GET(self) -> None:
         if not self._host_is_local():
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
@@ -701,6 +1011,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     {"method": "GET", "path": "/api", "description": "API overview"},
                     {"method": "GET", "path": "/api/health", "description": "Model, checkpoint, and Holochain peer status"},
                     {"method": "POST", "path": "/api/chat", "description": "Generate a reply from a message and recent transcript"},
+                    {"method": "POST", "path": "/api/chat/stop", "description": "Stop one active streamed chat generation"},
                     {"method": "POST", "path": "/api/generate", "description": "Generate text from a raw prompt"},
                     {"method": "GET", "path": "/api/peer", "description": "Local Holochain peer-profile status"},
                     {"method": "POST", "path": "/api/peer/join", "description": "Create or connect a local identity to Holochain"},
@@ -746,6 +1057,9 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     "parameters": runtime.model.parameter_count(),
                 },
             })
+            return
+        if path == "/api/language-progress":
+            self._send_json(200, self._language_progress_data())
             return
         if path == "/api/learning":
             registry = self.server.model_registry
@@ -888,13 +1202,21 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             "seed": seed,
         }
 
-    def _generate_response(self, prompt: str, body: dict[str, Any]) -> dict[str, Any]:
+    def _generate_response(
+        self,
+        prompt: str,
+        body: dict[str, Any],
+        chat_messages: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
         try:
             runtime = self.runtime
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             raise RequestError(503, "active_model_unavailable", "No verified model checkpoint is ready.") from exc
         options = self._generation_options(body, runtime)
-        text, seed, context_tokens = runtime.generate(prompt, **options)
+        if runtime.tokenizer.chat_format and chat_messages is not None:
+            text, seed, context_tokens = runtime.generate_chat(chat_messages, **options)
+        else:
+            text, seed, context_tokens = runtime.generate(prompt, **options)
         return {
             "text": text,
             "seed": seed,
@@ -908,11 +1230,22 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(403, "local_only", "This service accepts local browser connections only.")
             return
         path = urlsplit(self.path).path
-        if path not in {"/api/chat", "/api/generate", "/api/training", "/api/training/stop", "/api/peer/join", "/api/peer/disconnect", "/api/learning", "/api/synchronization"}:
+        if path not in {"/api/chat", "/api/chat/stop", "/api/generate", "/api/training", "/api/training/stop", "/api/peer/join", "/api/peer/disconnect", "/api/learning", "/api/synchronization"}:
             self._send_error_json(404, "not_found", "No local API route matches this path.")
             return
         try:
             body = self._read_json()
+            if path == "/api/chat/stop":
+                request_id = body.get("request_id")
+                if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", request_id):
+                    raise RequestError(400, "invalid_request_id", "Specify the active streamed-chat request_id.")
+                with self.server.generation_lock:
+                    cancellation = self.server.generations.get(request_id)
+                    if cancellation is None:
+                        raise RequestError(404, "generation_not_active", "That generation is no longer active.")
+                    cancellation.set()
+                self._send_json(202, {"status": "stopping", "request_id": request_id})
+                return
             if path == "/api/synchronization":
                 registry = self.server.model_registry
                 if registry is None or not registry.path.with_suffix(".sync-status.json").is_file():
@@ -981,6 +1314,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 raise RequestError(400, "invalid_history", f"history must contain at most {MAX_HISTORY_MESSAGES} messages.")
             labels = {"user": "User", "assistant": "Velveteen"}
             prompt_lines: list[str] = []
+            chat_messages: list[dict[str, str]] = []
             total_chars = len(message)
             for item in history:
                 if not isinstance(item, dict) or item.get("role") not in labels:
@@ -990,10 +1324,15 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     raise RequestError(400, "invalid_history", f"Each history message must be a string of at most {MAX_MESSAGE_CHARS} characters.")
                 total_chars += len(content)
                 prompt_lines.append(f"{labels[item['role']]}: {content}")
+                chat_messages.append({"role": item["role"], "content": content})
             if total_chars > MAX_HISTORY_CHARS:
                 raise RequestError(400, "history_too_long", f"Combined chat text is limited to {MAX_HISTORY_CHARS} characters.")
             prompt_lines.extend((f"User: {message}", "Velveteen:"))
-            result = self._generate_response("\n".join(prompt_lines), body)
+            chat_messages.append({"role": "user", "content": message})
+            if "text/event-stream" in self.headers.get("Accept", ""):
+                self._stream_chat_response(chat_messages, body)
+                return
+            result = self._generate_response("\n".join(prompt_lines), body, chat_messages)
             self._send_json(200, {
                 "reply": result["text"],
                 "seed": result["seed"],
@@ -1032,9 +1371,14 @@ def serve(
     aggregation_agents: frozenset[str] = frozenset(),
     aggregation_output: Path = Path("artifacts/rounds"),
     active_registry: Path | None = None,
+    language_progress_dir: Path | None = None,
+    curriculum_ledger: Path | None = None,
+    curriculum_participant_id: str | None = None,
 ) -> None:
     if not 1 <= port <= 65_535:
         raise ValueError("port must be between 1 and 65535")
+    if (curriculum_ledger is None) != (curriculum_participant_id is None):
+        raise ValueError("curriculum progress requires both a local ledger path and participant ID")
     if (aggregation_dataset is None) != (not aggregation_agents):
         raise ValueError("automatic aggregation requires an evaluation dataset and at least one trusted peer")
     if aggregation_agents:
@@ -1079,7 +1423,10 @@ def serve(
             aggregation_output=aggregation_output,
             model_registry=registry,
         )
-    server = LocalHTTPServer(port, runtime, network_status_file, service, registry)
+    server = LocalHTTPServer(
+        port, runtime, network_status_file, service, registry, language_progress_dir,
+        curriculum_ledger, curriculum_participant_id,
+    )
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
     print("Local API: http://127.0.0.1:{}/api".format(port), flush=True)
     if runtime:

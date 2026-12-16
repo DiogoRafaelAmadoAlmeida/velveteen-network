@@ -2,37 +2,93 @@
 
 ## Data policy and preparation
 
-Do not train on private user conversations without explicit authorization. Use a corpus with a recorded license and source. The bundled fixture is original project text released under CC0-1.0 and exists only to smoke-test the pipeline.
+Do not train on private user conversations without explicit authorization. Use a corpus with recorded source and license metadata. The original CC0 fixture remains for automated smoke tests. It is not the primary educational source.
 
-Preparation normalizes Unicode to NFC, removes disallowed control characters, trims empty documents, exact-deduplicates text, deterministically splits documents, and emits train/validation text plus a JSON manifest with SHA-256 digests. Near-duplicate removal, language identification, content filtering, and scale-out streaming are not yet implemented.
+The reviewed public corpus catalog is available with **velveteen dataset sources**. The initial study downloads small, checksummed Project Gutenberg texts over HTTPS, verifies their exact sizes and SHA-256 hashes, and resumes bounded partial downloads. Preparation strips site headers and footers, normalizes Unicode, detects English or Portuguese with a documented heuristic, filters short or noisy passages and contact-like strings, exact-deduplicates, removes near duplicates, and writes hashed, deterministic training and validation splits. Read each manifest before use. The built-in catalog currently approves two English books, so its language detector and quality filters have not been established for a broad or multilingual corpus.
 
-For the first dashboard contribution, prepare the bundled CC0 fixture in Terminal 2 from the repository root:
+For larger local UTF-8 corpora, **velveteen prepare-streaming-text** reads paragraphs incrementally and uses SQLite-backed exact and near-duplicate indexes. The default input limit is 1 GiB and can be lowered with **--max-bytes**. The first experiment used the small approved download path. Streaming preparation is covered by tests, but has not yet been profiled on a gigabyte-scale corpus.
 
-    . .venv/bin/activate
-    velveteen prepare-dataset data/examples/seed.txt data/processed/my-data \
-      --source "Velveteen original seed fixture" --license "CC0-1.0"
+~~~bash
+velveteen dataset sources
+mkdir -p work/language-development/raw
+velveteen dataset download pg-alice-11 --output work/language-development/raw/alice.txt
+velveteen dataset prepare pg-alice-11 \
+  --input work/language-development/raw/alice.txt \
+  --output data/processed/alice-v1
+velveteen dataset download pg-wizard-55 --output work/language-development/raw/wizard.txt
+velveteen dataset prepare pg-wizard-55 \
+  --input work/language-development/raw/wizard.txt \
+  --output data/processed/wizard-holdout-v1
+~~~
 
-For custom text, save several substantial, unique paragraphs in a UTF-8 file named `my-data.txt` beside `README.md`. Separate paragraphs with blank lines and supply their actual source and licence:
-
-    velveteen prepare-dataset ./my-data.txt data/processed/my-data \
-      --source "Describe the source" --license "SPDX license identifier"
-
-Each partition needs at least `context_length + 1` tokens with the checkpoint tokenizer, which is 65 tokens per partition for the pilot checkpoint. The trainer checks both partitions before starting and reports their available counts. If either is short, add more suitable text and prepare the dataset again.
+Do not add a source to the downloader without reviewing its exact source, license, redistribution conditions, size limit and integrity strategy. Public accessibility alone is not permission. Raw downloads remain local and are not committed.
 
 ## Tokenizer
 
-The tokenizer starts from all 256 byte values, so every UTF-8 string remains representable. It learns byte-pair merges from the training split only, uses stable frequency and byte-order tie breaking, and never modifies a saved vocabulary. The serialized tokenizer hash is its immutable lineage ID; changing merges creates a new ID and requires a separately compatible model.
+The tokenizer begins with all 256 byte values, so it can round-trip arbitrary UTF-8. Version 2 can reserve five distinct conversation tokens. The tokenizer identity includes its complete immutable vocabulary, schema and chat-token settings. It is trained on the training partition only. A compatible aggregation requires the same tokenizer identity.
 
-## Model
+**scripts/language/benchmark_tokenizers.py** compares requested vocabulary sizes of 2,048, 4,096, 8,192 and 16,384. On the first English corpus, 2,048 was the practical initial choice. Larger requests produced fewer tokens per word, but the model's embedding table also grows with vocabulary. Accented Portuguese and mixed Unicode probes round-tripped because of byte coverage. That test does not establish Portuguese vocabulary or comprehension. Train on representative Portuguese material before making such a claim.
 
-The initial model is a decoder-only Transformer implemented from PyTorch layers and tensor operations. Its embedding size, number of layers, attention heads, context length, vocabulary size, dropout, and feed-forward multiplier are configurable. The default CPU smoke configuration is small and should be increased only after profiling.
+## Model and objectives
 
-## Run behavior
+The current language experiment used a 5,263,360-parameter decoder with six Transformer blocks, four attention heads, a 256-dimensional embedding, a 128-token context and a 2,048-token chat tokenizer. It started with random weights and used CPU float32.
 
-Training is seeded and CPU-first. It uses shifted next-token prediction, cross-entropy, AdamW, gradient accumulation, clipping, warmup followed by cosine decay, validation loss, perplexity, and tokens/second. Training windows are sampled from the train token stream. A run stores configuration, manifest/tokenizer IDs, step and metrics, safe model and optimizer tensors, batch-sampling state, and PyTorch's global CPU RNG state.
+General pretraining predicts the next token across the training text. Supervised conversation training uses structured user and assistant messages and masks the loss to assistant response tokens and conversation-end markers. Training remains seeded and uses AdamW, warmup, cosine decay, gradient clipping, validation, safe tensor checkpoints and optimizer/RNG recovery. Per-checkpoint local progress records the number of source documents actually sampled. A compressed local sidecar preserves document coverage on resume and stays outside the checkpoint artifact bundle. If resuming an older checkpoint without that sidecar, reported coverage is marked incomplete.
 
-Checkpoint save is atomic within the output directory. Resume validates model and tokenizer compatibility before restoring model and optimizer state. Deterministic behavior depends on PyTorch/kernel/runtime versions and is not guaranteed bit-for-bit across machines.
+The project-authored English conversation examples are licensed under MIT and are small pipeline seeds. They do not represent broad instruction data. Keep assistant responses generated by the model. There is no answer dictionary or external inference service.
+
+Run the end-to-end initial study with the approved prepared text, fixed evaluation fixtures and clean output directories:
+
+~~~bash
+python scripts/language/run_initial_experiment.py \
+  --pretraining-dataset data/processed/alice-v1 \
+  --heldout-dataset data/processed/wizard-holdout-v1 \
+  --conversation-input data/language/english_conversations_v1.jsonl \
+  --conversation-dataset work/language-development/conversations-v1 \
+  --evaluation-cases data/evaluation/language_en_v1.jsonl \
+  --session-cases data/evaluation/language_sessions_en_v1.jsonl \
+  --pretraining-run work/language-development/pretraining-v1 \
+  --conversation-run work/language-development/sft-v1 \
+  --output work/language-development/progress/experiment-v1.json
+~~~
+
+The command refuses to overwrite output directories. It evaluates random initialization, after pretraining, and after supervised training with fixed prompts, decoding settings and an independent text holdout. Use new versioned output paths for each run. The report stores checkpoint and tokenizer IDs, dataset hashes, metrics, and genuine outputs. It does not publish checkpoints or register them as network models.
+
+## Curriculum and sharding
+
+**velveteen curriculum list** describes seven capability stages. Each stage has named metrics and advances only when every required score reaches 0.80 and earlier tracked scores have not fallen by more than 0.05. Values are objective inputs from the local evaluation process. The CLI records them in a private local ledger. It cannot infer an evaluation score or authorize a network generation.
+
+To give each participant a complementary shard, all participants need the same JSON array of stable participant IDs. The sorted roster deterministically assigns a unique shard index, with one shard per participant and no overlapping training documents. Include public Holochain participant IDs or stable local IDs, never private keys. The roster must contain between two and 1,024 unique IDs, and the number of shards equals the roster size. The current CLI supports text and supervised-conversation datasets. It copies the prepared validation partition into every shard for local evaluation.
+
+~~~bash
+velveteen curriculum list
+velveteen curriculum shard \
+  --dataset data/processed/alice-v1 \
+  --output work/language-development/shards/participant-a \
+  --ledger work/language-development/progress/participant-a.json \
+  --participant-id participant-a \
+  --participant-roster work/language-development/participants.json
+~~~
+
+The local ledger tracks completed-shard tokens and sampled-document coverage across restarts. This is a local experiment facility. It does not discover participants through Holochain, replicate progress to peers, select a curriculum stage on behalf of the network, or supersede the existing two-validator approvals. The current implementation does not automatically mix replay material into every later-stage training batch. Prior capability gates and validator holdouts provide regression checks, while mixed replay and automatic curriculum scheduling remain follow-on work.
+
+## Dashboard and privacy
+
+The local dashboard can stream responses from its loaded Velveteen model, stop generation, adjust temperature and response length, retain a browser-only conversation history, and collect optional in-memory feedback. Feedback is not saved or sent for training. Language reports remain local and are served only from the directory supplied to **velveteen serve --language-progress-dir**. A local curriculum ledger may be shown with **--curriculum-ledger** and **--curriculum-participant-id**.
+
+~~~bash
+velveteen serve --run artifacts/seed-run \
+  --language-progress-dir work/language-development/progress \
+  --curriculum-ledger work/language-development/progress/participant-a.json \
+  --curriculum-participant-id participant-a
+~~~
+
+The progress view shows only snapshots it can validate as local JSON reports. Historical responses are the exact recorded model outputs. The active network model is still selected through the existing verified registry when one is configured. Loading an isolated experiment report does not activate that checkpoint. The chart supports independent holdout bits per byte, same-tokenizer perplexity and token loss, objective-specific training loss, and measured exact-match categories. Training time is shown as unrecorded when the report did not capture elapsed time.
+
+User conversations and feedback remain in browser memory by default. Never automatically train on private conversations. Review and sanitize any future opt-in feedback corpus before preparing it for training.
 
 ## Interpreting early runs
 
-The included fixture is small, repetitive and not representative. A declining fixture loss means only that the pipeline can learn that fixture. Do not report its generation as general language competence or compare it against commercial models. Meaningful evaluation requires an openly licensed corpus, held-out split, documented compute budget, and repeated baselines.
+Perplexity depends on tokenizer size and must not be used by itself to compare different tokenizer lineages. Bits per UTF-8 byte is also reported for a byte-normalized comparison. Neither metric proves comprehension or conversation ability. A small public test prompt suite may be memorized, and a public literary holdout is not a hidden benchmark. Preserve a separate, unseen test source for future selection and validation.
+
+The first experiment used one English book for training, a second public-domain book as a separate holdout, and 30 authored conversation examples. It lowered held-out next-token loss after pretraining. The short supervised phase regressed both literary holdouts and did not answer any of four answer-key prompts or either name-retention turn. Do not describe the resulting model as fluent or conversational. Read **LANGUAGE_DEVELOPMENT.md** for the architecture measurements, actual transcript examples, results and remaining work.

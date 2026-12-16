@@ -25,3 +25,18 @@ def test_generation_respects_context_and_sampling_limits():
                          generator=torch.Generator().manual_seed(7))
     assert 2 <= len(ids) <= 7
     assert all(0 <= token < 300 for token in ids)
+
+
+def test_streamed_generation_matches_regular_generation_and_can_stop():
+    import threading
+
+    model = VelveteenLM(ModelConfig(vocab_size=300, context_length=16, d_model=32, n_layers=1, n_heads=4))
+    regular = model.generate([1, 2], max_new_tokens=5, generator=torch.Generator().manual_seed(23), eos_id=-1)
+    streamed = [1, 2] + list(model.generate_tokens(
+        [1, 2], max_new_tokens=5, generator=torch.Generator().manual_seed(23), eos_id=-1,
+    ))
+    assert streamed == regular
+
+    cancelled = threading.Event()
+    cancelled.set()
+    assert list(model.generate_tokens([1], max_new_tokens=5, cancellation_event=cancelled)) == []

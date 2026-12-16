@@ -104,11 +104,24 @@
                 <textarea id="message-input" name="message" rows="2" maxlength="2000" placeholder="Write a prompt for Velveteen…" required></textarea>
                 <div class="composer-bottom">
                   <span class="composer-hint"><kbd>Enter</kbd> to send <span class="hint-divider">·</span> <kbd>Shift + Enter</kbd> for a new line</span>
-                  <div class="composer-actions"><span class="char-count" id="char-count">0 / 2000</span><button class="send-button" id="send-button" type="submit"><span>Generate</span><span aria-hidden="true">↗</span></button></div>
+                  <div class="composer-actions"><span class="char-count" id="char-count">0 / 2000</span><button class="stop-button" id="stop-generation" type="button" hidden>Stop</button><button class="send-button" id="send-button" type="submit"><span>Generate</span><span aria-hidden="true">↗</span></button></div>
                 </div>
+                <details class="generation-settings"><summary>Generation settings</summary><div class="settings-grid">
+                  <label for="temperature-setting">Temperature <output id="temperature-value">0.8</output><input id="temperature-setting" type="range" min="0.2" max="1.4" step="0.1" value="0.8"></label>
+                  <label for="response-length-setting">Response length <output id="response-length-value">64 tokens</output><input id="response-length-setting" type="range" min="16" max="128" step="8" value="64"></label>
+                </div></details>
               </form>
               <div class="request-status" id="request-status" role="status" aria-live="polite"></div>
             </div>
+          </section>
+
+          <section class="learning-progress" aria-labelledby="learning-progress-title">
+            <div class="progress-heading"><div><p class="contribution-kicker">REPRODUCIBLE EVALUATION SNAPSHOTS</p><h2 id="learning-progress-title">Velveteen Learning Progress</h2><p id="progress-status">No genuine language-training snapshots are configured for this dashboard.</p></div><button class="connect-button" id="refresh-progress" type="button">Refresh</button></div>
+            <div class="progress-cards" id="progress-cards" aria-live="polite"></div>
+            <label class="progress-chart-control" for="progress-metric">History metric <select id="progress-metric"><option value="validation_bits_per_byte">Independent holdout · bits per byte</option><option value="validation_perplexity">Independent holdout · perplexity</option><option value="validation_loss">Independent holdout · token loss</option><option value="training_loss">Training loss by objective</option><option value="accuracy:basic_knowledge">Basic knowledge exact match</option><option value="accuracy:grammar">Grammar exact match</option><option value="accuracy:mathematics">Mathematics exact match</option><option value="accuracy:reading_comprehension">Reading comprehension exact match</option></select></label>
+            <div class="progress-chart-wrap"><svg id="progress-chart" viewBox="0 0 720 240" role="img" aria-label="Selected metric across genuine evaluation snapshots"></svg></div>
+            <div class="evolution"><h3>How Velveteen Has Evolved</h3><label for="evolution-case">Compare genuine responses to the same evaluation prompt</label><select id="evolution-case" disabled><option>No evaluation snapshots</option></select><div id="evolution-results" class="evolution-results"></div></div>
+            <p class="progress-footnote">Only snapshots loaded from local experiment reports appear here. Synthetic infrastructure tests are excluded from language progress.</p>
           </section>
 
           <details class="api-panel">
@@ -118,6 +131,8 @@
               <div class="endpoint-row"><span class="method get">GET</span><code>/api/health</code><span>Loaded checkpoint status</span></div>
               <div class="endpoint-row"><span class="method get">GET</span><code>/api</code><span>Endpoint overview and request limits</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/chat</code><span>Message plus recent transcript</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/chat/stop</code><span>Stop one streamed generation</span></div>
+              <div class="endpoint-row"><span class="method get">GET</span><code>/api/language-progress</code><span>Configured local evaluation snapshots</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/generate</code><span>Raw text prompt generation</span></div>
               <div class="endpoint-row"><span class="method get">GET</span><code>/api/peer</code><span>Local Holochain profile status</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/peer/join</code><span>Create or connect a local identity</span></div>

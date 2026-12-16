@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
+from threading import Event
 
 import torch
 from torch import nn
@@ -130,8 +132,31 @@ class VelveteenLM(nn.Module):
         top_k: int | None = None,
         top_p: float = 1.0,
         generator: torch.Generator | None = None,
-        eos_id: int = 258,
+        eos_id: int | tuple[int, ...] = 258,
     ) -> list[int]:
+        return list(prompt_ids) + list(self.generate_tokens(
+            prompt_ids,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            generator=generator,
+            eos_id=eos_id,
+        ))
+
+    @torch.inference_mode()
+    def generate_tokens(
+        self,
+        prompt_ids: list[int],
+        max_new_tokens: int = 80,
+        temperature: float = 1.0,
+        top_k: int | None = None,
+        top_p: float = 1.0,
+        generator: torch.Generator | None = None,
+        eos_id: int | tuple[int, ...] = 258,
+        cancellation_event: Event | None = None,
+    ) -> Iterator[int]:
+        """Yield generated token IDs as they are sampled, honoring an optional stop event."""
         if max_new_tokens < 0:
             raise ValueError("max_new_tokens cannot be negative")
         if temperature <= 0:
@@ -145,7 +170,10 @@ class VelveteenLM(nn.Module):
         self.eval()
         device = next(self.parameters()).device
         result = list(prompt_ids)
+        end_ids = eos_id if isinstance(eos_id, tuple) else (eos_id,)
         for _ in range(max_new_tokens):
+            if cancellation_event is not None and cancellation_event.is_set():
+                break
             context = result[-self.config.context_length:]
             input_ids = torch.tensor([context], dtype=torch.long, device=device)
             logits = self(input_ids)[0, -1].float() / temperature
@@ -163,6 +191,6 @@ class VelveteenLM(nn.Module):
             probabilities = torch.softmax(logits, dim=-1)
             next_id = int(torch.multinomial(probabilities, num_samples=1, generator=generator))
             result.append(next_id)
-            if next_id == eos_id:
+            yield next_id
+            if next_id in end_ids:
                 break
-        return result

@@ -8,6 +8,9 @@ const state = {
   trainingBusy: false,
   trainingRequest: false,
   contribution: null,
+  generationId: null,
+  generationController: null,
+  feedback: [],
 };
 
 const elements = {
@@ -16,6 +19,7 @@ const elements = {
   form: document.querySelector("#composer-form"),
   input: document.querySelector("#message-input"),
   send: document.querySelector("#send-button"),
+  stop: document.querySelector("#stop-generation"),
   status: document.querySelector("#request-status"),
   count: document.querySelector("#char-count"),
   newChat: document.querySelector("#new-chat"),
@@ -33,6 +37,10 @@ const elements = {
   shareConsent: document.querySelector("#share-consent"),
   trainingButton: document.querySelector("#training-button"),
   contributionStatus: document.querySelector("#contribution-status"),
+  temperature: document.querySelector("#temperature-setting"),
+  temperatureValue: document.querySelector("#temperature-value"),
+  responseLength: document.querySelector("#response-length-setting"),
+  responseLengthValue: document.querySelector("#response-length-value"),
 };
 
 function showStatus(message, isError = false) {
@@ -44,7 +52,8 @@ function setBusy(isBusy) {
   state.busy = isBusy;
   elements.send.disabled = isBusy;
   elements.input.disabled = isBusy;
-  elements.send.querySelector("span:first-child").textContent = isBusy ? "Generating" : "Generate";
+  elements.stop.hidden = !isBusy;
+  elements.send.querySelector("span:first-child").textContent = isBusy ? "Streaming" : "Generate";
 }
 
 function formatTime() {
@@ -88,6 +97,43 @@ function createMessage(role, content, options = {}) {
   elements.messages.append(row);
   elements.messages.scrollTop = elements.messages.scrollHeight;
   return row;
+}
+
+function addFeedback(row) {
+  const feedback = document.createElement("div");
+  feedback.className = "message-feedback";
+  const label = document.createElement("span");
+  label.textContent = "Private feedback";
+  const helpful = document.createElement("button");
+  helpful.type = "button";
+  helpful.textContent = "Helpful";
+  const incorrect = document.createElement("button");
+  incorrect.type = "button";
+  incorrect.textContent = "Incorrect";
+  const correction = document.createElement("textarea");
+  correction.maxLength = 1000;
+  correction.placeholder = "Suggested correction (optional)";
+  const privacy = document.createElement("small");
+  privacy.textContent = "Kept in this tab only. It is not uploaded or used for training.";
+  let rating = null;
+  function record() {
+    state.feedback.push({ message: row.querySelector(".message-bubble")?.textContent || "", rating, correction: correction.value });
+  }
+  helpful.addEventListener("click", () => {
+    rating = rating === "helpful" ? null : "helpful";
+    helpful.setAttribute("aria-pressed", String(rating === "helpful"));
+    incorrect.setAttribute("aria-pressed", String(rating === "incorrect"));
+    record();
+  });
+  incorrect.addEventListener("click", () => {
+    rating = rating === "incorrect" ? null : "incorrect";
+    helpful.setAttribute("aria-pressed", String(rating === "helpful"));
+    incorrect.setAttribute("aria-pressed", String(rating === "incorrect"));
+    record();
+  });
+  correction.addEventListener("input", record);
+  feedback.append(label, helpful, incorrect, correction, privacy);
+  row.querySelector(".message-content").append(feedback);
 }
 
 function renderHistory() {
@@ -332,36 +378,109 @@ async function sendMessage(message) {
   setBusy(true);
 
   const history = state.messages.slice(0, -1).slice(-10);
+  const requestId = crypto.randomUUID().replaceAll("-", "");
+  const controller = new AbortController();
+  state.generationId = requestId;
+  state.generationController = controller;
+  let streamedText = "";
+  let metadata = {};
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      signal: controller.signal,
       body: JSON.stringify({
         message,
         history,
-        max_new_tokens: 64,
-        temperature: 0.8,
+        request_id: requestId,
+        max_new_tokens: Number(elements.responseLength.value),
+        temperature: Number(elements.temperature.value),
         top_k: 40,
         top_p: 0.95,
       }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error?.message || "Generation failed.");
+    if (!response.ok) {
+      let result = {};
+      try { result = await response.json(); } catch { /* The response may be plain text. */ }
+      throw new Error(result.error?.message || "Generation failed.");
+    }
+    if (!response.body) throw new Error("This browser cannot read the local token stream.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let streamError = null;
+    function handleEvent(block) {
+      let eventName = "message";
+      const dataLines = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) eventName = line.slice(7).trim();
+        if (line.startsWith("data: ")) dataLines.push(line.slice(6));
+      }
+      if (!dataLines.length) return;
+      const data = JSON.parse(dataLines.join("\n"));
+      if (eventName === "start") metadata = data;
+      if (eventName === "token") {
+        streamedText += data.text || "";
+        pending.classList.remove("pending");
+        pending.querySelector(".message-bubble").textContent = streamedText;
+        elements.messages.scrollTop = elements.messages.scrollHeight;
+      }
+      if (eventName === "done") metadata = { ...metadata, ...data };
+      if (eventName === "error") streamError = new Error(data.message || "Generation failed.");
+    }
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() || "";
+      blocks.forEach(handleEvent);
+      if (done) break;
+    }
+    if (buffer.trim()) handleEvent(buffer);
+    if (streamError) throw streamError;
     pending.remove();
-    const reply = result.reply.trim() || "(The model ended without producing visible text.)";
+    const reply = streamedText.trim() || "(The model ended without producing visible text.)";
     state.messages.push({ role: "assistant", content: reply });
-    createMessage("assistant", reply);
-    showStatus(`Generated locally · seed ${result.seed} · used ${result.context_tokens}/${result.context_length} context tokens`);
+    const assistantRow = createMessage("assistant", reply);
+    addFeedback(assistantRow);
+    const stopped = metadata.cancelled === true;
+    const speed = Number.isFinite(metadata.tokens_per_second) ? ` · ${metadata.tokens_per_second.toFixed(1)} tokens/s` : "";
+    showStatus(`${stopped ? "Generation stopped" : "Generated locally"} · seed ${metadata.seed ?? "—"} · used ${metadata.context_tokens ?? "—"}/${metadata.context_length ?? "—"} context tokens${speed}`);
   } catch (error) {
     pending.remove();
-    state.messages.pop();
-    renderHistory();
-    state.messages.push({ role: "user", content: message });
-    createMessage("user", message);
-    showStatus(error.message || "Could not reach the local API.", true);
+    if (streamedText.trim()) {
+      const reply = streamedText.trim();
+      state.messages.push({ role: "assistant", content: reply });
+      const assistantRow = createMessage("assistant", reply);
+      addFeedback(assistantRow);
+      showStatus(`Partial response kept · ${error.message || "stream ended"}`, true);
+    } else {
+      renderHistory();
+      showStatus(error.message || "Could not reach the local API.", true);
+    }
   } finally {
+    state.generationId = null;
+    state.generationController = null;
     setBusy(false);
     elements.input.focus();
+  }
+}
+
+async function stopGeneration() {
+  if (!state.busy) return;
+  elements.stop.disabled = true;
+  showStatus("Stopping generation…");
+  try {
+    const response = await fetch("/api/chat/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ request_id: state.generationId }),
+    });
+    if (!response.ok) state.generationController?.abort();
+  } catch {
+    state.generationController?.abort();
+  } finally {
+    elements.stop.disabled = false;
   }
 }
 
@@ -393,6 +512,16 @@ elements.shareConsent.addEventListener("change", updateTrainingButton);
 
 elements.joinButton.addEventListener("click", connectHolochain);
 elements.trainingButton.addEventListener("click", changeTraining);
+elements.stop.addEventListener("click", stopGeneration);
+elements.temperature.addEventListener("input", () => {
+  elements.temperatureValue.value = Number(elements.temperature.value).toFixed(1);
+  elements.temperatureValue.textContent = Number(elements.temperature.value).toFixed(1);
+});
+elements.responseLength.addEventListener("input", () => {
+  const label = `${elements.responseLength.value} tokens`;
+  elements.responseLengthValue.value = label;
+  elements.responseLengthValue.textContent = label;
+});
 
 document.querySelectorAll(".suggestion").forEach((button) => {
   button.addEventListener("click", () => {
@@ -411,6 +540,7 @@ const learningStatus = document.querySelector("#learning-status");
 const learningToggle = document.querySelector("#learning-toggle");
 const syncNow = document.querySelector("#sync-now");
 let learningPaused = false;
+let languageSnapshots = [];
 
 async function refreshLearning() {
   const response = await fetch("/api/learning");
@@ -536,3 +666,216 @@ syncNow.addEventListener("click", async () => {
 });
 refreshLearning().catch(() => {});
 window.setInterval(() => refreshLearning().catch(() => {}), 15000);
+
+const progressStatus = document.querySelector("#progress-status");
+const progressCards = document.querySelector("#progress-cards");
+const progressChart = document.querySelector("#progress-chart");
+const progressMetricSelector = document.querySelector("#progress-metric");
+const evolutionCase = document.querySelector("#evolution-case");
+const evolutionResults = document.querySelector("#evolution-results");
+const svgNamespace = "http://www.w3.org/2000/svg";
+
+function svgElement(name, attributes = {}) {
+  const element = document.createElementNS(svgNamespace, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+  return element;
+}
+
+function progressMetric(label, value) {
+  const card = document.createElement("div");
+  card.className = "progress-metric";
+  const title = document.createElement("span");
+  title.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = value;
+  card.append(title, content);
+  progressCards.append(card);
+}
+
+function renderProgressChart(snapshots, metricKey = progressMetricSelector.value) {
+  progressChart.replaceChildren();
+  const definitions = {
+    validation_bits_per_byte: { label: "Independent holdout bits per byte · lower is better across tokenizer lineages", field: "validation_bits_per_byte" },
+    validation_perplexity: { label: "Independent holdout perplexity · compare within the same tokenizer lineage", field: "validation_perplexity", group: "tokenizer_id" },
+    validation_loss: { label: "Independent holdout token loss · compare within the same tokenizer lineage", field: "validation_loss", group: "tokenizer_id" },
+    training_loss: { label: "Training loss · lines are separated by training objective", field: "training_loss", group: "training_objective" },
+  };
+  const accuracyCategory = metricKey.startsWith("accuracy:") ? metricKey.slice("accuracy:".length) : null;
+  const definition = accuracyCategory
+    ? { label: `${accuracyCategory.replaceAll("_", " ")} exact-match accuracy`, accuracyCategory }
+    : definitions[metricKey] || definitions.validation_bits_per_byte;
+  const values = snapshots.map((item, index) => {
+    const raw = accuracyCategory ? item.category_metrics?.[accuracyCategory]?.accuracy : item[definition.field];
+    return { item, index, value: raw };
+  }).filter(point => Number.isFinite(point.value));
+  const width = 720;
+  const height = 240;
+  const left = 55;
+  const right = 18;
+  const top = 20;
+  const bottom = 45;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  for (let index = 0; index <= 4; index += 1) {
+    const y = top + plotHeight * index / 4;
+    progressChart.append(svgElement("line", { x1: left, y1: y, x2: width - right, y2: y, class: "chart-grid" }));
+  }
+  const title = svgElement("text", { x: left, y: 13, class: "chart-label" });
+  title.textContent = definition.label;
+  progressChart.append(title);
+  if (!values.length) {
+    const empty = svgElement("text", { x: width / 2, y: height / 2, "text-anchor": "middle", class: "chart-label" });
+    empty.textContent = "No values for this metric in configured snapshots";
+    progressChart.append(empty);
+    return;
+  }
+  const groups = new Map();
+  for (const point of values) {
+    const group = definition.group ? String(point.item[definition.group] || "unknown lineage") : "all snapshots";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(point);
+  }
+  const minimum = Math.min(...values.map(point => point.value));
+  const maximum = Math.max(...values.map(point => point.value));
+  const range = maximum === minimum ? Math.max(Math.abs(minimum) * 0.1, 0.1) : maximum - minimum;
+  const chartMinimum = maximum === minimum ? minimum - range / 2 : minimum;
+  const chartMaximum = maximum === minimum ? maximum + range / 2 : maximum;
+  const colorClasses = ["", "-secondary", "-tertiary"];
+  for (const [groupIndex, [group, groupValues]] of [...groups.entries()].entries()) {
+    const points = groupValues.map(point => {
+      const x = snapshots.length === 1 ? left + plotWidth / 2 : left + plotWidth * point.index / (snapshots.length - 1);
+      const y = top + plotHeight * (chartMaximum - point.value) / (chartMaximum - chartMinimum);
+      return { ...point, x, y };
+    });
+    const colorClass = colorClasses[groupIndex % colorClasses.length];
+    if (points.length > 1) {
+      progressChart.append(svgElement("polyline", {
+        points: points.map(point => `${point.x},${point.y}`).join(" "), class: `chart-line${colorClass}`,
+      }));
+    }
+    for (const point of points) {
+      const circle = svgElement("circle", { cx: point.x, cy: point.y, r: 5, class: `chart-point${colorClass}` });
+      const tooltip = svgElement("title");
+      tooltip.textContent = `${point.item.stage_label} · ${group}: ${point.value.toFixed(3)}`;
+      circle.append(tooltip);
+      progressChart.append(circle);
+      const label = svgElement("text", { x: point.x, y: height - 19, "text-anchor": "middle", class: "chart-label" });
+      label.textContent = point.item.stage_label.replace("After ", "").replace(" training", "");
+      progressChart.append(label);
+    }
+  }
+  for (let index = 0; index <= 4; index += 1) {
+    const value = chartMaximum - (chartMaximum - chartMinimum) * index / 4;
+    const label = svgElement("text", { x: left - 7, y: top + plotHeight * index / 4 + 3, "text-anchor": "end", class: "chart-label" });
+    label.textContent = value.toFixed(1);
+    progressChart.append(label);
+  }
+}
+
+function renderEvolution() {
+  evolutionResults.replaceChildren();
+  const selected = evolutionCase.value;
+  if (!selected) return;
+  for (const snapshot of languageSnapshots) {
+    const output = (snapshot.outputs || []).find(item => String(item.case_id) === selected);
+    if (!output) continue;
+    const card = document.createElement("article");
+    card.className = "evolution-card";
+    const heading = document.createElement("strong");
+    const generation = snapshot.generation == null ? "isolated experiment" : `generation ${snapshot.generation}`;
+    heading.textContent = `${snapshot.stage_label} · ${generation}`;
+    const prompt = (output.messages || []).filter(message => message.role === "user").at(-1)?.content || "";
+    const question = document.createElement("p");
+    question.textContent = `Prompt: ${prompt}`;
+    const response = document.createElement("p");
+    response.textContent = `Velveteen: ${output.response || "(empty response)"}`;
+    card.append(heading, question, response);
+    evolutionResults.append(card);
+  }
+}
+
+async function loadLanguageProgress() {
+  try {
+    const response = await fetch("/api/language-progress", { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("Could not load local language snapshots.");
+    const data = await response.json();
+    const stageOrder = { random_initialization: 0, after_general_language_pretraining: 1, after_supervised_conversation_training: 2 };
+    languageSnapshots = (data.snapshots || []).sort((a, b) => {
+      const byDate = String(a.created_utc || "").localeCompare(String(b.created_utc || ""));
+      return byDate || (stageOrder[a.stage] ?? 9) - (stageOrder[b.stage] ?? 9);
+    });
+    progressCards.replaceChildren();
+    if (!languageSnapshots.length) {
+      progressStatus.textContent = data.configured
+        ? "No valid experiment snapshots found. Add report JSON files to the configured local directory."
+        : "No genuine language-training snapshots are configured. Start the dashboard with --language-progress-dir to show local reports.";
+      renderProgressChart([], progressMetricSelector.value);
+      evolutionCase.replaceChildren(new Option("No evaluation snapshots", ""));
+      evolutionCase.disabled = true;
+      evolutionResults.replaceChildren();
+      return;
+    }
+    const latest = languageSnapshots.at(-1);
+    progressStatus.textContent = `${languageSnapshots.length} reproducible stage snapshots · ${data.network?.connected_contributors ?? 0} reachable contributors · reports remain local to this machine`;
+    const activeGeneration = data.active_generation?.generation;
+    progressMetric("Active network model", Number.isInteger(activeGeneration) ? `Generation ${activeGeneration}` : "No active registered model");
+    progressMetric("Experiment checkpoint", latest.generation == null ? "Isolated experiment" : `Generation ${latest.generation}`);
+    const curriculum = data.curriculum || {};
+    const curriculumStage = curriculum.current_stage;
+    progressMetric("Current educational stage", curriculumStage?.title || "Not recorded");
+    progressMetric("Experiment phase", latest.stage_label);
+    if (Array.isArray(curriculumStage?.subjects) && curriculumStage.subjects.length) {
+      progressMetric("Active subjects", curriculumStage.subjects.join(", "));
+    }
+    progressMetric("Trainable parameters", Number.isFinite(latest.parameters) ? latest.parameters.toLocaleString() : "—");
+    progressMetric("Tokenizer vocabulary", Number.isFinite(latest.vocabulary_size) ? latest.vocabulary_size.toLocaleString() : "—");
+    const trainingTokens = Number.isFinite(curriculum.total_training_tokens) ? curriculum.total_training_tokens : latest.tokens_processed;
+    const trainingDocuments = Number.isFinite(curriculum.training_documents_processed) ? curriculum.training_documents_processed : latest.training_documents_seen;
+    progressMetric("Training tokens", Number.isFinite(trainingTokens) ? trainingTokens.toLocaleString() : "—");
+    progressMetric("Training documents reached", Number.isFinite(trainingDocuments)
+      ? `${trainingDocuments.toLocaleString()}${Number.isFinite(latest.training_documents_available) ? ` / ${latest.training_documents_available.toLocaleString()}` : ""}`
+      : "Not recorded");
+    if (typeof latest.training_document_coverage_complete === "boolean") {
+      progressMetric("Document coverage", latest.training_document_coverage_complete
+        ? "Every training document was sampled"
+        : "Training ended before every document was sampled");
+    }
+    if (Array.isArray(curriculum.assignments) && curriculum.assignments.length) {
+      progressMetric("Curriculum document coverage", curriculum.document_coverage_complete === false
+        ? "Partial across recorded training shards"
+        : "Complete across recorded training shards");
+    }
+    progressMetric("Training time", Number.isFinite(latest.training_hours) ? `${latest.training_hours.toFixed(2)} h` : "Not recorded");
+    progressMetric("Last interval rate", Number.isFinite(latest.training_tokens_per_second) ? `${latest.training_tokens_per_second.toFixed(1)} tok/s` : "Not recorded");
+    progressMetric("Independent holdout", Number.isFinite(latest.validation_perplexity)
+      ? `${latest.validation_perplexity.toFixed(2)} ppl · ${Number.isFinite(latest.validation_loss) ? `${latest.validation_loss.toFixed(3)} nll · ` : ""}${Number.isFinite(latest.validation_bits_per_byte) ? `${latest.validation_bits_per_byte.toFixed(2)} bits/byte` : "bits/byte not recorded"}`
+      : "Not recorded");
+    for (const [category, metric] of Object.entries(latest.category_metrics || {})) {
+      progressMetric(`${category} exact match`, `${(100 * metric.accuracy).toFixed(0)}% · ${metric.matches}/${metric.cases}`);
+    }
+    const rejectedRegressions = Object.values(curriculum.stage_evaluations || {})
+      .reduce((count, result) => count + (Array.isArray(result.regressions) ? result.regressions.length : 0), 0);
+    if (curriculum.current_stage) progressMetric("Recorded retention regressions", String(rejectedRegressions));
+    renderProgressChart(languageSnapshots, progressMetricSelector.value);
+    const cases = new Map();
+    for (const snapshot of languageSnapshots) {
+      for (const output of snapshot.outputs || []) {
+        if (!cases.has(String(output.case_id))) {
+          const prompt = (output.messages || []).filter(message => message.role === "user").at(-1)?.content || String(output.case_id);
+          cases.set(String(output.case_id), prompt);
+        }
+      }
+    }
+    evolutionCase.replaceChildren();
+    for (const [id, prompt] of cases) evolutionCase.add(new Option(prompt.slice(0, 110), id));
+    evolutionCase.disabled = cases.size === 0;
+    renderEvolution();
+  } catch (error) {
+    progressStatus.textContent = error.message || "Could not load local language snapshots.";
+  }
+}
+
+document.querySelector("#refresh-progress").addEventListener("click", loadLanguageProgress);
+progressMetricSelector.addEventListener("change", () => renderProgressChart(languageSnapshots, progressMetricSelector.value));
+evolutionCase.addEventListener("change", renderEvolution);
+loadLanguageProgress();

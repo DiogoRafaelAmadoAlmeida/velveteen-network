@@ -78,6 +78,12 @@ jobs:
       - name: Test Holochain byte-vector serialization
         run: npm test --prefix holochain/client
 
+      - name: Check language CLI and dashboard assets
+        run: |
+          .venv/bin/python -m compileall -q src/velveteen scripts/language
+          .venv/bin/python -m velveteen.cli curriculum list >/dev/null
+          node --check src/velveteen/static/dashboard.js
+
       - name: Run unit tests including the native Apple Silicon check
         run: .venv/bin/python -m pytest
 

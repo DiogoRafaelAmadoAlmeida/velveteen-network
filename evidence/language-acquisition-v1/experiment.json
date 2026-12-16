@@ -1,0 +1,870 @@
+{
+  "created_utc": "2026-12-15T23:58:03+00:00",
+  "data": {
+    "evaluation_fixtures_are_public": true,
+    "independent_holdout_dataset_id": "sha256:2ed4b37633393a5e4c9c64dc2717d0d8d56d889f0b3f7fd21819946f095184fc",
+    "independent_holdout_license": "Public-domain literary text after removal of Project Gutenberg header and trademark material; verify local jurisdiction before reuse.",
+    "independent_holdout_raw_sha256": "969bffab7740d4d8a0bac332d78bd0152ad4a40a2efc52f06c74a9bb6120be75",
+    "independent_holdout_source": "The Wonderful Wizard of Oz",
+    "independent_holdout_source_url": "https://gutenberg.pglaf.org/cache/epub/55/pg55.txt",
+    "independent_holdout_train_documents": 857,
+    "independent_holdout_validation_documents": 214,
+    "pretraining_dataset_id": "sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c",
+    "pretraining_license": "Public-domain literary text after removal of Project Gutenberg header and trademark material; verify local jurisdiction before reuse.",
+    "pretraining_manifest_sha256": "3b169b54581e17aee407e19eb69cdc06bb8e6b65a25de37de3cbe27d1b2104b2",
+    "pretraining_raw_sha256": "01b38ea4c710a84bc18d0bd41271a5a1a92b94e97b2812f4dece97d4a694725e",
+    "pretraining_source": "Alice's Adventures in Wonderland",
+    "pretraining_source_url": "https://gutenberg.pglaf.org/cache/epub/11/pg11.txt",
+    "pretraining_train_documents": 598,
+    "pretraining_validation_documents": 150,
+    "protected_cases_sha256": "cd95a5d71b0e03e255d0ad64d269e9e17b55f96b882ca36d56a141d660a47af7",
+    "protected_sessions_sha256": "c15995b79528d19a9571aa54b17a568a7db420a07869cd89dd4ef20b711e1071",
+    "supervised_dataset_id": "sha256:1f4753ff17c7c255f36dc6b05c93c8088bb0fed8a58720bec4d6947fba7c8550",
+    "supervised_license": "MIT",
+    "supervised_source": "Velveteen authored English educational examples",
+    "supervised_train_documents": 24,
+    "supervised_validation_documents": 6
+  },
+  "experiment": "small English language acquisition and assistant-only SFT",
+  "limitations": [
+    "The experiment used one small English public-domain training text, one public literary holdout and 30 project-authored conversation examples.",
+    "The visible prompt fixture and public holdout are reproducible baselines, not a protected hidden evaluation set.",
+    "This run does not establish broad comprehension, factual reliability, long-context use, multilingual capability or coherent open-domain conversation.",
+    "No Holochain conductors or existing pilot services were used or changed."
+  ],
+  "lineage": {
+    "architecture_version": "velveteen-decoder-v1",
+    "model_config": {
+      "architecture_version": "velveteen-decoder-v1",
+      "context_length": 128,
+      "d_model": 256,
+      "dropout": 0.0,
+      "ff_multiplier": 4,
+      "n_heads": 4,
+      "n_layers": 6,
+      "rope_base": 10000.0,
+      "vocab_size": 2048
+    },
+    "parent_checkpoint_id": "sha256:7065b6626dd694c81106325fec149f45c84542c92cf7def28d5b22cb69033b0c",
+    "pretraining_checkpoint_id": "sha256:7065b6626dd694c81106325fec149f45c84542c92cf7def28d5b22cb69033b0c",
+    "supervised_checkpoint_id": "sha256:3aab583ccb16944b43d0ee4f0c7b9830e6f2fbf42f3173bbb801b2dedb7c71f8",
+    "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+    "tokenizer_schema_version": 2,
+    "tokenizer_vocab_size": 2048,
+    "trainable_parameters": 5263360
+  },
+  "lineage_id": "sha256:50bdcd7a71ea2a5a10122cfe9dfcbb0ece428217adb8fb0482f3b450799ddb9d",
+  "network_promotion": {
+    "eligible": false,
+    "reasons": [
+      "This experiment was isolated and did not undergo the existing two-validator approval process.",
+      "Assistant-only fine-tuning regressed both literary holdouts on byte-normalized loss.",
+      "The model matched none of four answer-key prompts and neither of two name-retention turns."
+    ]
+  },
+  "runtime": {
+    "cpu": "Intel(R) Core(TM) i7-7500U CPU @ 2.70GHz",
+    "document_coverage_reconstructed_from_seeded_sampler": true,
+    "elapsed_seconds_recorded": false,
+    "logical_cpus": 4,
+    "physical_cores": 2,
+    "platform": "Linux-6.12.0-264.20.1.el10_3.x86_64-x86_64-with-glibc2.39",
+    "python": "3.12.16",
+    "reported_system_ram_gib": 15.26115036010761,
+    "threads": 2,
+    "torch": "2.15.0+cpu",
+    "training_dtype": "float32"
+  },
+  "schema_version": 1,
+  "snapshot_id": "sha256:147cb345475d34426d71d688b7e6f267ad76530ee2e52f8e95f1c01a8ae22a1e",
+  "stages": {
+    "after_general_language_pretraining": {
+      "conversation_cases": {
+        "category_metrics": {
+          "basic_knowledge": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "grammar": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "mathematics": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "reading_comprehension": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          }
+        },
+        "decoding": {
+          "max_new_tokens": 24,
+          "seed": 4101,
+          "temperature": 0.7,
+          "top_k": 40,
+          "top_p": 0.9
+        },
+        "outputs": [
+          {
+            "case_id": "greeting-variation",
+            "category": "conversation",
+            "checkpoint_context_tokens": 14,
+            "generated_tokens": 6,
+            "inference_tokens_per_second": 50.4921448760337,
+            "messages": [
+              {
+                "content": "Hello, how are you today?",
+                "role": "user"
+              }
+            ],
+            "response": "e so—\n—”",
+            "seed": 4101
+          },
+          {
+            "case_id": "sky-variation",
+            "category": "basic_knowledge",
+            "checkpoint_context_tokens": 26,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "blue",
+            "generated_tokens": 10,
+            "inference_tokens_per_second": 36.05605682792132,
+            "messages": [
+              {
+                "content": "What colour does the sky often look on a cloudless day?",
+                "role": "user"
+              }
+            ],
+            "response": "ededsy\nyon c",
+            "seed": 4102
+          },
+          {
+            "case_id": "arithmetic-variation",
+            "category": "mathematics",
+            "checkpoint_context_tokens": 15,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "eight",
+            "generated_tokens": 6,
+            "inference_tokens_per_second": 49.65639062583258,
+            "messages": [
+              {
+                "content": "What is four plus four?",
+                "role": "user"
+              }
+            ],
+            "response": "ingisps .",
+            "seed": 4103
+          },
+          {
+            "case_id": "sentence-completion",
+            "category": "grammar",
+            "checkpoint_context_tokens": 26,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "fly",
+            "generated_tokens": 11,
+            "inference_tokens_per_second": 45.10520119649214,
+            "messages": [
+              {
+                "content": "Complete the sentence: Birds use their wings to...",
+                "role": "user"
+              }
+            ],
+            "response": "ep“I_rin\np.",
+            "seed": 4104
+          },
+          {
+            "case_id": "comprehension",
+            "category": "reading_comprehension",
+            "checkpoint_context_tokens": 65,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "table",
+            "generated_tokens": 7,
+            "inference_tokens_per_second": 23.425985617299936,
+            "messages": [
+              {
+                "content": "Read this passage: A red cup stood beside a blue plate. Nia moved the plate to the shelf and left the cup on the table. Where did Nia leave the cup?",
+                "role": "user"
+              }
+            ],
+            "response": "dit a  to t.”",
+            "seed": 4105
+          },
+          {
+            "case_id": "uncertainty",
+            "category": "uncertainty",
+            "checkpoint_context_tokens": 27,
+            "generated_tokens": 2,
+            "inference_tokens_per_second": 33.81062714046467,
+            "messages": [
+              {
+                "content": "What is the exact temperature inside my kitchen right now?",
+                "role": "user"
+              }
+            ],
+            "response": "ing",
+            "seed": 4106
+          },
+          {
+            "case_id": "open_story",
+            "category": "generation",
+            "checkpoint_context_tokens": 25,
+            "generated_tokens": 7,
+            "inference_tokens_per_second": 38.59550516546456,
+            "messages": [
+              {
+                "content": "Tell me a short story about a rabbit who finds a red leaf.",
+                "role": "user"
+              }
+            ],
+            "response": " “A\n ins",
+            "seed": 4107
+          }
+        ],
+        "scored_cases": 4
+      },
+      "heldout_language": {
+        "alice_withheld_split": {
+          "bits_per_byte": 2.7539253084551163,
+          "dataset_id": "sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c",
+          "mean_negative_log_likelihood": 6.655022208370379,
+          "perplexity": 776.6751715850567,
+          "source": "Alice's Adventures in Wonderland",
+          "tokens": 8576
+        },
+        "wizard_independent_holdout": {
+          "bits_per_byte": 3.261382060318049,
+          "dataset_id": "sha256:2ed4b37633393a5e4c9c64dc2717d0d8d56d889f0b3f7fd21819946f095184fc",
+          "mean_negative_log_likelihood": 6.673122538690982,
+          "perplexity": 790.8612477712959,
+          "source": "The Wonderful Wizard of Oz",
+          "tokens": 14720
+        }
+      },
+      "multi_turn_sessions": {
+        "contains_matches": 0,
+        "exact_matches": 0,
+        "outputs": [
+          {
+            "session_id": "name-retention",
+            "turns": [
+              {
+                "case_id": "name-retention:1",
+                "category": "context_retention",
+                "checkpoint_context_tokens": 14,
+                "contains_expected": false,
+                "exact_match": false,
+                "expected": "Nia",
+                "generated_tokens": 3,
+                "inference_tokens_per_second": 31.48727162622398,
+                "messages": [
+                  {
+                    "content": "My name is Nia.",
+                    "role": "user"
+                  }
+                ],
+                "response": "\n the ",
+                "seed": 5101
+              },
+              {
+                "case_id": "name-retention:2",
+                "category": "context_retention",
+                "checkpoint_context_tokens": 28,
+                "contains_expected": false,
+                "exact_match": false,
+                "expected": "Nia",
+                "generated_tokens": 6,
+                "inference_tokens_per_second": 34.26656747964533,
+                "messages": [
+                  {
+                    "content": "My name is Nia.",
+                    "role": "user"
+                  },
+                  {
+                    "content": "\n the ",
+                    "role": "assistant"
+                  },
+                  {
+                    "content": "What is my name?",
+                    "role": "user"
+                  }
+                ],
+                "response": "e s a ds.",
+                "seed": 5102
+              }
+            ]
+          }
+        ],
+        "scored_turns": 2,
+        "sessions": 1,
+        "turns": 2
+      }
+    },
+    "after_supervised_conversation_training": {
+      "conversation_cases": {
+        "category_metrics": {
+          "basic_knowledge": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "grammar": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "mathematics": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "reading_comprehension": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          }
+        },
+        "decoding": {
+          "max_new_tokens": 24,
+          "seed": 4101,
+          "temperature": 0.7,
+          "top_k": 40,
+          "top_p": 0.9
+        },
+        "outputs": [
+          {
+            "case_id": "greeting-variation",
+            "category": "conversation",
+            "checkpoint_context_tokens": 14,
+            "generated_tokens": 21,
+            "inference_tokens_per_second": 59.59661672171598,
+            "messages": [
+              {
+                "content": "Hello, how are you today?",
+                "role": "user"
+              }
+            ],
+            "response": " s, her a ben to cfy y s  es, esst ",
+            "seed": 4101
+          },
+          {
+            "case_id": "sky-variation",
+            "category": "basic_knowledge",
+            "checkpoint_context_tokens": 26,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "blue",
+            "generated_tokens": 6,
+            "inference_tokens_per_second": 48.72556616608269,
+            "messages": [
+              {
+                "content": "What colour does the sky often look on a cloudless day?",
+                "role": "user"
+              }
+            ],
+            "response": "The y y  a  a ",
+            "seed": 4102
+          },
+          {
+            "case_id": "arithmetic-variation",
+            "category": "mathematics",
+            "checkpoint_context_tokens": 15,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "eight",
+            "generated_tokens": 11,
+            "inference_tokens_per_second": 59.52130011423755,
+            "messages": [
+              {
+                "content": "What is four plus four?",
+                "role": "user"
+              }
+            ],
+            "response": "ed y y s .diff hery.",
+            "seed": 4103
+          },
+          {
+            "case_id": "sentence-completion",
+            "category": "grammar",
+            "checkpoint_context_tokens": 26,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "fly",
+            "generated_tokens": 4,
+            "inference_tokens_per_second": 44.380476328016364,
+            "messages": [
+              {
+                "content": "Complete the sentence: Birds use their wings to...",
+                "role": "user"
+              }
+            ],
+            "response": "The p.",
+            "seed": 4104
+          },
+          {
+            "case_id": "comprehension",
+            "category": "reading_comprehension",
+            "checkpoint_context_tokens": 65,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "table",
+            "generated_tokens": 11,
+            "inference_tokens_per_second": 37.55839023168702,
+            "messages": [
+              {
+                "content": "Read this passage: A red cup stood beside a blue plate. Nia moved the plate to the shelf and left the cup on the table. Where did Nia leave the cup?",
+                "role": "user"
+              }
+            ],
+            "response": "The it a ced in.  to d .”",
+            "seed": 4105
+          },
+          {
+            "case_id": "uncertainty",
+            "category": "uncertainty",
+            "checkpoint_context_tokens": 27,
+            "generated_tokens": 5,
+            "inference_tokens_per_second": 48.200601247767864,
+            "messages": [
+              {
+                "content": "What is the exact temperature inside my kitchen right now?",
+                "role": "user"
+              }
+            ],
+            "response": "The y  d",
+            "seed": 4106
+          },
+          {
+            "case_id": "open_story",
+            "category": "generation",
+            "checkpoint_context_tokens": 25,
+            "generated_tokens": 5,
+            "inference_tokens_per_second": 43.93059086446148,
+            "messages": [
+              {
+                "content": "Tell me a short story about a rabbit who finds a red leaf.",
+                "role": "user"
+              }
+            ],
+            "response": " s r\n",
+            "seed": 4107
+          }
+        ],
+        "scored_cases": 4
+      },
+      "heldout_language": {
+        "alice_withheld_split": {
+          "bits_per_byte": 2.8016479718567395,
+          "dataset_id": "sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c",
+          "mean_negative_log_likelihood": 6.770346826581813,
+          "perplexity": 871.6141405271951,
+          "source": "Alice's Adventures in Wonderland",
+          "tokens": 8576
+        },
+        "wizard_independent_holdout": {
+          "bits_per_byte": 3.279757298103445,
+          "dataset_id": "sha256:2ed4b37633393a5e4c9c64dc2717d0d8d56d889f0b3f7fd21819946f095184fc",
+          "mean_negative_log_likelihood": 6.710720161769701,
+          "perplexity": 821.1617958930852,
+          "source": "The Wonderful Wizard of Oz",
+          "tokens": 14720
+        }
+      },
+      "multi_turn_sessions": {
+        "contains_matches": 0,
+        "exact_matches": 0,
+        "outputs": [
+          {
+            "session_id": "name-retention",
+            "turns": [
+              {
+                "case_id": "name-retention:1",
+                "category": "context_retention",
+                "checkpoint_context_tokens": 14,
+                "contains_expected": false,
+                "exact_match": false,
+                "expected": "Nia",
+                "generated_tokens": 3,
+                "inference_tokens_per_second": 56.40658251312496,
+                "messages": [
+                  {
+                    "content": "My name is Nia.",
+                    "role": "user"
+                  }
+                ],
+                "response": "The  the ",
+                "seed": 5101
+              },
+              {
+                "case_id": "name-retention:2",
+                "category": "context_retention",
+                "checkpoint_context_tokens": 28,
+                "contains_expected": false,
+                "exact_match": false,
+                "expected": "Nia",
+                "generated_tokens": 6,
+                "inference_tokens_per_second": 35.716654058328444,
+                "messages": [
+                  {
+                    "content": "My name is Nia.",
+                    "role": "user"
+                  },
+                  {
+                    "content": "The  the ",
+                    "role": "assistant"
+                  },
+                  {
+                    "content": "What is my name?",
+                    "role": "user"
+                  }
+                ],
+                "response": "The  a ds.",
+                "seed": 5102
+              }
+            ]
+          }
+        ],
+        "scored_turns": 2,
+        "sessions": 1,
+        "turns": 2
+      }
+    },
+    "random_initialization": {
+      "conversation_cases": {
+        "category_metrics": {
+          "basic_knowledge": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "grammar": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "mathematics": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          },
+          "reading_comprehension": {
+            "accuracy": 0.0,
+            "cases": 1,
+            "matches": 0
+          }
+        },
+        "decoding": {
+          "max_new_tokens": 24,
+          "seed": 4101,
+          "temperature": 0.7,
+          "top_k": 40,
+          "top_p": 0.9
+        },
+        "outputs": [
+          {
+            "case_id": "greeting-variation",
+            "category": "conversation",
+            "checkpoint_context_tokens": 14,
+            "generated_tokens": 24,
+            "inference_tokens_per_second": 56.699041905132674,
+            "messages": [
+              {
+                "content": "Hello, how are you today?",
+                "role": "user"
+              }
+            ],
+            "response": "ling to\nThere , and was tab�orm�whichning  fromor twowith ilyilyily\nto“You ed the hall door  thised in into",
+            "seed": 4101
+          },
+          {
+            "case_id": "sky-variation",
+            "category": "basic_knowledge",
+            "checkpoint_context_tokens": 26,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "blue",
+            "generated_tokens": 24,
+            "inference_tokens_per_second": 48.92888812259418,
+            "messages": [
+              {
+                "content": "What colour does the sky often look on a cloudless day?",
+                "role": "user"
+              }
+            ],
+            "response": "�fourup and ingeyesboth�eeed up, as she chinable able �ed up‘’sld  thing four into the little Pigeir",
+            "seed": 4102
+          },
+          {
+            "case_id": "arithmetic-variation",
+            "category": "mathematics",
+            "checkpoint_context_tokens": 15,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "eight",
+            "generated_tokens": 24,
+            "inference_tokens_per_second": 35.395507876770374,
+            "messages": [
+              {
+                "content": "What is four plus four?",
+                "role": "user"
+              }
+            ],
+            "response": "�Bfourdid is the TERudister9 which moment ld  that it wrfourdid , you �vergehomn his “I don’t �",
+            "seed": 4103
+          },
+          {
+            "case_id": "sentence-completion",
+            "category": "grammar",
+            "checkpoint_context_tokens": 26,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "fly",
+            "generated_tokens": 24,
+            "inference_tokens_per_second": 21.85159964882372,
+            "messages": [
+              {
+                "content": "Complete the sentence: Birds use their wings to...",
+                "role": "user"
+              }
+            ],
+            "response": "�dear�lessonsis ,” the momented up! TERquentlyome“Wgoingbernaturlemnlemn afrused to  then �explain",
+            "seed": 4104
+          },
+          {
+            "case_id": "comprehension",
+            "category": "reading_comprehension",
+            "checkpoint_context_tokens": 65,
+            "contains_expected": false,
+            "exact_match": false,
+            "expected": "table",
+            "generated_tokens": 24,
+            "inference_tokens_per_second": 34.612969529816446,
+            "messages": [
+              {
+                "content": "Read this passage: A red cup stood beside a blue plate. Nia moved the plate to the shelf and left the cup on the table. Where did Nia leave the cup?",
+                "role": "user"
+              }
+            ],
+            "response": ", as pecotherfoot, waying.changed  turnMock Turtle inghis Alice was Alice was ed to�s��e.”ureagers inrepli",
+            "seed": 4105
+          },
+          {
+            "case_id": "uncertainty",
+            "category": "uncertainty",
+            "checkpoint_context_tokens": 27,
+            "generated_tokens": 24,
+            "inference_tokens_per_second": 35.09171534718937,
+            "messages": [
+              {
+                "content": "What is the exact temperature inside my kitchen right now?",
+                "role": "user"
+              }
+            ],
+            "response": ", as begun, but , but of Heartis the art, as she ,” the King forrepli his Caterpillar.ememning don’t ence then goinggoingcess, as x",
+            "seed": 4106
+          },
+          {
+            "case_id": "open_story",
+            "category": "generation",
+            "checkpoint_context_tokens": 25,
+            "generated_tokens": 24,
+            "inference_tokens_per_second": 39.90558139947696,
+            "messages": [
+              {
+                "content": "Tell me a short story about a rabbit who finds a red leaf.",
+                "role": "user"
+              }
+            ],
+            "response": "�is the doed.Alice began-boxhis see     Alice began\u000bAlice, “a,” said Alice &�eer,” the Kingawglo, and was e youe youun",
+            "seed": 4107
+          }
+        ],
+        "scored_cases": 4
+      },
+      "heldout_language": {
+        "alice_withheld_split": {
+          "bits_per_byte": 3.1719906958080197,
+          "dataset_id": "sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c",
+          "mean_negative_log_likelihood": 7.665301764189308,
+          "perplexity": 2133.036358826283,
+          "source": "Alice's Adventures in Wonderland",
+          "tokens": 8576,
+          "utf8_bytes": 29899
+        },
+        "wizard_independent_holdout": {
+          "bits_per_byte": 3.7461460374657065,
+          "dataset_id": "sha256:2ed4b37633393a5e4c9c64dc2717d0d8d56d889f0b3f7fd21819946f095184fc",
+          "mean_negative_log_likelihood": 7.664999406234077,
+          "perplexity": 2132.391515806017,
+          "source": "The Wonderful Wizard of Oz",
+          "tokens": 14720,
+          "utf8_bytes": 43452
+        }
+      },
+      "multi_turn_sessions": {
+        "contains_matches": 0,
+        "exact_matches": 0,
+        "outputs": [
+          {
+            "session_id": "name-retention",
+            "turns": [
+              {
+                "case_id": "name-retention:1",
+                "category": "context_retention",
+                "checkpoint_context_tokens": 14,
+                "contains_expected": false,
+                "exact_match": false,
+                "expected": "Nia",
+                "generated_tokens": 14,
+                "inference_tokens_per_second": 60.72358120375242,
+                "messages": [
+                  {
+                    "content": "My name is Nia.",
+                    "role": "user"
+                  }
+                ],
+                "response": "ue are oldlemnily a little looked latbelay Mock Turtl sayis ",
+                "seed": 5101
+              },
+              {
+                "case_id": "name-retention:2",
+                "category": "context_retention",
+                "checkpoint_context_tokens": 42,
+                "contains_expected": false,
+                "exact_match": false,
+                "expected": "Nia",
+                "generated_tokens": 24,
+                "inference_tokens_per_second": 37.4195661803254,
+                "messages": [
+                  {
+                    "content": "My name is Nia.",
+                    "role": "user"
+                  },
+                  {
+                    "content": "ue are oldlemnily a little looked latbelay Mock Turtl sayis ",
+                    "role": "assistant"
+                  },
+                  {
+                    "content": "What is my name?",
+                    "role": "user"
+                  }
+                ],
+                "response": "� away�’”And happindeedngfelis appear hear things& Sfoundco to do’ser ur, youyourself",
+                "seed": 5102
+              }
+            ]
+          }
+        ],
+        "scored_turns": 2,
+        "sessions": 1,
+        "turns": 2
+      }
+    }
+  },
+  "training": {
+    "general_language": {
+      "checkpoint_id": "sha256:7065b6626dd694c81106325fec149f45c84542c92cf7def28d5b22cb69033b0c",
+      "cumulative_tokens_processed": 25600,
+      "dataset_id": "sha256:8266d7c1467bfd2aaaf95d59ea9c69abca05a22b5d73c97436cb2362525e9a4c",
+      "document_coverage_complete": false,
+      "elapsed_seconds": null,
+      "metrics": {
+        "perplexity": 795.8615508017205,
+        "process_cpu_percent_of_one_core": 191.21201205581923,
+        "process_rss_mib": 471.65234375,
+        "step": 100,
+        "system_ram_total_gib": 15.261150360107422,
+        "system_ram_used_percent": 51.27988943710961,
+        "tokens_per_second": 869.5355910193105,
+        "tokens_processed_total": 25600,
+        "train_loss": 6.708902537822723,
+        "training_document_coverage_complete": false,
+        "training_documents_available": 598,
+        "training_documents_seen": 436,
+        "training_objective": "next-token-loss-v1",
+        "validation_loss": 6.679425239562988
+      },
+      "model_parameters": 5263360,
+      "process_cpu_percent_of_one_core": 190.36134508327046,
+      "process_rss_mib": 471.71875,
+      "step": 100,
+      "system_ram_total_gib": 15.261150360107422,
+      "system_ram_used_percent": 51.25911765154343,
+      "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "tokens_processed": 25600,
+      "training_config": {
+        "batch_size": 2,
+        "checkpoint_interval": 100,
+        "eval_batches": 8,
+        "eval_interval": 25,
+        "grad_clip": 1.0,
+        "gradient_accumulation": 1,
+        "learning_rate": 0.0003,
+        "min_lr_ratio": 0.1,
+        "num_threads": 2,
+        "seed": 73,
+        "steps": 100,
+        "warmup_steps": 5,
+        "weight_decay": 0.01
+      },
+      "training_documents_available": 598,
+      "unique_documents_processed": 436
+    },
+    "supervised_conversation": {
+      "checkpoint_id": "sha256:3aab583ccb16944b43d0ee4f0c7b9830e6f2fbf42f3173bbb801b2dedb7c71f8",
+      "cumulative_tokens_processed": 1485,
+      "dataset_id": "sha256:1f4753ff17c7c255f36dc6b05c93c8088bb0fed8a58720bec4d6947fba7c8550",
+      "document_coverage_complete": false,
+      "elapsed_seconds": null,
+      "metrics": {
+        "perplexity": 574.0520016354019,
+        "process_cpu_percent_of_one_core": 190.6095561857065,
+        "process_rss_mib": 516.78125,
+        "step": 30,
+        "system_ram_total_gib": 15.261150360107422,
+        "system_ram_used_percent": 51.382298589293306,
+        "tokens_per_second": 123.39963692600641,
+        "tokens_processed_total": 1485,
+        "train_loss": 5.9441411808622835,
+        "training_document_coverage_complete": false,
+        "training_documents_available": 24,
+        "training_documents_seen": 21,
+        "training_objective": "assistant-response-next-token-loss-v1",
+        "validation_loss": 6.352719987399698
+      },
+      "model_parameters": 5263360,
+      "process_cpu_percent_of_one_core": 188.6131591684949,
+      "process_rss_mib": 516.78125,
+      "step": 30,
+      "system_ram_total_gib": 15.261150360107422,
+      "system_ram_used_percent": 51.38452324502783,
+      "tokenizer_id": "sha256:bbce973c69484c18aa5b3586c17ee435b5ad5ff8cd1912b4e197976f732318d0",
+      "tokens_processed": 1485,
+      "training_config": {
+        "batch_size": 2,
+        "checkpoint_interval": 30,
+        "eval_batches": 8,
+        "eval_interval": 6,
+        "grad_clip": 1.0,
+        "gradient_accumulation": 1,
+        "learning_rate": 0.0001,
+        "min_lr_ratio": 0.1,
+        "num_threads": 2,
+        "seed": 74,
+        "steps": 30,
+        "warmup_steps": 1,
+        "weight_decay": 0.01
+      },
+      "training_documents_available": 24,
+      "unique_documents_processed": 21
+    }
+  },
+  "training_completed_utc": "2026-12-15T23:57:39.465458+00:00"
+}

@@ -10,7 +10,10 @@ import torch
 
 from .checkpoint import load_checkpoint, read_checkpoint_metadata, verify_checkpoint
 from .config import ModelConfig, TrainingConfig
+from .conversation import read_conversation_jsonl, write_conversation_dataset
+from .curriculum import assign_dataset_shard, complete_dataset_shard, curriculum_status, list_curriculum, record_stage_evaluation
 from .dataset import canonical_json, load_prepared_dataset, prepare_dataset
+from .language_data import APPROVED_SOURCES, download_source, list_sources, prepare_approved_source, prepare_streaming_text_file
 from .model import VelveteenLM
 from .tokenizer import ByteBPETokenizer
 from .training import Trainer
@@ -55,6 +58,69 @@ def _parser() -> argparse.ArgumentParser:
     prepare.add_argument("--seed", type=int, default=17)
     prepare.add_argument("--max-documents", type=int)
 
+    streaming_prepare = commands.add_parser("prepare-streaming-text", help="stream a local corpus through disk-backed filtering, deduplication and deterministic splits")
+    streaming_prepare.add_argument("input", type=Path)
+    streaming_prepare.add_argument("output", type=Path)
+    streaming_prepare.add_argument("--source", required=True)
+    streaming_prepare.add_argument("--license", required=True)
+    streaming_prepare.add_argument("--license-url", default="")
+    streaming_prepare.add_argument("--source-url", default="")
+    streaming_prepare.add_argument("--language", choices=("en", "pt"), default="en")
+    streaming_prepare.add_argument("--validation-fraction", type=float, default=0.1)
+    streaming_prepare.add_argument("--seed", type=int, default=17)
+    streaming_prepare.add_argument("--max-bytes", type=int, default=1_073_741_824)
+
+    dataset = commands.add_parser("dataset", help="acquire and prepare reviewed language corpora")
+    dataset_actions = dataset.add_subparsers(dest="dataset_action", required=True)
+    dataset_actions.add_parser("sources", help="list reviewed and checksummed dataset sources")
+    download = dataset_actions.add_parser("download", help="resume or verify one approved source download")
+    download.add_argument("source_id", choices=sorted(APPROVED_SOURCES))
+    download.add_argument("--output", type=Path, required=True)
+    prepare_approved = dataset_actions.add_parser("prepare", help="filter and split one reviewed source")
+    prepare_approved.add_argument("source_id", choices=sorted(APPROVED_SOURCES))
+    prepare_approved.add_argument("--input", type=Path, required=True)
+    prepare_approved.add_argument("--output", type=Path, required=True)
+    prepare_approved.add_argument("--validation-fraction", type=float, default=0.2)
+    prepare_approved.add_argument("--seed", type=int, default=17)
+
+    prepare_conversations = commands.add_parser(
+        "prepare-conversations", help="validate, deduplicate, split, and hash structured conversation examples"
+    )
+    prepare_conversations.add_argument("input", type=Path)
+    prepare_conversations.add_argument("output", type=Path)
+    prepare_conversations.add_argument("--source", required=True)
+    prepare_conversations.add_argument("--license", required=True)
+    prepare_conversations.add_argument("--source-url", default="")
+    prepare_conversations.add_argument("--validation-fraction", type=float, default=0.2)
+    prepare_conversations.add_argument("--seed", type=int, default=17)
+
+    curriculum = commands.add_parser("curriculum", help="inspect measured curriculum stages and prepare deterministic local data shards")
+    curriculum_actions = curriculum.add_subparsers(dest="curriculum_action", required=True)
+    curriculum_actions.add_parser("list", help="list the seven educational stages and their evaluation gates")
+    curriculum_status_parser = curriculum_actions.add_parser("status", help="inspect one participant's private persistent progress ledger")
+    curriculum_status_parser.add_argument("--ledger", type=Path, required=True)
+    curriculum_status_parser.add_argument("--participant-id", required=True)
+    curriculum_shard = curriculum_actions.add_parser("shard", help="write the participant's deterministic shard from a shared roster")
+    curriculum_shard.add_argument("--dataset", type=Path, required=True)
+    curriculum_shard.add_argument("--output", type=Path, required=True)
+    curriculum_shard.add_argument("--ledger", type=Path, required=True)
+    curriculum_shard.add_argument("--participant-id", required=True)
+    curriculum_shard.add_argument("--participant-roster", type=Path, required=True, help="shared JSON file containing every participant ID, in any order")
+    curriculum_shard.add_argument("--stage")
+    curriculum_shard.add_argument("--shard-count", type=int, help="optional check that the shard count matches the shared roster size")
+    curriculum_complete = curriculum_actions.add_parser("complete", help="persist local completion and token/document counts for an assigned shard")
+    curriculum_complete.add_argument("--ledger", type=Path, required=True)
+    curriculum_complete.add_argument("--participant-id", required=True)
+    curriculum_complete.add_argument("--shard-id", required=True)
+    curriculum_complete.add_argument("--training-tokens", type=int, required=True)
+    curriculum_complete.add_argument("--documents-processed", type=int, required=True)
+    curriculum_complete.add_argument("--document-coverage-complete", action="store_true", help="record that every document in the assigned training shard was sampled")
+    curriculum_evaluate = curriculum_actions.add_parser("evaluate", help="record measured scores and apply the stage/retention gate")
+    curriculum_evaluate.add_argument("--ledger", type=Path, required=True)
+    curriculum_evaluate.add_argument("--participant-id", required=True)
+    curriculum_evaluate.add_argument("--stage", required=True)
+    curriculum_evaluate.add_argument("--scores", type=Path, required=True, help="JSON object mapping required metric names to values from 0 to 1")
+
     train = commands.add_parser("train", help="train from random weights or resume a local run")
     train.add_argument("--dataset", type=Path, required=True)
     train.add_argument("--output", type=Path, required=True)
@@ -64,6 +130,7 @@ def _parser() -> argparse.ArgumentParser:
     train.add_argument("--d-model", type=int, default=160)
     train.add_argument("--layers", type=int, default=4)
     train.add_argument("--heads", type=int, default=4)
+    train.add_argument("--chat-tokens", action="store_true", help="reserve versioned conversation tokens in a new tokenizer lineage")
     train.add_argument("--batch-size", type=int, default=4)
     train.add_argument("--gradient-accumulation", type=int, default=1)
     train.add_argument("--learning-rate", type=float, default=3e-4)
@@ -74,6 +141,8 @@ def _parser() -> argparse.ArgumentParser:
     train.add_argument("--seed", type=int, default=17)
     train.add_argument("--num-threads", type=int, default=2)
     train.add_argument("--resume", action="store_true", help="resume from OUTPUT/latest.json")
+    train.add_argument("--curriculum-ledger", type=Path, help="update local curriculum progress after a deterministic shard finishes")
+    train.add_argument("--participant-id", help="stable participant identifier used by the local curriculum ledger")
 
     generate = commands.add_parser("generate", help="sample text from the latest local checkpoint")
     generate.add_argument("--run", type=Path, required=True)
@@ -83,6 +152,7 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument("--top-k", type=int)
     generate.add_argument("--top-p", type=float, default=1.0)
     generate.add_argument("--seed", type=int, default=17)
+    generate.add_argument("--chat", action="store_true", help="format the prompt as one user turn for a chat tokenizer")
 
     inspect = commands.add_parser("inspect", help="print verified checkpoint metadata")
     inspect.add_argument("--run", type=Path, required=True)
@@ -107,6 +177,9 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--aggregate-trusted-agent", action="append", default=[], help="allow a peer's signed updates in automatic candidate rounds")
     serve.add_argument("--aggregate-output", type=Path, default=Path("artifacts/rounds"), help="directory for evaluated candidate checkpoints")
     serve.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
+    serve.add_argument("--language-progress-dir", type=Path, help="local directory of reproducible experiment JSON snapshots shown in the learning dashboard")
+    serve.add_argument("--curriculum-ledger", type=Path, help="private local curriculum progress ledger shown in the learning dashboard")
+    serve.add_argument("--curriculum-participant-id", help="stable participant ID associated with the local curriculum ledger")
     serve.add_argument("--role", default="velveteen", help="hApp role containing the Velveteen DNA")
     serve.add_argument("--contribution-output", type=Path, default=Path("artifacts/dashboard-contributions"))
     serve.add_argument("--shared-dir", type=Path, default=Path("artifacts/peer-shared"))
@@ -250,6 +323,16 @@ def _parser() -> argparse.ArgumentParser:
 
 def _train(args: argparse.Namespace) -> dict[str, object]:
     dataset = load_prepared_dataset(args.dataset)
+    if args.curriculum_ledger is not None or args.participant_id is not None:
+        if args.curriculum_ledger is None or not args.participant_id:
+            raise ValueError("--curriculum-ledger and --participant-id must be supplied together")
+        shard_id = dataset.manifest.get("shard_id")
+        if not isinstance(shard_id, str):
+            raise ValueError("curriculum progress can only be updated when training a dataset shard created by `velveteen curriculum shard`")
+        progress = curriculum_status(args.curriculum_ledger, args.participant_id)
+        assignment = next((row for row in progress["assignments"] if row.get("shard_id") == shard_id), None)
+        if assignment is None or assignment.get("status") != "assigned":
+            raise ValueError("the shard is not an unfinished assignment in this participant's curriculum ledger")
     output = args.output
     has_checkpoint = (output / "latest.json").is_file()
     if has_checkpoint and not args.resume:
@@ -277,7 +360,16 @@ def _train(args: argparse.Namespace) -> dict[str, object]:
         if dataset.manifest.get("dataset_id") != previous.get("dataset_id"):
             raise ValueError("resume dataset differs from checkpoint dataset")
     else:
-        tokenizer = ByteBPETokenizer.train(dataset.train_documents, vocab_size=args.vocab_size)
+        tokenizer_training_text = (
+            [message["content"] for row in dataset.train_conversations for message in row]
+            if dataset.train_conversations is not None
+            else dataset.train_documents
+        )
+        tokenizer = ByteBPETokenizer.train(
+            tokenizer_training_text,
+            vocab_size=args.vocab_size,
+            chat_format=args.chat_tokens or dataset.train_conversations is not None,
+        )
         model_config = ModelConfig(
             vocab_size=tokenizer.vocab_size,
             context_length=args.context_length,
@@ -312,7 +404,18 @@ def _train(args: argparse.Namespace) -> dict[str, object]:
         training_config=training_config,
         resume=args.resume,
     )
-    return trainer.run()
+    result = trainer.run()
+    if args.curriculum_ledger is not None or args.participant_id is not None:
+        shard_id = dataset.manifest.get("shard_id")
+        result["curriculum_progress"] = complete_dataset_shard(
+            args.curriculum_ledger,
+            str(args.participant_id),
+            str(shard_id),
+            training_tokens=int(result.get("cumulative_tokens_processed", result.get("tokens_processed", 0))),
+            documents_processed=int(result.get("unique_documents_processed", 0)),
+            document_coverage_complete=bool(result.get("document_coverage_complete", False)),
+        )
+    return result
 
 
 def _generate(args: argparse.Namespace) -> str:
@@ -322,7 +425,18 @@ def _generate(args: argparse.Namespace) -> str:
     model = VelveteenLM(config)
     load_checkpoint(args.run, model, expected_tokenizer_id=tokenizer.tokenizer_id)
     generator = torch.Generator(device="cpu").manual_seed(args.seed)
-    prompt_ids = tokenizer.encode(args.prompt, add_bos=True)
+    if args.chat:
+        from .conversation import encode_chat_prompt
+
+        prompt_ids = encode_chat_prompt([{"role": "user", "content": args.prompt}], tokenizer)
+        eos_id = (
+            tokenizer.special_token_id("<|message_end|>"),
+            tokenizer.special_token_id("<|conversation_end|>"),
+            tokenizer.special_token_id("<|eos|>"),
+        )
+    else:
+        prompt_ids = tokenizer.encode(args.prompt, add_bos=True)
+        eos_id = 258
     generated = model.generate(
         prompt_ids,
         max_new_tokens=args.max_new_tokens,
@@ -330,8 +444,9 @@ def _generate(args: argparse.Namespace) -> str:
         top_k=args.top_k,
         top_p=args.top_p,
         generator=generator,
+        eos_id=eos_id,
     )
-    text = tokenizer.decode(generated)
+    text = tokenizer.decode(generated[len(prompt_ids):] if args.chat else generated)
     return "".join(
         char if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"} else "�"
         for char in text
@@ -382,6 +497,75 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
+    if args.command == "prepare-streaming-text":
+        result = prepare_streaming_text_file(
+            args.input, args.output, source=args.source, license_name=args.license,
+            license_url=args.license_url, source_url=args.source_url, language=args.language,
+            validation_fraction=args.validation_fraction, split_seed=args.seed, max_bytes=args.max_bytes,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "dataset":
+        if args.dataset_action == "sources":
+            print(json.dumps(list_sources(), indent=2, ensure_ascii=False))
+            return 0
+        if args.dataset_action == "download":
+            result = download_source(args.source_id, args.output)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        result = prepare_approved_source(
+            args.input,
+            args.output,
+            args.source_id,
+            validation_fraction=args.validation_fraction,
+            split_seed=args.seed,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "prepare-conversations":
+        conversations = read_conversation_jsonl(args.input)
+        result = write_conversation_dataset(
+            ({"messages": row} for row in conversations),
+            args.output,
+            source=args.source,
+            license_name=args.license,
+            source_url=args.source_url,
+            validation_fraction=args.validation_fraction,
+            seed=args.seed,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "curriculum":
+        if args.curriculum_action == "list":
+            print(json.dumps(list_curriculum(), indent=2, ensure_ascii=False))
+        elif args.curriculum_action == "status":
+            print(json.dumps(curriculum_status(args.ledger, args.participant_id), indent=2, ensure_ascii=False))
+        elif args.curriculum_action == "shard":
+            roster_path = args.participant_roster
+            roster_info = roster_path.lstat()
+            if not roster_path.is_file() or roster_path.is_symlink() or roster_info.st_size > 1_000_000:
+                raise ValueError("participant roster must be a regular JSON file no larger than 1 MB")
+            roster = json.loads(roster_path.read_text(encoding="utf-8"))
+            if not isinstance(roster, list):
+                raise ValueError("participant roster must contain a JSON array of participant IDs")
+            print(json.dumps(assign_dataset_shard(
+                args.dataset, args.output, ledger_path=args.ledger, participant_id=args.participant_id,
+                participant_roster=roster, stage_id=args.stage, shard_count=args.shard_count,
+            ), indent=2, ensure_ascii=False))
+        elif args.curriculum_action == "complete":
+            print(json.dumps(complete_dataset_shard(
+                args.ledger, args.participant_id, args.shard_id,
+                training_tokens=args.training_tokens, documents_processed=args.documents_processed,
+                document_coverage_complete=args.document_coverage_complete,
+            ), indent=2, ensure_ascii=False))
+        elif args.curriculum_action == "evaluate":
+            scores = json.loads(args.scores.read_text(encoding="utf-8"))
+            if not isinstance(scores, dict):
+                raise ValueError("--scores must contain a JSON object")
+            print(json.dumps(record_stage_evaluation(
+                args.ledger, args.participant_id, args.stage, scores,
+            ), indent=2, ensure_ascii=False))
+        return 0
     if args.command == "train":
         print(json.dumps(_train(args), indent=2, ensure_ascii=False))
         return 0
@@ -424,6 +608,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             aggregation_agents=frozenset(args.aggregate_trusted_agent),
             aggregation_output=args.aggregate_output,
             active_registry=args.active_registry,
+            language_progress_dir=args.language_progress_dir,
+            curriculum_ledger=args.curriculum_ledger,
+            curriculum_participant_id=args.curriculum_participant_id,
         )
         return 0
     if args.command == "identity":

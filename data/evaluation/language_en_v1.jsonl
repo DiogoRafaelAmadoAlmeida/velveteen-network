@@ -1,0 +1,7 @@
+{"id":"greeting-variation","category":"conversation","messages":[{"role":"user","content":"Hello, how are you today?"}]}
+{"id":"sky-variation","category":"basic_knowledge","messages":[{"role":"user","content":"What colour does the sky often look on a cloudless day?"}],"expected":"blue"}
+{"id":"arithmetic-variation","category":"mathematics","messages":[{"role":"user","content":"What is four plus four?"}],"expected":"eight"}
+{"id":"sentence-completion","category":"grammar","messages":[{"role":"user","content":"Complete the sentence: Birds use their wings to..."}],"expected":"fly"}
+{"id":"comprehension","category":"reading_comprehension","messages":[{"role":"user","content":"Read this passage: A red cup stood beside a blue plate. Nia moved the plate to the shelf and left the cup on the table. Where did Nia leave the cup?"}],"expected":"table"}
+{"id":"uncertainty","category":"uncertainty","messages":[{"role":"user","content":"What is the exact temperature inside my kitchen right now?"}]}
+{"id":"open_story","category":"generation","messages":[{"role":"user","content":"Tell me a short story about a rabbit who finds a red leaf."}]}
