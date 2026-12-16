@@ -1,14 +1,18 @@
-"""Offline admission → signed capacity → work pages. Only the Holochain views are scripted."""
+"""Offline admission, scheduling and prefix verification with scripted links and synthetic sums."""
 from copy import deepcopy
 import json
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
+import torch
 
 from test_sharded_discovery import MemoryIndex
-from velveteen import coordination as hc, discovery, education, enrollment as en, scheduling
+from velveteen import authority, coordination as hc, discovery, education, enrollment as en, scheduling
 from velveteen.identity import create_identity
+from velveteen.parallel_reduction import RULES, Reduction, slot
+from velveteen.prefix_reduction import PrefixReduction, plan_slot, result_slot
 from velveteen.synchronization import SyncPolicy
 
 
@@ -45,7 +49,8 @@ def network(tmp_path):
     old = SyncPolicy.parse(raw)
     change = en.proposal(old, old.seed, issuers, rate_seconds=60, replicas=4)
     signatures = [en.endorse(old, old.seed, change, keys[f]) for f in founders]
-    policy = en.upgrade(old, change, signatures).education
+    enrolled = en.upgrade(old, change, signatures)
+    policy = enrolled.education
 
     # Exercise distinct top-level pages without assuming any particular random key hash.
     workers = {}
@@ -78,11 +83,21 @@ def network(tmp_path):
         return scheduling.publish_offer(clients[agent], old.seed, policy, keys[agent], proof,
                                         steps, control=Event())
 
-    return old.seed, policy, first, late, live, index.as_agent("observer"), grant, offer
+    def allocate(prefix, offers, prior=None):
+        capacities = {agent: row["steps"] for agent, row in offers.items()}
+        book = scheduling.schedule(old.seed["model_id"], 0, capacities, start=10, shard=prefix,
+                                   prior=prior, batch=2)
+        accepted = {agent: row["lease"] for agent, row in offers.items()}
+        return book, scheduling.summarize(book, old.seed, policy, accepted)
+
+    return SimpleNamespace(enrolled=enrolled, founders=[keys[f] for f in founders], workers=(first, late),
+                           live=live, reader=index.as_agent("observer"), grant=grant, offer=offer, allocate=allocate)
 
 
 def test_replicated_grants_survive_lost_primary_delayed_pages_and_late_admission(network):
-    parent, policy, first, late, live, reader, grant, offer = network
+    parent, policy = network.enrolled.seed, network.enrolled.education
+    first, late = network.workers
+    reader, live, grant, offer = network.reader, network.live, network.grant, network.offer
     assert en.issuer(policy, first) not in live
     proof = grant(first, live)
     body = en.statement(policy, first, 0)
@@ -99,14 +114,7 @@ def test_replicated_grants_survive_lost_primary_delayed_pages_and_late_admission
     page, ready = scheduling.read_offers(duplicate, parent, policy, delayed.next_prefix)
     assert not page.pending and len(page.rows) == 1 and ready == {first: {"steps": 3, "lease": proof}}
 
-    def allocate(prefix, offers, prior=None):
-        capacities = {agent: row["steps"] for agent, row in offers.items()}
-        book = scheduling.schedule(parent["model_id"], 0, capacities, start=10, shard=prefix,
-                                   prior=prior, batch=2)
-        accepted = {agent: row["lease"] for agent, row in offers.items()}
-        return book, scheduling.summarize(book, parent, policy, accepted)
-
-    early_book, early_summary = allocate(first[7], ready)
+    early_book, early_summary = network.allocate(first[7], ready)
     late_proof = grant(late, live[2:])
     assert en.fetch(duplicate, policy, late, 0) == late_proof
     assert offer(late, late_proof, 4)
@@ -114,12 +122,12 @@ def test_replicated_grants_survive_lost_primary_delayed_pages_and_late_admission
         scheduling.lesson(early_book, parent, late, policy, late_proof)
     # Retrieving the old page after another grant cannot silently expand its original window.
     replay = scheduling.read_offers(reader, parent, policy, first[7])[1]
-    assert allocate(first[7], replay) == (early_book, early_summary)
+    assert network.allocate(first[7], replay) == (early_book, early_summary)
     with pytest.raises(ValueError, match="noncontiguous"):
         scheduling.merge_summaries([early_summary, early_summary])
     late_offers = scheduling.read_offers(duplicate, parent, policy, late[7])[1]
     prior = {lane: span[1] for lane, span in early_summary["lanes"].items()}
-    late_book, late_summary = allocate(late[7], late_offers, prior)
+    late_book, late_summary = network.allocate(late[7], late_offers, prior)
     plan = scheduling.lesson(late_book, parent, late, policy, late_proof)
     assert education.proof_from({"dataset_source": education.provenance(plan)["source"]}) == late_proof
     root = scheduling.merge_summaries([early_summary, late_summary])
@@ -128,7 +136,9 @@ def test_replicated_grants_survive_lost_primary_delayed_pages_and_late_admission
 
 
 def test_reject_cross_prefix_offer_relabeling_and_reuse_in_nested_pages(network):
-    parent, policy, first, other, live, reader, grant, offer = network
+    parent, policy = network.enrolled.seed, network.enrolled.education
+    first, other = network.workers
+    reader, live, grant, offer = network.reader, network.live, network.grant, network.offer
     proof = grant(first, live)
     assert offer(first, proof, 3)
     with pytest.raises(ValueError):
@@ -152,3 +162,76 @@ def test_reject_cross_prefix_offer_relabeling_and_reuse_in_nested_pages(network)
         summarize(other[7])
     with pytest.raises(ValueError, match="overlapping"):
         scheduling.merge_summaries([summarize(first[7]), summarize(first[7:9])])
+
+
+def test_signed_prefix_layout_waits_for_both_replicated_grant_pages(network, tmp_path):
+    enrolled = network.enrolled
+    parent, policy = enrolled.seed, enrolled.education
+    reviewers = {}
+    for i in range(4):
+        key = tmp_path / f"reviewer-{i}"
+        reviewers[create_identity(key)["agent_id"]] = key
+    charter = authority.proposal(enrolled, parent, reviewers, rules=RULES)
+    approvals = [authority.endorse(enrolled, parent, charter, key) for key in network.founders]
+    auth = authority.Authority(enrolled, charter, approvals, rules=RULES)
+
+    def certify(purpose, data):
+        result = en.digest(data)
+        ballots = [auth.vote(parent, *purpose, result, reviewers[v]) for v in auth.panel(parent, *purpose)]
+        return auth.certify(parent, *purpose, result, ballots)
+
+    class ArithmeticFixture(Reduction):
+        """No model, training or loss evaluation. Only the two input vectors are synthetic."""
+
+        def __init__(self):
+            self.auth, self.network, self.parent = auth, enrolled, parent
+            self.state = {"x": torch.zeros(2)}
+
+        def leaf(self, vector, agent, book, lease):
+            plan = scheduling.lesson(book, parent, agent, policy, lease)
+            return {"x": vector}, {"agent": agent, "assignment": plan["assignment_id"]}
+
+    reduction = ArithmeticFixture()
+    forest = PrefixReduction(reduction)
+    first, late = network.workers
+    vectors = {first: torch.tensor([1., 2.]), late: torch.tensor([-.75, 4.])}
+    pages, prior, summaries = {}, {}, []
+    for agent, steps in ((first, 3), (late, 4)):
+        prefix = agent[7]
+        proof = network.grant(agent, network.live)
+        assert network.offer(agent, proof, steps)
+        view, ready = scheduling.read_offers(ScriptedReader(network.reader), parent, policy, prefix)
+        assert not view.pending and ready == {agent: {"steps": steps, "lease": proof}}
+        book, summary = network.allocate(prefix, ready, prior)
+        summaries.append(summary)
+        layout = forest.layout(book)
+        prior.update({lane: span[1] for lane, span in layout["reserved"]["lanes"].items()})
+        grants = {agent: ready[agent]["lease"]}
+        subtotal, group, _ = reduction.work(book, 0, grants, vectors.__getitem__)
+        group_certificate = certify(slot(0, 0, prefix), group)
+        total, result = forest.page(book, grants, group, group_certificate, subtotal)
+        pages[prefix] = layout, result, certify(result_slot(layout), result), total
+
+    left, right = first[7], late[7]
+    root = forest.branch("", [pages[right][0], pages[left][0]])
+    assert root["assigned"] == 2 and root["children"] == {p: en.digest(v[0]) for p, v in pages.items()}
+    plan_certificate = certify(plan_slot(""), root)
+    incomplete = deepcopy(plan_certificate)
+    incomplete["signatures"].pop()
+    with pytest.raises(ValueError, match="quorum"):
+        forest.combine(root, incomplete, lambda _: pytest.fail("fetched before verifying layout quorum"))
+
+    # A missing child stalls the signed plan. Replaying a sibling cannot fill the gap.
+    delivered = {left: pages[left]}
+    with pytest.raises(ValueError, match="missing certified prefix child"):
+        forest.combine(root, plan_certificate, delivered.get)
+    delivered[right] = pages[left]
+    with pytest.raises(ValueError, match="unexpected prefix child"):
+        forest.combine(root, plan_certificate, delivered.get)
+    delivered[right] = pages[right]
+    total, row = forest.combine(root, plan_certificate, delivered.get)
+    forest.verify(root, row, certify(result_slot(root), row), total)
+    assert total["x"].dtype == torch.float64 and torch.equal(total["x"], torch.tensor([.25, 6.]))
+    assert row["inputs"] == en.digest([en.digest(pages[p][1]) for p in (left, right)])
+    assert row["summary"] == scheduling.merge_summaries(summaries)
+    assert (row["summary"]["count"], row["summary"]["windows"]) == (2, 14)

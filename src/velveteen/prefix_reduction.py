@@ -146,8 +146,8 @@ class PrefixReduction:
         self._accumulate(total, row, tensors)
         return total, self._record(plan, expected, total, [digest(row)])
 
-    def verify(self, plan, row, cert, tensors, *, total=None):
-        """Authenticate one certified child and its FP64 payload against the committed layout."""
+    def verify_metadata(self, plan, row, cert):
+        """Check the signed child commitment before requesting any tensor bytes."""
         self._end(plan)
         if (set(row) != {"allocation", "summary", "inputs", "tensors"} or row["allocation"] != digest(plan)
                 or not _id(row["inputs"]) or not _id(row["tensors"])
@@ -155,6 +155,10 @@ class PrefixReduction:
                 or row["summary"]["count"] > plan["assigned"]):
             raise ValueError("certified summary differs from the planned range")
         self.auth.verify(self.parent, *result_slot(plan), digest(row), cert)
+
+    def verify(self, plan, row, cert, tensors, *, total=None):
+        """Authenticate one certified child and its FP64 payload against the committed layout."""
+        self.verify_metadata(plan, row, cert)
         self._accumulate(self.red.empty() if total is None else total, row, tensors)
 
     def combine(self, plan, plan_certificate, fetch):
