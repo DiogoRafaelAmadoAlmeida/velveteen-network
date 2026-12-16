@@ -8,6 +8,9 @@ by the existing dataset loader and contribution protocol.
 from __future__ import annotations
 
 import hashlib
+import http.client
+import ipaddress
+import socket
 import json
 import os
 import re
@@ -89,12 +92,54 @@ APPROVED_SOURCES: dict[str, ApprovedSource] = {
 }
 
 
+def _reader(name, title, author, dates, year, number, checksum, size):
+    url = f"https://{MIRROR_HOST}/cache/epub/{number}/pg{number}.txt"
+    APPROVED_SOURCES[name] = ApprovedSource(
+        name, title, author, dates, year, "en", number, url, f"https://www.gutenberg.org/ebooks/{number}",
+        "Public-domain text in the USA. Check local rights before use. No redistribution of the raw eBook.",
+        "https://www.gutenberg.org/policy/license.html", checksum, size,
+        review_note="Project Gutenberg marks the text public domain in the USA. Original author or translator "
+                    "died before 1901. Exclude transcriber notes, front matter and branded notices.")
+
+
+_reader("pg-aesop-21", "Three hundred Aesop’s fables", "Aesop, translated by George Fyler Townsend",
+        "Townsend 1814-1900", 1867, 21, "48f2d310226e175250988747ba4c81ff832a218b83c141b38c6dc047a25c1958", 272338)
+_reader("pg-reader-14668", "McGuffey’s Second Eclectic Reader", "William Holmes McGuffey",
+        "1800-1873", 1879, 14668, "5c9899998fe58ed92b31b59b2d05c0a532a6234a30f0dedbf3e08c86b4e9556f", 121639)
+
+
+class _PublicMirror(http.client.HTTPSConnection):
+    def connect(self):
+        # Connect to the checked numeric address, keeping the original name for TLS/SNI.
+        if self.host != MIRROR_HOST or self.port != 443 or self._tunnel_host:
+            raise ValueError("unexpected mirror destination")
+        addresses = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        failure = None
+        for family, kind, proto, _, address in addresses[:8]:
+            ip = ipaddress.ip_address(address[0])
+            ip = getattr(ip, "ipv4_mapped", None) or ip
+            if not ip.is_global or ip.is_multicast or ip.is_reserved:
+                raise ValueError("non-public mirror address")
+            raw = socket.socket(family, kind, proto)
+            try:
+                raw.settimeout(self.timeout)
+                raw.connect(address)
+                self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+                return
+            except OSError as exc:
+                raw.close()
+                failure = exc
+        raise failure or OSError("no reachable mirror addresses")
+
+
+class _MirrorHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, request):
+        return self.do_open(_PublicMirror, request, context=self._context)
+
+
 class _ApprovedMirrorRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        parsed = urlparse(newurl)
-        if parsed.scheme != "https" or parsed.hostname != MIRROR_HOST:
-            raise urllib.error.URLError("dataset redirect left the approved HTTPS mirror")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("educational downloads forbid redirects")
 
 
 def list_sources() -> list[dict[str, Any]]:
@@ -115,11 +160,11 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60, 
         source = APPROVED_SOURCES[source_id]
     except KeyError as exc:
         raise ValueError(f"unknown or unapproved dataset source: {source_id}") from exc
-    budget = min(source.maximum_bytes, max_bytes)
+    budget = min(source.maximum_bytes, max_bytes, source.expected_bytes)
     if budget < source.expected_bytes:
         raise ValueError("dataset exceeds the configured download limit")
     parsed = urlparse(source.download_url)
-    if parsed.scheme != "https" or parsed.hostname != MIRROR_HOST:
+    if parsed.scheme != "https" or parsed.netloc != MIRROR_HOST or source.source_url != source.download_url:
         raise ValueError("approved source URL is outside the configured HTTPS mirror")
     target = Path(output_path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -142,14 +187,18 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60, 
     if offset:
         headers["Range"] = f"bytes={offset}-"
     request = urllib.request.Request(source.download_url, headers=headers)
-    opener = urllib.request.build_opener(_ApprovedMirrorRedirect())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _MirrorHTTPS(), _ApprovedMirrorRedirect())
     try:
         with opener.open(request, timeout=timeout) as response:
             status = response.status if hasattr(response, "status") else response.getcode()
             resume = offset > 0 and status == 206
+            if (status != 200 and not resume
+                    or response.headers.get("Content-Type", "").split(";")[0].strip().lower() != "text/plain"
+                    or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
+                raise ValueError("unexpected mirror response or encoding")
             if resume:
                 content_range = response.headers.get("Content-Range", "")
-                if not content_range.startswith(f"bytes {offset}-"):
+                if content_range != f"bytes {offset}-{source.expected_bytes - 1}/{source.expected_bytes}":
                     raise ValueError("mirror returned an invalid Content-Range for the resumed download")
             mode = "ab" if resume else "wb"
             written = offset if resume else 0
@@ -308,6 +357,11 @@ def prepare_approved_source(
         raise ValueError("raw source does not match the reviewed checksum and size")
     text = raw_path.read_text(encoding="utf-8-sig")
     body = extract_book_body(text)
+    if source_id == "pg-aesop-21":
+        body = body.split("\nThe Lion And The Mouse\n", 1)[1].split("\nFOOTNOTES\n", 1)[0]
+    elif source_id == "pg-reader-14668":
+        body = body.split("\nLESSON I.\n", 1)[1]
+        body = re.sub(r"\[.*?\]", "", body, flags=re.DOTALL)
     detected_language, confidence = detect_language(body)
     if detected_language != source.language:
         raise ValueError(f"source language metadata says {source.language}, detected {detected_language}")

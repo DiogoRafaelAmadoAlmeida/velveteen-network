@@ -44,7 +44,7 @@ def test_download_resumes_partial_file_and_verifies_digest(tmp_path, monkeypatch
 
     class Response(io.BytesIO):
         status = 206
-        headers = {"Content-Range": f"bytes 10-{len(payload)-1}/{len(payload)}"}
+        headers = {"Content-Type": "text/plain", "Content-Range": f"bytes 10-{len(payload)-1}/{len(payload)}"}
 
         def __enter__(self):
             return self
@@ -142,3 +142,47 @@ def test_streaming_preparation_uses_disk_backed_dedup_and_reproducible_splits(tm
     assert prepared.validation_documents
     with pytest.raises(ValueError, match="maximum byte size"):
         prepare_streaming_text_file(raw, tmp_path / "too-small-limit", source="test", license_name="MIT", max_bytes=10)
+
+
+def test_mirror_rejects_redirects_internal_addresses_and_unsafe_responses(monkeypatch, tmp_path):
+    import socket
+    from velveteen.language_data import _PublicMirror, _ApprovedMirrorRedirect, MIRROR_HOST
+    with pytest.raises(ValueError, match="redirect"):
+        _ApprovedMirrorRedirect().redirect_request(None, None, 301, None, {}, f"https://{MIRROR_HOST}/else")
+    for address in ("127.0.0.1", "10.0.0.1", "169.254.169.254", "::ffff:192.168.1.1", "::1", "ff02::1"):
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", (address, 443))])
+        with pytest.raises(ValueError, match="non-public"):
+            _PublicMirror(MIRROR_HOST).connect()
+
+    class Reply(io.BytesIO):
+        status = 200
+
+    class Opener:
+        def open(self, request, timeout):
+            return Reply(b"corrupt")
+
+    monkeypatch.setattr("urllib.request.build_opener", lambda *args: Opener())
+    for headers in ({"Content-Type": "application/octet-stream"},
+                    {"Content-Type": "text/plain", "Content-Encoding": "gzip"}, {}):
+        Reply.headers = headers
+        with pytest.raises(ValueError, match="encoding"):
+            download_source("pg-reader-14668", tmp_path/"book")
+    Reply.headers = {"Content-Type": "text/plain"}
+    with pytest.raises(ValueError, match="digest"):
+        download_source("pg-reader-14668", tmp_path/"book")
+    assert not (tmp_path/"book").exists()
+
+
+def test_reader_cache_rejects_wrong_split_quota_and_holdout(tmp_path):
+    from threading import Event
+    from velveteen.catalog import acquire_reader, SPLITS
+    cancel = Event()
+    for key in ("pg-wizard-55", "https://example.test/"):
+        with pytest.raises(ValueError, match="unapproved"):
+            acquire_reader(tmp_path, key, 524288, cancel, 0)
+    for key in SPLITS:
+        with pytest.raises(ValueError, match="quota"):
+            acquire_reader(tmp_path, key, 524288, cancel, 0, quota=512)
+    cancel.set()
+    with pytest.raises(InterruptedError):
+        acquire_reader(tmp_path, "pg-reader-14668", 524288, cancel, 0)
