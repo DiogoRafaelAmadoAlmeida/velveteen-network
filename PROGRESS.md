@@ -4,6 +4,12 @@ Updated: 2026-12-17
 
 ## Session handoff
 
+### Dashboard simplification
+
+Removed the Velveteen Learning Progress panel, experiment charts, response comparisons and snapshot requests from the dashboard. The report files and loopback `GET /api/language-progress` remain available. Chat still shows the selected generation and retains the training controls and verified generation history. Updated both platform guides and the local report documentation.
+
+The running dashboard served the new assets without a service restart. Verified the refreshed tab no longer shows the panel and still shows generation 0, step 20, chat, training and Local API. The report endpoint returned HTTP 200. All 20 dashboard tests and 34 focused Python checks passed.
+
 ### Approved generation following on the original pilot
 
 This continues `1483a15` on `main`. See [operator setup](README.md#automatic-chat-updates-on-the-original-pilot) and [approval and recovery](ARCHITECTURE.md#approved-chat-on-the-transfer-pilot). The pilot now has an opt-in path to the existing schema 2 round and validation rules through the unchanged transfer hApp. Keep it separate from the sharded research protocols and educational networks.

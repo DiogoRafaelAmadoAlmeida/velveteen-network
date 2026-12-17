@@ -425,7 +425,7 @@ velveteen dataset prepare pg-wizard-55 \
   --pretraining-run work/language-development/pretraining-v1 \
   --conversation-run work/language-development/sft-v1 \
   --output work/language-development/progress/experiment-v1.json</pre>
-        <p>The prepared books, experiment checkpoints, local ledgers and reports remain on this computer. The dashboard can display the committed reproducible report without activating its experimental model:</p>
+        <p>The prepared books, experiment checkpoints, local ledgers and reports remain on this computer. To inspect the reproducible report through the local API, start the server with the report directory and open <a href="http://127.0.0.1:8000/api/language-progress">the evaluation snapshots</a>. Reading the report leaves the active checkpoint unchanged.</p>
         <pre>velveteen serve --run artifacts/seed-run \
   --language-progress-dir evidence/language-acquisition-v1</pre>
         <p>The first study is an early language-model experiment. It lowered held-out word-prediction loss but did not answer its basic questions or retain a name across turns. It is not a fluent chatbot and has not been submitted to the Holochain validators. See the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/LANGUAGE_DEVELOPMENT.md">measurements, data provenance and remaining work</a>.</p>

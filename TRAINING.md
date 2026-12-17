@@ -76,7 +76,7 @@ The local ledger tracks completed-shard tokens and sampled-document coverage acr
 
 With an enrolled educational peer, connect, check sharing consent and click **Train Velveteen now**. The peer persists that choice independently of the browser. **Stop training now** suspends learning and sharing new work while keeping checkpoint sync available. The details panel separates local source coverage and input counts from approved generation counts. A zero score means the measured answer key was missed. A dash means no reading is available.
 
-The local dashboard can stream responses from its loaded Velveteen model, stop generation, adjust temperature and response length, retain a browser-only conversation history, and collect optional in-memory feedback. Feedback is not saved or sent for training. Language reports remain local and are served only from the directory supplied to **velveteen serve --language-progress-dir**. A local curriculum ledger may be shown with **--curriculum-ledger** and **--curriculum-participant-id**.
+The local dashboard can stream responses from its loaded Velveteen model, stop generation, adjust temperature and response length, retain a browser-only conversation history, and collect optional in-memory feedback. Feedback is not saved or sent for training. Language reports remain local and are served only from the directory supplied to **velveteen serve --language-progress-dir**. The loopback API can include a local curriculum ledger supplied with **--curriculum-ledger** and **--curriculum-participant-id**.
 
 ~~~bash
 velveteen serve --run artifacts/seed-run \
@@ -85,7 +85,7 @@ velveteen serve --run artifacts/seed-run \
   --curriculum-participant-id participant-a
 ~~~
 
-The progress view shows only snapshots it can validate as local JSON reports. Historical responses are the exact recorded model outputs. The active network model is still selected through the existing verified registry when one is configured. Loading an isolated experiment report does not activate that checkpoint. The chart supports independent holdout bits per byte, same-tokenizer perplexity and token loss, objective-specific training loss, and measured exact-match categories. Training time is shown as unrecorded when the report did not capture elapsed time.
+Open [the local report endpoint](http://127.0.0.1:8000/api/language-progress) to inspect verified JSON snapshots, recorded responses and available training metrics. Reading an isolated experiment report leaves the active checkpoint unchanged.
 
 User conversations and feedback remain in browser memory by default. Never automatically train on private conversations. Review and sanitize any future opt-in feedback corpus before preparing it for training.
 

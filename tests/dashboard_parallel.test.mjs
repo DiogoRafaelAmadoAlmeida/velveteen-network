@@ -6,6 +6,7 @@ import vm from "node:vm";
 
 function dashboard() {
   const elements = new Map();
+  const requests = [];
   function element() {
     return {
       value: "", children: [], classList: { toggle() {}, add() {}, remove() {} },
@@ -41,11 +42,32 @@ function dashboard() {
     crypto, AbortController, TextDecoder,
     document: { querySelector: get, querySelectorAll: () => [], createElement: element },
     window: { clearTimeout() {}, setTimeout() {}, setInterval() {} },
-    fetch: () => new Promise(() => {}),
+    fetch: path => { requests.push(path); return new Promise(() => {}); },
   });
   vm.runInContext(readFileSync(new URL("../src/velveteen/static/dashboard.js", import.meta.url), "utf8"), api);
-  return { api, get, details: () => get("#education-details").children.map(node => node.textContent).join(" | ") };
+  return { api, get, requests, details: () => get("#education-details").children.map(node => node.textContent).join(" | ") };
 }
+
+test("the dashboard keeps training and chat without loading experiment snapshots", async () => {
+  const html = readFileSync(new URL("../src/velveteen/static/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /Velveteen Learning Progress|learning-progress-title|evolution-results/);
+  for (const id of ["training-button", "pilot-model", "message-input", "generation-history"]) {
+    assert.ok(html.includes('id="' + id + '"'));
+  }
+  const { api, requests, get } = dashboard();
+  assert.ok(requests.includes("/api/health"));
+  assert.ok(!requests.includes("/api/language-progress"));
+  requests.length = 0;
+  api.fetch = async path => {
+    requests.push(path);
+    return { ok: true, json: async () => ({
+      configured: true, managed: true, education: true, generation: 1, history: [],
+    }) };
+  };
+  await api.refreshLearning();
+  assert.deepEqual(requests, ["/api/learning"]);
+  assert.match(get("#learning-status").textContent, /Generation 1/);
+});
 
 test("active committee assignment, sample and local proof are distinct from global training", () => {
   const { api, get, details } = dashboard();
