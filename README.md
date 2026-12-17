@@ -1,12 +1,28 @@
 # Velveteen Network
 
-Velveteen is an open research project for building a small decentralized language model from random initialization and studying how independently operated devices can evolve compatible model branches. A Holochain hApp coordinates provenance and peer identity, and Holochain remote calls transfer signed update bundles directly between online conductors. No pretrained model, pretrained weights, hosted model API, Ollama, or llama.cpp is used.
+## Get Velveteen Network v0.1.0-alpha
+
+Open the desktop app and start a local chat. The installer includes the small research model, training sample, evaluation data and Holochain tools. No external browser or command line is required. The model is experimental and its replies can be incoherent.
+
+| Platform | Download | Install |
+| --- | --- | --- |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+
+**Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
+
+The app opens offline with training off. It keeps a separate workspace for your identity, model and history. Existing command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/SHA256SUMS).
+
+## About the project
+
+Velveteen is an open research project for building a small decentralized language model from random initialization and studying how independently operated devices can evolve compatible model branches. A Holochain hApp coordinates provenance and peer identity, and Holochain remote calls transfer signed update bundles directly between online conductors. Velveteen trained the bundled seed from scratch. It uses no third-party pretrained weights, hosted model API, Ollama or llama.cpp.
 
 The first implementation is a CPU-first research prototype. It contains an independently trained byte-level BPE tokenizer, a hand-written decoder-only Transformer in PyTorch, a local next-token training loop, safe tensor checkpoints, and a reproducible dataset preparation command. The first run uses a small original CC0 text fixture to validate the pipeline; it is not evidence of useful general language ability.
 
 [Continuous decentralized education](CONTINUOUS_EDUCATION.md) uses the 5,263,360-parameter language model, a verified schema 3 policy and an isolated synchronization hApp network. It keeps the original pilot intact. The seven-stage curriculum, assignment cursors, input counts and retention evidence travel with approved model generations. [Language results](LANGUAGE_DEVELOPMENT.md) distinguish next-token improvements from exact-answer capability.
 
-**Install on [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) or [Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join).** Steps 01–04 set up independent local learning. For optional Holochain exchange, follow steps 01–03 and 05–08. Each computer uses its own key and conductor. A returning participant should [restart with the existing model and identity](https://diogorafaelamadoalmeida.github.io/velveteen-network/#restart).
+**Command-line installation on [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) or [Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join).** Steps 01–04 set up independent local learning. For optional Holochain exchange, follow steps 01–03 and 05–08. Each computer uses its own key and conductor. A returning participant should [restart with the existing model and identity](https://diogorafaelamadoalmeida.github.io/velveteen-network/#restart).
 
 ## Current status
 

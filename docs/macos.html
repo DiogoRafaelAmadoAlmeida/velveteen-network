@@ -6,238 +6,35 @@
   <meta name="theme-color" content="#f5f7fb">
   <meta name="description" content="Install Velveteen on macOS, train on one computer and optionally share updates through Holochain.">
   <title>Install Velveteen Network · Apple Silicon</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --paper: #f5f7fb;
-      --surface: #ffffff;
-      --surface-tint: #f8f8ff;
-      --ink: #181a2b;
-      --muted: #59627a;
-      --soft: #8089a1;
-      --teal: #24bfae;
-      --violet: #7657f5;
-      --line: rgba(31, 38, 72, .12);
-      --accent: linear-gradient(115deg, #23c6b2 0%, #5d8ff0 48%, #8058f6 100%);
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: var(--paper);
-      color: var(--ink);
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; scroll-padding-top: 24px; }
-    body {
-      position: relative;
-      min-width: 320px;
-      margin: 0;
-      background:
-        radial-gradient(ellipse at 82% 10%, rgba(119, 88, 247, .1), transparent 34%),
-        radial-gradient(ellipse at 8% 50%, rgba(36, 191, 174, .09), transparent 36%),
-        var(--paper);
-    }
-    body::before {
-      position: fixed;
-      z-index: 0;
-      inset: 0;
-      background-image: radial-gradient(rgba(71, 83, 125, .12) .7px, transparent .7px);
-      background-size: 24px 24px;
-      mask-image: linear-gradient(180deg, #000 0%, transparent 76%);
-      content: "";
-      pointer-events: none;
-      opacity: .32;
-    }
-    a { color: inherit; }
-    a:focus-visible, button:focus-visible { outline: 3px solid rgba(118, 87, 245, .45); outline-offset: 3px; }
-    ::selection { background: rgba(36, 191, 174, .24); color: #141629; }
-    .wrap { position: relative; z-index: 1; width: min(1120px, calc(100% - 44px)); margin: 0 auto; }
-
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      min-height: 78px;
-      padding: 16px 0;
-      border-bottom: 1px solid var(--line);
-    }
-    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
-    .mark {
-      display: grid;
-      place-items: center;
-      width: 42px;
-      height: 42px;
-      border: 0;
-      border-radius: 14px;
-      background: var(--accent);
-      box-shadow: 0 8px 20px rgba(91, 112, 228, .2);
-      color: #fff;
-      font: 700 25px/1 ui-sans-serif, system-ui, sans-serif;
-    }
-    .brand strong { font: 700 16px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .01em; }
-    .brand small { display: block; margin-top: 6px; color: var(--soft); font-size: 8px; font-weight: 750; letter-spacing: .19em; }
-    nav { display: flex; gap: 22px; color: var(--muted); font-size: 10px; font-weight: 650; }
-    nav a { text-decoration: none; transition: color .16s ease; }
-    nav a:hover, .text-link:hover { color: var(--violet); }
-
-    main { padding: 54px 0 44px; }
-    .hero {
-      position: relative;
-      display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(200px, .85fr);
-      align-items: center;
-      max-width: 1080px;
-      margin: 0 auto 54px;
-      padding: 20px 0 0;
-    }
-    .hero > :nth-child(-n+4) { grid-column: 1; }
-    .hero::after {
-      grid-column: 2;
-      grid-row: 1 / 5;
-      align-self: stretch;
-      min-height: 270px;
-      margin: 6px 0 6px 20px;
-      border: 1px solid rgba(95, 116, 205, .13);
-      border-radius: 28% 42% 35% 45%;
-      background:
-        linear-gradient(34deg, transparent 49.5%, rgba(36, 191, 174, .28) 50%, transparent 50.5%),
-        linear-gradient(142deg, transparent 49.5%, rgba(118, 87, 245, .24) 50%, transparent 50.5%),
-        linear-gradient(82deg, transparent 49.7%, rgba(82, 139, 227, .19) 50%, transparent 50.3%),
-        radial-gradient(circle at 21% 28%, #23c6b2 0 6px, transparent 7px),
-        radial-gradient(circle at 73% 19%, #8058f6 0 6px, transparent 7px),
-        radial-gradient(circle at 76% 75%, #4f9fe6 0 7px, transparent 8px),
-        radial-gradient(circle at 34% 78%, #745df2 0 5px, transparent 6px),
-        radial-gradient(circle at 50% 49%, #ffffff 0 33%, rgba(255,255,255,.82) 34%, transparent 35%),
-        radial-gradient(ellipse at 52% 50%, rgba(36, 191, 174, .19), rgba(118, 87, 245, .12) 48%, transparent 70%);
-      box-shadow: 0 26px 65px rgba(71, 81, 153, .08);
-      content: "";
-    }
-    .hero .notice { grid-column: 1 / -1; }
-    .eyebrow { margin: 0 0 15px; color: #5865bc; font-size: 9px; font-weight: 760; letter-spacing: .16em; }
-    h1 { margin: 0; color: var(--ink); font: 730 clamp(38px, 6vw, 72px)/1.02 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.065em; }
-    h1 em { background: var(--accent); background-clip: text; -webkit-background-clip: text; color: transparent; font-style: normal; font-weight: 730; }
-    .lead { max-width: 660px; margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
-    .actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 24px; }
-    .button {
-      display: inline-flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 43px;
-      padding: 0 17px;
-      border: 1px solid rgba(69, 83, 132, .2);
-      border-radius: 8px;
-      background: var(--surface);
-      color: #333a58;
-      text-decoration: none;
-      font-size: 10px;
-      font-weight: 700;
-      box-shadow: 0 4px 13px rgba(31, 38, 72, .04);
-      transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
-    }
-    .button:hover { transform: translateY(-2px); border-color: rgba(118, 87, 245, .42); box-shadow: 0 11px 24px rgba(67, 75, 141, .12); }
-    .primary { border-color: transparent; background: var(--accent); color: #fff; box-shadow: 0 10px 24px rgba(79, 127, 218, .24); }
-    .primary:hover { color: #fff; box-shadow: 0 13px 28px rgba(79, 127, 218, .3); }
-    .notice {
-      margin: 28px 0 0;
-      padding: 15px 17px;
-      border: 1px solid rgba(36, 191, 174, .22);
-      border-radius: 12px;
-      background: linear-gradient(100deg, rgba(36, 191, 174, .08), rgba(118, 87, 245, .055));
-      color: #43536e;
-      font-size: 10px;
-      line-height: 1.7;
-    }
-    .notice strong { color: #286f79; }
-
-    .section-title { margin: 0 0 19px; color: var(--ink); font: 700 25px/1.2 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.04em; }
-    .section-title::before { display: inline-block; width: 8px; height: 24px; margin: 0 11px -5px 0; border-radius: 5px; background: var(--accent); content: ""; }
-    .platform-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0 0 14px; padding: 13px 15px; border: 1px solid rgba(54, 68, 116, .1); border-radius: 13px; background: rgba(255, 255, 255, .86); }
-    .platform-choice strong { margin-right: 3px; color: #424a69; font-size: 10px; }
-    .platform-choice .button { min-height: 36px; border-radius: 999px; font-size: 10px; }
-    .platform-guide { scroll-margin-top: 20px; }
-    .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-    .step {
-      position: relative;
-      overflow: hidden;
-      padding: 20px;
-      border: 1px solid rgba(54, 68, 116, .1);
-      border-radius: 15px;
-      background: rgba(255, 255, 255, .92);
-      box-shadow: 0 10px 30px rgba(36, 47, 86, .055);
-      transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease;
-    }
-    .step::before { position: absolute; top: 0; right: 0; left: 0; height: 3px; background: var(--accent); content: ""; opacity: .78; }
-    .step:hover { transform: translateY(-2px); border-color: rgba(118, 87, 245, .25); box-shadow: 0 18px 36px rgba(36, 47, 86, .1); }
-    .step-number { color: #4b57a6; font-size: 10px; font-weight: 780; letter-spacing: .13em; }
-    .step h3 { margin: 9px 0 8px; color: #20233c; font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
-    .step p { margin: 0; color: #59627a; font-size: 13px; line-height: 1.65; }
-    .step p + p, .step pre + p, .step pre + pre { margin-top: 12px; }
-    main > section + section { margin-top: 42px; }
-    main > section:not(.hero) > p { line-height: 1.65; font-size: 14px; color: #424a69; }
-    p a { color: #514bb1; text-underline-offset: 3px; }
-    .wide { grid-column: 1 / -1; }
-    code { color: #594bc0; font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
-    pre {
-      overflow: auto;
-      margin: 11px 0 0;
-      padding: 14px;
-      border: 1px solid rgba(130, 153, 217, .2);
-      border-radius: 9px;
-      background: #171b2d;
-      color: #dce5ff;
-      font: 12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
-    }
-    .links { display: flex; flex-wrap: wrap; gap: 17px; margin-top: 19px; }
-    .text-link { color: #514bb1; font-size: 10px; font-weight: 700; text-decoration: none; transition: color .16s ease; }
-    .callout { margin: 23px 0 0; padding: 16px 18px; border: 1px solid rgba(118, 87, 245, .17); border-radius: 13px; background: linear-gradient(115deg, rgba(118, 87, 245, .065), rgba(36, 191, 174, .07)); }
-    .callout strong { color: #393c75; font-size: 10px; font-weight: 750; }
-    .callout p { margin: 7px 0 0; color: #58627d; font-size: 10px; line-height: 1.7; }
-    footer { display: flex; justify-content: space-between; gap: 14px; padding: 19px 0 25px; border-top: 1px solid var(--line); color: #79829a; font-size: 9px; line-height: 1.6; }
-
-    @media (max-width: 720px) {
-      .wrap { width: min(100% - 32px, 560px); }
-      header { align-items: flex-start; gap: 18px; }
-      nav { flex-wrap: wrap; justify-content: flex-end; gap: 9px 13px; padding-top: 6px; font-size: 9px; }
-      main { padding-top: 40px; }
-      .hero { display: block; margin-bottom: 42px; }
-      .hero::after { position: absolute; top: 0; right: 0; width: 32%; height: 185px; min-height: 0; margin: 0; opacity: .47; }
-      .hero > :nth-child(-n+4) { position: relative; z-index: 1; }
-      .hero h1 { max-width: 88%; font-size: clamp(32px, 9vw, 50px); }
-      .lead { max-width: 600px; font-size: 13px; }
-      .steps { grid-template-columns: 1fr; }
-      .wide { grid-column: auto; }
-      footer { flex-direction: column; }
-    }
-    @media (max-width: 420px) {
-      .brand small { font-size: 7px; letter-spacing: .13em; }
-      nav { max-width: 150px; }
-      .actions { align-items: stretch; flex-direction: column; }
-      .button { width: 100%; }
-      .step { padding: 16px; }
-      pre { padding: 11px; font-size: 11px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-      *, *::before, *::after { transition-duration: .01ms !important; }
-    }
-  </style>
+  <link rel="stylesheet" href="onboarding.css">
+  <link rel="icon" href="velveteen.png" type="image/png">
 </head>
 <body>
   <div class="wrap">
     <header>
-      <a class="brand" href="#top" aria-label="Velveteen Network home"><span class="mark">v</span><span><strong>velveteen</strong><small>NETWORK RESEARCH PREVIEW</small></span></a>
-      <nav><a href="index.html#install-linux">Linux guide</a><a href="#join">Install</a><a href="#sharing">Share</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">Source</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases">Downloads</a></nav>
+      <a class="brand" href="#top" aria-label="Velveteen Network home"><img class="mark" src="velveteen.png" alt=""><span><strong>velveteen</strong><small>NETWORK · DESKTOP ALPHA</small></span></a>
+      <nav><a href="#desktop">Download</a><a href="#join">Command line</a><a href="#sharing">Share</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">Source</a></nav>
     </header>
     <main id="top">
-      <section class="hero">
-        <p class="eyebrow">A DECENTRALIZED LANGUAGE MODEL EXPERIMENT</p>
-        <h1>Train locally.<br><em>Share what you learn.</em></h1>
-        <p class="lead">Start with one computer. Velveteen checks each training session against separate text and uses improvements in your next chat message. Connect more computers through Holochain whenever you’re ready.</p>
-        <div class="actions"><a class="button primary" href="#join">Install on macOS</a><a class="button" href="#restart">Restart or upgrade</a></div>
-        <div class="notice"><strong>Research preview.</strong> The small model may produce incoherent replies. Training starts off. Your chats stay local. Keep your signing key, sandbox passphrase and token private.</div>
+      <section class="hero" id="desktop">
+        <p class="eyebrow">DESKTOP · v0.1.0-alpha · APPLE SILICON</p>
+        <h1>Velveteen Network<br><em>for Mac.</em></h1>
+        <p class="lead">Chat and train on one computer, even offline. The model and runtime come with the app. Connect to Holochain when you want to exchange signed updates with other computers.</p>
+        <div class="actions">
+          <a class="button download" aria-describedby="gatekeeper" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-macos-arm64.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download for Mac<small>Apple Silicon · macOS 14+ · .dmg</small></span></a>
+        </div>
+        <p class="quick"><a href="index.html#desktop">Linux downloads</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-alpha">Release notes</a></p>
+        <div class="art" aria-hidden="true"><img src="velveteen.png" alt=""></div>
+        <div class="notice">
+          <p class="gatekeeper" id="gatekeeper"><strong>Before you download.</strong> This alpha is ad-hoc signed and has no Apple notarization. Gatekeeper may block first launch. Check the source and <a href="https://support.apple.com/en-us/102445">Apple’s guidance for opening downloaded apps</a> before deciding whether to proceed.</p>
+          <p><strong>Install on Apple Silicon.</strong> Open the disk image, drag <strong>Velveteen Network</strong> into <strong>Applications</strong>, then launch it from there. Allow several GB of free space.</p>
+          <p><strong>First launch.</strong> The app creates its own private workspace. It leaves existing command-line installations alone. Training starts off. To learn, review the consent box and choose <strong>Train Velveteen now</strong>. Chat uses improvements that pass local checks. The small alpha model can produce incoherent replies.</p>
+          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. If you then start training, shared updates can include earlier offline learning. Switching modes closes the conversation and stops training. Your saved model and history are kept. Each launch starts offline.</p>
+        </div>
       </section>
       <section id="join">
-        <h2 class="section-title">Start on one computer</h2>
+        <h2 class="section-title">Command-line installation</h2>
+        <p>These instructions are for a separate installation from source. Desktop users can skip all the terminal steps below.</p>
         <div class="platform-choice" aria-label="Choose an installation guide">
           <strong>Installation guide</strong>
           <a class="button" href="index.html#join">Linux · x86_64</a>
