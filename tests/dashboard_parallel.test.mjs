@@ -16,10 +16,21 @@ function dashboard() {
         const node = this.children.at(-1);
         return typeof node === "string" ? { textContent: node } : node;
       },
-      append(...nodes) { this.children.push(...nodes); },
+      append(...nodes) {
+        for (const node of nodes) if (typeof node !== "string") node.parentNode = this;
+        this.children.push(...nodes);
+      },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(node => node !== this);
+      },
+      setAttribute() {}, focus() {},
       replaceChildren(...nodes) { this.children = nodes; },
       addEventListener() {},
-      querySelector(selector) { return get(selector); },
+      querySelector(selector) {
+        if (selector === ".message-content") return this.children[1];
+        if (selector === ".message-bubble") return this.children[1].children[1];
+        return get(selector);
+      },
     };
   }
   function get(selector) {
@@ -27,6 +38,7 @@ function dashboard() {
     return elements.get(selector);
   }
   const api = vm.createContext({
+    crypto, AbortController, TextDecoder,
     document: { querySelector: get, querySelectorAll: () => [], createElement: element },
     window: { clearTimeout() {}, setTimeout() {}, setInterval() {} },
     fetch: () => new Promise(() => {}),
@@ -251,4 +263,137 @@ test("Stop wins over a delayed countdown poll from the previous session", async 
   await poll;
   assert.equal(status.textContent, "Stopping local training… 4 signed updates published.");
   assert.equal(status.firstElementChild, null);
+});
+
+function chatPanel() {
+  const { api, get } = dashboard();
+  get("#temperature-setting").value = "0.8";
+  get("#response-length-setting").value = "64";
+  const calls = [];
+  api.fetch = async (path, request) => {
+    calls.push({ path, accept: request.headers.Accept, body: JSON.parse(request.body) });
+    return api.next(request, path);
+  };
+  return { api, get, calls, status: () => get("#request-status").textContent };
+}
+
+const legacyError = { error: { code: "streaming_unavailable", message: "Unavailable" } };
+const jsonReply = (body, status = 200) => new Response(JSON.stringify(body), { status });
+const streamReply = text => new Response("event: token\ndata: " + JSON.stringify({ text }) +
+  "\n\nevent: done\ndata: {\"seed\":2,\"tokens_per_second\":4}\n\n");
+
+test("only legacy streaming rejection retries the same chat as JSON, then streaming still works", async () => {
+  const { api, get, calls, status } = chatPanel();
+  api.next = request => request.headers.Accept === "text/event-stream"
+    ? jsonReply(legacyError, 409) : jsonReply({ reply: "Olá!", seed: 1, context_tokens: 4, context_length: 64 });
+  await api.sendMessage("Hello");
+  assert.deepEqual(calls.map(c => [c.path, c.accept]), [
+    ["/api/chat", "text/event-stream"], ["/api/chat", "application/json"],
+  ]);
+  assert.deepEqual(calls[0].body, calls[1].body);
+  assert.match(status(), /Generated locally · seed 1 · used 4\/64/);
+  assert.match(get("#messages").textContent, /Olá!.*Private feedback/);
+  api.next = () => streamReply("Café");
+  await api.sendMessage("Again");
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].accept, "text/event-stream");
+  assert.deepEqual(calls[2].body.history, [{ role: "user", content: "Hello" }, { role: "assistant", content: "Olá!" }]);
+  assert.match(get("#messages").textContent, /Café/);
+  assert.match(status(), /4\.0 tokens\/s/);
+});
+
+test("no retry on other errors, incomplete streams, empty replies or a second legacy rejection", async () => {
+  for (const responses of [
+    [jsonReply(legacyError, 400)], [jsonReply({ error: { code: "duplicate_request_id" } }, 409)],
+    [jsonReply(legacyError, 409), jsonReply(legacyError, 409)],
+    [jsonReply(legacyError, 409), jsonReply({ reply: " " })], [streamReply("")], [new Response("")],
+  ]) {
+    const { api, get, calls } = chatPanel();
+    api.next = () => streamReply("First");
+    await api.sendMessage("Success");
+    const previous = get("#messages").children[1];
+    api.next = () => responses[calls.length - 2];
+    await api.sendMessage("Try again");
+    assert.equal(calls.length, responses.length + 1);
+    assert.equal(get("#message-input").value, "Try again");
+    assert.equal(get("#char-count").textContent, "9 / 2000");
+    assert.equal(get("#messages").children[1], previous);
+    assert.equal(get("#messages").children.length, 2);
+    api.next = () => streamReply("Working");
+    await api.sendMessage("Next");
+    assert.deepEqual(calls.at(-1).body.history, [{ role: "user", content: "Success" }, { role: "assistant", content: "First" }]);
+  }
+});
+
+test("Stop during the streaming request suppresses a late JSON fallback", async () => {
+  const { api, get, calls, status } = chatPanel();
+  let resolve;
+  api.next = (_, path) => path === "/api/chat/stop" ? jsonReply({ status: "stopping" }, 202)
+    : new Promise(done => { resolve = done; });
+  const pending = api.sendMessage("Wait");
+  await api.stopGeneration();
+  resolve(jsonReply(legacyError, 409));
+  await pending;
+  assert.deepEqual(calls.map(c => c.path), ["/api/chat", "/api/chat/stop"]);
+  assert.equal(calls[1].body.request_id, calls[0].body.request_id);
+  assert.equal(get("#message-input").value, "Wait");
+  assert.match(status(), /stopped/i);
+});
+
+test("Stop during a legacy JSON request aborts the local wait without claiming remote cancellation", async () => {
+  const { api, get, calls, status } = chatPanel();
+  let ready;
+  const started = new Promise(done => { ready = done; });
+  api.next = request => request.headers.Accept === "text/event-stream" ? jsonReply(legacyError, 409)
+    : new Promise((_, reject) => {
+        request.signal.addEventListener("abort", () => reject(request.signal.reason));
+        ready();
+      });
+  const pending = api.sendMessage("Legacy");
+  await started;
+  await api.stopGeneration();
+  await pending;
+  assert.equal(calls.length, 2);
+  assert.equal(get("#message-input").value, "Legacy");
+  assert.match(status(), /may finish locally/);
+  assert.equal(get("#stop-generation").hidden, true);
+});
+
+test("late Stop belongs to the old request and a split UTF-8 token survives", async () => {
+  const { api, get, status } = chatPanel();
+  let deliverStop, deliverNext, nextSignal;
+  api.next = (_, path) => path === "/api/chat/stop" ? new Promise(done => { deliverStop = done; })
+    : new Response('event: done\ndata: {"cancelled":true}\n\n');
+  const first = api.sendMessage("Old");
+  const stop = api.stopGeneration();
+  await first;
+  assert.equal(get("#message-input").value, "Old");
+  api.next = request => {
+    nextSignal = request.signal;
+    return new Promise(done => { deliverNext = done; });
+  };
+  const second = api.sendMessage("New");
+  deliverStop(jsonReply({ error: { code: "generation_not_active" } }, 404));
+  await stop;
+  assert.equal(nextSignal.aborted, false);
+  const bytes = new TextEncoder().encode('event: token\ndata: {"text":"Olá"}\n\nevent: done\ndata: {}\n\n');
+  const cut = bytes.indexOf(0xc3) + 1;
+  deliverNext(new Response(new ReadableStream({ start(controller) {
+    controller.enqueue(bytes.slice(0, cut));
+    controller.enqueue(bytes.slice(cut));
+    controller.close();
+  } })));
+  await second;
+  assert.match(status(), /Generated locally/);
+  assert.match(get("#messages").textContent, /Olá/);
+});
+
+test("long local conversations trim oldest pairs without losing displayed messages", async () => {
+  const { api, get, calls } = chatPanel();
+  api.next = () => streamReply("reply");
+  for (let i = 1; i <= 5; i++) await api.sendMessage(String(i).repeat(1900));
+  const history = calls.at(-1).body.history;
+  assert.deepEqual(history.map(turn => turn.role), ["user", "assistant", "user", "assistant", "user", "assistant"]);
+  assert.equal(history[0].content, "2".repeat(1900));
+  assert.equal(get("#messages").children.length, 10);
 });

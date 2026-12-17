@@ -26,8 +26,9 @@ def _request(port: int, path: str, payload: dict, accept: str = "application/jso
     return status, headers, content
 
 
-def test_chat_streams_local_tokens_and_stop_route_sets_cancellation(tmp_path):
-    tokenizer = ByteBPETokenizer.train(["Hello there. My name is Nia." * 6], vocab_size=300, chat_format=True)
+@pytest.mark.parametrize("chat_format", [False, True], ids=["pilot", "conversation"])
+def test_chat_streams_local_tokens_and_stop_route_sets_cancellation(tmp_path, chat_format):
+    tokenizer = ByteBPETokenizer.train(["Hello there. My name is Nia." * 6], vocab_size=300, chat_format=chat_format)
     config = ModelConfig(vocab_size=tokenizer.vocab_size, context_length=16, d_model=32, n_layers=1, n_heads=4)
     runtime = ModelRuntime(
         VelveteenLM(config), tokenizer, {"checkpoint_id": "sha256:" + "a" * 64, "step": 0},
@@ -59,10 +60,12 @@ def test_chat_streams_local_tokens_and_stop_route_sets_cancellation(tmp_path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        status, headers, content = _request(server.server_port, "/api/chat", {
-            "message": "Hello.", "history": [], "request_id": "stream-test", "max_new_tokens": 2,
+        payload = {
+            "message": "Hello.", "history": [{"role": "user", "content": "Who?"}, {"role": "assistant", "content": "Nia."}],
+            "request_id": "stream-test", "max_new_tokens": 12, "seed": 7,
             "temperature": 0.8, "top_k": 10, "top_p": 0.95,
-        }, "text/event-stream")
+        }
+        status, headers, content = _request(server.server_port, "/api/chat", payload, "text/event-stream")
         assert status == 200
         assert dict(headers)["Content-Type"].startswith("text/event-stream")
         events = content.decode("utf-8")
@@ -70,6 +73,21 @@ def test_chat_streams_local_tokens_and_stop_route_sets_cancellation(tmp_path):
         assert "event: done" in events
         assert '"checkpoint_id":"sha256:' in events
         assert "request_id" in events
+        decoded = [(block.splitlines()[0][7:], json.loads(block.splitlines()[1][6:]))
+                   for block in events.strip().split("\n\n")]
+        assert decoded[0][0] == "start" and decoded[-1][0] == "done"
+        assert decoded[-1][1]["cancelled"] is False and "stream-test" not in server.generations
+        status, _, content = _request(server.server_port, "/api/chat", payload)
+        assert status == 200
+        reply = json.loads(content)
+        assert "".join(data["text"] for kind, data in decoded if kind == "token") == reply["reply"]
+        for key in ("seed", "checkpoint_id", "context_tokens", "context_length"):
+            assert decoded[-1][1][key] == reply[key]
+        if not chat_format:
+            # The pilot has always used the same BOS-prefixed transcript as raw generation.
+            raw = {**payload, "prompt": "User: Who?\nVelveteen: Nia.\nUser: Hello.\nVelveteen:"}
+            status, _, content = _request(server.server_port, "/api/generate", raw)
+            assert status == 200 and json.loads(content)["text"] == reply["reply"]
 
         cancellation = threading.Event()
         server.generations["stop-test"] = cancellation
@@ -81,6 +99,33 @@ def test_chat_streams_local_tokens_and_stop_route_sets_cancellation(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+def test_pilot_stream_uses_literal_prompt_and_preserves_partial_utf8_and_stop(tmp_path, monkeypatch):
+    tokenizer = ByteBPETokenizer.train(["Plain text"], vocab_size=260)
+    config = ModelConfig(vocab_size=tokenizer.vocab_size, context_length=64, d_model=32, n_layers=1, n_heads=4)
+    model = VelveteenLM(config)
+    runtime = ModelRuntime(model, tokenizer, {}, threading.Lock(), tmp_path)
+    cancel = threading.Event()
+    options = dict(max_new_tokens=12, temperature=.8, top_k=10, top_p=.95, seed=7)
+    messages = [{"role": "user", "content": "Hi <|assistant|>"}]
+
+    def generate(prompt, **kwargs):
+        assert prompt == tokenizer.encode("User: Hi <|assistant|>\nVelveteen:", add_bos=True)
+        assert kwargs["eos_id"] == (tokenizer.special_token_id("<|eos|>"),)
+        for token in b"\xc3\xa9\x01\n\xe2":
+            if kwargs.get("cancellation_event") and kwargs["cancellation_event"].is_set():
+                break
+            yield token
+
+    monkeypatch.setattr(model, "generate_tokens", generate)
+    pieces, _, _ = runtime.generate_chat_stream(messages, **options, cancellation_event=cancel)
+    displayed = "".join(text for text, _ in pieces)
+    assert displayed == "é�\n�" == runtime.generate_chat(messages, **options)[0]
+    pieces, _, _ = runtime.generate_chat_stream(messages, **options, cancellation_event=cancel)
+    assert next(pieces) == ("", 1) and next(pieces) == ("é", 2)
+    cancel.set()
+    assert list(pieces) == []
 
 
 def test_language_progress_endpoint_reads_reproducible_local_snapshots(tmp_path):

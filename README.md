@@ -116,13 +116,13 @@ The dashboard action trains from the configured prepared dataset and the loaded 
 
 The conversation panel shows **Nodes connected**: this peer service plus trusted peers in closed mode, or discovered peers in open mode, that answer a Holochain remote presence call. It does not count every DHT profile or indicate that optimizer steps are running. The peer service writes this status to `artifacts/peer-node/network-status.json`; the dashboard reads that same path by default. If you choose another path, pass it to both `velveteen peer run --network-status-file ...` and `velveteen serve --network-status-file ...`.
 
-The dashboard offers a streaming chat view and can load a chat-formatted local checkpoint. The released pilot seed and the initial research checkpoints can produce incoherent replies. The browser sends the recent transcript with each request; generation uses only the last tokens that fit the checkpoint's context window. Starting a new conversation clears the browser transcript. Optional helpful, incorrect and suggested-correction controls are held in browser memory and are not submitted for training.
+The dashboard streams replies from both the original pilot checkpoint and conversation-format checkpoints. The pilot continues a plain-text transcript and can produce incoherent replies. The browser sends recent turns to the local model within the API limits. Generation uses only the last tokens that fit the checkpoint's context window. If a request fails before showing a reply, the browser restores the draft for retry and leaves it out of the next turn's history. Starting a new conversation clears the browser transcript. Feedback stays in browser memory and is never submitted for training.
 
 The JSON API is served from the same origin:
 
 - `GET /api` lists endpoints and limits.
 - `GET /api/health` reports the loaded checkpoint, model configuration, and `network.connected_nodes` (`0` when the peer node is offline or its status expires).
-- `POST /api/chat` accepts `{"message":"...","history":[]}` and returns a generated `reply`.
+- `POST /api/chat` accepts `{"message":"...","history":[]}` and returns a generated `reply`. For streaming, add a unique `request_id` and send `Accept: text/event-stream`. The server chooses the prompt format for the loaded checkpoint.
 - `POST /api/generate` accepts `{"prompt":"..."}` and returns generated `text`.
 - `GET /api/peer` reports whether the configured local Holochain app has a joined peer profile.
 - `POST /api/peer/join` creates or loads the configured local signing key and publishes its Holochain-bound peer profile after an explicit dashboard action.

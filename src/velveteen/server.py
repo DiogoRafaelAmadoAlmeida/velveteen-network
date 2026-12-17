@@ -51,6 +51,13 @@ class RequestError(Exception):
         self.message = message
 
 
+def _display_text(text: str) -> str:
+    return "".join(
+        char if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"} else "�"
+        for char in text
+    )
+
+
 @dataclass
 class ModelRuntime:
     model: VelveteenLM
@@ -117,11 +124,22 @@ class ModelRuntime:
                 generator=generator,
             )
         continuation = self.tokenizer.decode(result_ids[len(prompt_ids):])
-        cleaned = "".join(
-            char if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"} else "�"
-            for char in continuation
-        )
-        return cleaned, actual_seed, min(len(prompt_ids), self.model.config.context_length)
+        return _display_text(continuation), actual_seed, min(len(prompt_ids), self.model.config.context_length)
+
+    def _chat_inputs(self, messages: list[dict[str, str]]) -> tuple[list[int], tuple[int, ...]]:
+        """Use the same checkpoint-specific prompt and stop tokens for JSON and streaming."""
+        eos = self.tokenizer.special_token_id("<|eos|>")
+        if self.tokenizer.chat_format:
+            return encode_chat_prompt(messages, self.tokenizer), (
+                self.tokenizer.special_token_id("<|message_end|>"),
+                self.tokenizer.special_token_id("<|conversation_end|>"),
+                eos,
+            )
+        # Preserve the pilot's original plain-text transcript and BOS token.
+        labels = {"user": "User", "assistant": "Velveteen"}
+        lines = [f"{labels[item['role']]}: {item['content']}" for item in messages]
+        lines.append("Velveteen:")
+        return self.tokenizer.encode("\n".join(lines), add_bos=True), (eos,)
 
     def generate_chat(
         self,
@@ -133,16 +151,9 @@ class ModelRuntime:
         top_p: float,
         seed: int | None,
     ) -> tuple[str, int, int]:
-        if not self.tokenizer.chat_format:
-            raise ValueError("active tokenizer has no conversation format")
         actual_seed = secrets.randbelow(2**32) if seed is None else seed
-        prompt_ids = encode_chat_prompt(messages, self.tokenizer)
+        prompt_ids, eos_ids = self._chat_inputs(messages)
         generator = torch.Generator(device="cpu").manual_seed(actual_seed)
-        eos_ids = (
-            self.tokenizer.special_token_id("<|message_end|>"),
-            self.tokenizer.special_token_id("<|conversation_end|>"),
-            self.tokenizer.special_token_id("<|eos|>"),
-        )
         with self.generation_lock:
             result_ids = self.model.generate(
                 prompt_ids,
@@ -154,11 +165,7 @@ class ModelRuntime:
                 eos_id=eos_ids,
             )
         continuation = self.tokenizer.decode(result_ids[len(prompt_ids):])
-        cleaned = "".join(
-            char if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"} else "�"
-            for char in continuation
-        )
-        return cleaned, actual_seed, min(len(prompt_ids), self.model.config.context_length)
+        return _display_text(continuation), actual_seed, min(len(prompt_ids), self.model.config.context_length)
 
     def generate_chat_stream(
         self,
@@ -171,16 +178,9 @@ class ModelRuntime:
         seed: int | None,
         cancellation_event: threading.Event,
     ) -> tuple[Iterator[tuple[str, int]], int, int]:
-        if not self.tokenizer.chat_format:
-            raise ValueError("active tokenizer has no conversation format")
         actual_seed = secrets.randbelow(2**32) if seed is None else seed
-        prompt_ids = encode_chat_prompt(messages, self.tokenizer)
+        prompt_ids, eos_ids = self._chat_inputs(messages)
         generator = torch.Generator(device="cpu").manual_seed(actual_seed)
-        eos_ids = (
-            self.tokenizer.special_token_id("<|message_end|>"),
-            self.tokenizer.special_token_id("<|conversation_end|>"),
-            self.tokenizer.special_token_id("<|eos|>"),
-        )
 
         def pieces() -> Iterator[tuple[str, int]]:
             generated_ids: list[int] = []
@@ -202,10 +202,10 @@ class ModelRuntime:
                     stable = decoded.rstrip("�")
                     delta = stable[len(emitted):] if stable.startswith(emitted) else stable
                     emitted = stable
-                    yield delta, len(generated_ids)
+                    yield _display_text(delta), len(generated_ids)
                 decoded = self.tokenizer.decode(generated_ids)
                 if len(decoded) > len(emitted):
-                    yield decoded[len(emitted):], len(generated_ids)
+                    yield _display_text(decoded[len(emitted):]), len(generated_ids)
 
         return pieces(), actual_seed, min(len(prompt_ids), self.model.config.context_length)
 
@@ -883,9 +883,6 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
                 raise RequestError(503, "active_model_unavailable", "No verified model checkpoint is ready.") from exc
             options = self._generation_options(body, runtime)
-            if not runtime.tokenizer.chat_format:
-                # Legacy pilot checkpoints retain the original one-shot endpoint behavior.
-                raise RequestError(409, "streaming_unavailable", "Token streaming requires a conversation-format checkpoint.")
             pieces, seed, context_tokens = runtime.generate_chat_stream(
                 messages, **options, cancellation_event=cancellation,
             )
@@ -1443,19 +1440,18 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
 
     def _generate_response(
         self,
-        prompt: str,
+        prompt: str | list[dict[str, str]],
         body: dict[str, Any],
-        chat_messages: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         try:
             runtime = self.runtime
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             raise RequestError(503, "active_model_unavailable", "No verified model checkpoint is ready.") from exc
         options = self._generation_options(body, runtime)
-        if runtime.tokenizer.chat_format and chat_messages is not None:
-            text, seed, context_tokens = runtime.generate_chat(chat_messages, **options)
-        else:
+        if isinstance(prompt, str):
             text, seed, context_tokens = runtime.generate(prompt, **options)
+        else:
+            text, seed, context_tokens = runtime.generate_chat(prompt, **options)
         return {
             "text": text,
             "seed": seed,
@@ -1553,27 +1549,23 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             history = body.get("history", [])
             if not isinstance(history, list) or len(history) > MAX_HISTORY_MESSAGES:
                 raise RequestError(400, "invalid_history", f"history must contain at most {MAX_HISTORY_MESSAGES} messages.")
-            labels = {"user": "User", "assistant": "Velveteen"}
-            prompt_lines: list[str] = []
             chat_messages: list[dict[str, str]] = []
             total_chars = len(message)
             for item in history:
-                if not isinstance(item, dict) or item.get("role") not in labels:
+                if not isinstance(item, dict) or item.get("role") not in ("user", "assistant"):
                     raise RequestError(400, "invalid_history", "Each history item needs role user or assistant and string content.")
                 content = item.get("content")
                 if not isinstance(content, str) or len(content) > MAX_MESSAGE_CHARS:
                     raise RequestError(400, "invalid_history", f"Each history message must be a string of at most {MAX_MESSAGE_CHARS} characters.")
                 total_chars += len(content)
-                prompt_lines.append(f"{labels[item['role']]}: {content}")
                 chat_messages.append({"role": item["role"], "content": content})
             if total_chars > MAX_HISTORY_CHARS:
                 raise RequestError(400, "history_too_long", f"Combined chat text is limited to {MAX_HISTORY_CHARS} characters.")
-            prompt_lines.extend((f"User: {message}", "Velveteen:"))
             chat_messages.append({"role": "user", "content": message})
             if "text/event-stream" in self.headers.get("Accept", ""):
                 self._stream_chat_response(chat_messages, body)
                 return
-            result = self._generate_response("\n".join(prompt_lines), body, chat_messages)
+            result = self._generate_response(chat_messages, body)
             self._send_json(200, {
                 "reply": result["text"],
                 "seed": result["seed"],

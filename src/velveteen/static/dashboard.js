@@ -8,8 +8,7 @@ const state = {
   trainingBusy: false,
   trainingRequest: false,
   contribution: null,
-  generationId: null,
-  generationController: null,
+  generation: null,
   feedback: [],
 };
 
@@ -561,122 +560,154 @@ function updateNetworkStatus(network) {
     : "Holochain peer service is offline or its status expired. Start `velveteen peer run` to receive and serve signed updates.";
 }
 
+async function readChatStream(response, onToken) {
+  if (!response.body) throw new Error("This browser cannot read the local token stream.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let streamError = null;
+  let complete = false;
+  let metadata = {};
+  function handleEvent(block) {
+    let eventName = "message";
+    const dataLines = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event: ")) eventName = line.slice(7).trim();
+      if (line.startsWith("data: ")) dataLines.push(line.slice(6));
+    }
+    if (!dataLines.length) return;
+    const data = JSON.parse(dataLines.join("\n"));
+    if (eventName === "start") metadata = data;
+    if (eventName === "token") onToken(data.text || "");
+    if (eventName === "done") {
+      metadata = { ...metadata, ...data };
+      complete = true;
+    }
+    if (eventName === "error") streamError = new Error(data.message || "Generation failed.");
+  }
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() || "";
+    blocks.forEach(handleEvent);
+    if (done) break;
+  }
+  if (buffer.trim()) handleEvent(buffer);
+  if (streamError) throw streamError;
+  if (!complete) throw new Error("The token stream ended before completion.");
+  return metadata;
+}
+
 async function sendMessage(message) {
   if (state.busy || !message.trim()) return;
   elements.welcome.hidden = true;
   if (state.messages.length === 0) elements.messages.replaceChildren();
-  state.messages.push({ role: "user", content: message });
-  createMessage("user", message);
+  const userRow = createMessage("user", message);
   elements.input.value = "";
   elements.count.textContent = "0 / 2000";
   showStatus("The model runs locally. This may take a little while on CPU.");
   const pending = createMessage("assistant", "", { pending: true });
   setBusy(true);
 
-  const history = state.messages.slice(0, -1).slice(-10);
-  const requestId = crypto.randomUUID().replaceAll("-", "");
-  const controller = new AbortController();
-  state.generationId = requestId;
-  state.generationController = controller;
-  let streamedText = "";
+  // Only completed pairs enter the next request. Drop whole pairs to stay
+  // within the local API's transcript limit without changing turn order.
+  const history = state.messages.slice(-10);
+  while (history.some(turn => turn.content.length > 2000) ||
+         history.reduce((size, turn) => size + turn.content.length, message.length) > 8000) {
+    if (!history.length) break;
+    history.splice(0, 2);
+  }
+  const generation = { id: crypto.randomUUID().replaceAll("-", ""), controller: new AbortController() };
+  state.generation = generation;
+  const body = JSON.stringify({
+    message, history, request_id: generation.id,
+    max_new_tokens: Number(elements.responseLength.value),
+    temperature: Number(elements.temperature.value),
+    top_k: 40, top_p: 0.95,
+  });
+  const request = accept => fetch("/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: accept },
+    signal: generation.controller.signal, body,
+  });
+  let text = "";
   let metadata = {};
+  let failure;
   try {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        message,
-        history,
-        request_id: requestId,
-        max_new_tokens: Number(elements.responseLength.value),
-        temperature: Number(elements.temperature.value),
-        top_k: 40,
-        top_p: 0.95,
-      }),
-    });
-    if (!response.ok) {
-      let result = {};
-      try { result = await response.json(); } catch { /* The response may be plain text. */ }
-      throw new Error(result.error?.message || "Generation failed.");
-    }
-    if (!response.body) throw new Error("This browser cannot read the local token stream.");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let streamError = null;
-    function handleEvent(block) {
-      let eventName = "message";
-      const dataLines = [];
-      for (const line of block.split("\n")) {
-        if (line.startsWith("event: ")) eventName = line.slice(7).trim();
-        if (line.startsWith("data: ")) dataLines.push(line.slice(6));
-      }
-      if (!dataLines.length) return;
-      const data = JSON.parse(dataLines.join("\n"));
-      if (eventName === "start") metadata = data;
-      if (eventName === "token") {
-        streamedText += data.text || "";
+    const response = await request("text/event-stream");
+    if (response.ok) {
+      metadata = await readChatStream(response, delta => {
+        text += delta;
         pending.classList.remove("pending");
-        pending.querySelector(".message-bubble").textContent = streamedText;
+        pending.querySelector(".message-bubble").textContent = text;
         elements.messages.scrollTop = elements.messages.scrollHeight;
-      }
-      if (eventName === "done") metadata = { ...metadata, ...data };
-      if (eventName === "error") streamError = new Error(data.message || "Generation failed.");
-    }
-    while (true) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-      const blocks = buffer.split("\n\n");
-      buffer = blocks.pop() || "";
-      blocks.forEach(handleEvent);
-      if (done) break;
-    }
-    if (buffer.trim()) handleEvent(buffer);
-    if (streamError) throw streamError;
-    pending.remove();
-    const reply = streamedText.trim() || "(The model ended without producing visible text.)";
-    state.messages.push({ role: "assistant", content: reply });
-    const assistantRow = createMessage("assistant", reply);
-    addFeedback(assistantRow);
-    const stopped = metadata.cancelled === true;
-    const speed = Number.isFinite(metadata.tokens_per_second) ? ` · ${metadata.tokens_per_second.toFixed(1)} tokens/s` : "";
-    showStatus(`${stopped ? "Generation stopped" : "Generated locally"} · seed ${metadata.seed ?? "—"} · used ${metadata.context_tokens ?? "—"}/${metadata.context_length ?? "—"} context tokens${speed}`);
-  } catch (error) {
-    pending.remove();
-    if (streamedText.trim()) {
-      const reply = streamedText.trim();
-      state.messages.push({ role: "assistant", content: reply });
-      const assistantRow = createMessage("assistant", reply);
-      addFeedback(assistantRow);
-      showStatus(`Partial response kept · ${error.message || "stream ended"}`, true);
+      });
     } else {
-      renderHistory();
-      showStatus(error.message || "Could not reach the local API.", true);
+      const result = await response.json().catch(() => null);
+      // Older servers explicitly reject streaming before running the model.
+      // No other failure is safe to retry as a second generation.
+      if (generation.stopping || response.status !== 409 || result?.error?.code !== "streaming_unavailable") {
+        throw new Error(result?.error?.message || "Generation failed.");
+      }
+      generation.legacy = true;
+      elements.send.querySelector("span:first-child").textContent = "Generating";
+      const fallback = await request("application/json");
+      metadata = await fallback.json();
+      if (!fallback.ok || typeof metadata?.reply !== "string") {
+        throw new Error(metadata?.error?.message || "Generation failed.");
+      }
+      if (!generation.stopping) text = metadata.reply;
     }
+  } catch (error) {
+    failure = error;
   } finally {
-    state.generationId = null;
-    state.generationController = null;
+    pending.remove();
+    state.generation = null;
+    elements.stop.disabled = false;
     setBusy(false);
     elements.input.focus();
   }
+
+  const stopped = generation.stopping || metadata?.cancelled === true;
+  const reply = text.trim();
+  if (!reply) {
+    userRow.remove();
+    if (!state.messages.length) renderHistory();
+    elements.input.value = message;
+    elements.count.textContent = message.length + " / 2000";
+    if (stopped) showStatus(generation.legacy ? "Stopped waiting. The model may finish locally." : "Generation stopped.");
+    else showStatus(failure?.message || "The model ended without producing visible text.", true);
+    return;
+  }
+  state.messages.push({ role: "user", content: message }, { role: "assistant", content: reply });
+  addFeedback(createMessage("assistant", reply));
+  if (failure && !stopped) {
+    showStatus(`Partial response kept · ${failure.message || "stream ended"}`, true);
+    return;
+  }
+  const speed = Number.isFinite(metadata.tokens_per_second) ? ` · ${metadata.tokens_per_second.toFixed(1)} tokens/s` : "";
+  showStatus(`${stopped ? "Generation stopped" : "Generated locally"} · seed ${metadata.seed ?? "—"} · used ${metadata.context_tokens ?? "—"}/${metadata.context_length ?? "—"} context tokens${speed}`);
 }
 
 async function stopGeneration() {
-  if (!state.busy) return;
+  const generation = state.generation;
+  if (!generation || generation.stopping) return;
+  generation.stopping = true;
   elements.stop.disabled = true;
   showStatus("Stopping generation…");
+  if (generation.legacy) {
+    generation.controller.abort();
+    return;
+  }
   try {
     const response = await fetch("/api/chat/stop", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ request_id: state.generationId }),
+      body: JSON.stringify({ request_id: generation.id }),
     });
-    if (!response.ok) state.generationController?.abort();
+    if (!response.ok) generation.controller.abort();
   } catch {
-    state.generationController?.abort();
-  } finally {
-    elements.stop.disabled = false;
+    generation.controller.abort();
   }
 }
 

@@ -44,6 +44,12 @@ The implementation uses PyTorch for tensor math and autograd, but model layers, 
 
 The dashboard is an interface for experimenting with text generation, not evidence that the model can hold a conversation. The released pilot seed remains a small next-token checkpoint. Separate research lineages now support assistant-only fine-tuning, but the first experiment's replies remained incoherent and failed its answer-key and context-retention probes. The recent transcript can also exceed the model's short context and be truncated by generation.
 
+### Chat compatibility
+
+The loopback chat endpoint chooses prompt encoding from the verified runtime. The original pilot uses a beginning-of-sequence token, ordinary text lines labeled `User` and `Velveteen`, and the end-of-sequence stop token. Conversation checkpoints retain their reserved role and message boundaries. Each format uses the same prompt and stopping rules for JSON and streaming. Streaming honors per-request cancellation and buffers incomplete UTF-8 fragments. This does not change any tokenizer, weights, training data or network protocol.
+
+The browser retries a chat request once as JSON only when an older local server explicitly rejects streaming with HTTP 409 and `streaming_unavailable` before generation. Stop cancels the browser's wait for that legacy JSON request. An older server may finish computing the reply locally. Other errors and interrupted streams never trigger a second generation.
+
 ### Local pacing and lossless storage management
 
 The standalone dashboard serializes training, signing, publication and any configured candidate evaluation. Its per-session scheduler averages successful training and publication times with half the weight on the latest observation. The rest starts at two seconds, adds one eighth of training time and 1.5 times publication time beyond half a second, plus a bounded penalty for current resource pressure. The ordinary rest is capped at 120 seconds. Time already spent assessing candidates counts toward rest. Optional sensors stay local. Linux CPU tick deltas distinguish current saturation from an elevated one-minute load average. Critical temperature (90 °C), available memory below 512 MiB or insufficient storage trigger interruptible 30-second rechecks. The worker rechecks the parent and available capacity before starting a new round. The API computes seconds remaining from a monotonic deadline. Managed workers expose their own known cooldown deadlines without changing consensus, synchronization or polling windows.
