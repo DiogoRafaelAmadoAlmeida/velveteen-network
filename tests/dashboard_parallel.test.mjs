@@ -426,6 +426,36 @@ function pilotHealth(status, generation) {
     network: { status: "local", connected_nodes: 1 }, model: { context_length: 128, parameters: 1000 } };
 }
 
+test("local learning stays opt-in when alone or disconnected and shows the latest local selection", async () => {
+  for (const sharing of [false, true]) {
+    const { api, get } = dashboard();
+    const data = { evolution: true, configured: true, sharing, enabled: true,
+      peer: { status: sharing ? "unavailable" : "local" }, job: { status: "idle" } };
+    api.renderContributionStatus(data);
+    assert.equal(get(".join-action-row").hidden, !sharing);
+    assert.equal(get("#training-button").disabled, true);
+    assert.match(get(".share-consent span").textContent, sharing ? /Holochain/ : /Nothing is shared/);
+    get("#share-consent").checked = true;
+    api.updateTrainingButton();
+    assert.equal(get("#training-button").disabled, false);
+    const sent = [];
+    api.fetch = async (path, opts) => {
+      sent.push([path, JSON.parse(opts.body)]);
+      return jsonReply({ id: "local", status: sent.length === 1 ? "running" : "cancelled" });
+    };
+    await api.changeTraining();
+    await api.changeTraining();
+    assert.deepEqual(sent, [["/api/training", sharing ? { confirm_share: true } : { confirm_train: true }],
+                            ["/api/training/stop", { job_id: "local" }]]);
+    assert.equal(get("#share-consent").checked, false);
+    api.fetch = async () => jsonReply({ ...data, managed: true, generation: 2,
+      history: [{ generation: 2, action: "merge", before: [4.5], after: [4.4], model_id: "combined" }] });
+    await api.refreshLearning();
+    assert.match(get("#generation-history-text").textContent, /Peer model combined locally/);
+    assert.match(get("#learning-status").textContent, /4.5000 → 4.4000/);
+  }
+});
+
 test("chat model follows the current pilot checkpoint independently of publication and connectivity", async () => {
   const { api, get } = dashboard();
   api.window.location = { port: "8000" };
@@ -433,6 +463,8 @@ test("chat model follows the current pilot checkpoint independently of publicati
   api.window.setTimeout = (callback, delay) => delays.push([callback, delay]);
   const row = get("#pilot-model");
   for (const [status, generation, expected] of [
+    ["evolving", 0, "Seed model · Ready for local learning"],
+    ["evolving", 1, "Generation 1 · Verified on this computer"],
     ["waiting_for_policy", 0, "Seed model · Waiting for two trusted validators and an evaluation policy"],
     ["seed", 0, "Seed model · Waiting for the first approved generation"],
     ["approved", 2, "Generation 2 · Approved by both validators"],

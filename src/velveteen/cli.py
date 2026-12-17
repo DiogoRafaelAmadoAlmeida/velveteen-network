@@ -194,6 +194,10 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--aggregate-trusted-agent", action="append", default=[], help="allow a peer's signed updates in automatic candidate rounds")
     serve.add_argument("--aggregate-output", type=Path, default=Path("artifacts/rounds"), help="directory for evaluated candidate checkpoints")
     serve.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
+    serve.add_argument("--evolution-dir", type=Path, help="private lineage for automatic local learning without votes")
+    serve.add_argument("--evaluation-dataset", type=Path, action="append", default=[],
+                       help="separate improvement holdout, repeat for additional retention checks")
+    serve.add_argument("--rollback-evolution", action="store_true", help="restore the previous local model before serving")
     serve.add_argument("--language-progress-dir", type=Path, help="local directory of reproducible experiment JSON snapshots shown in the learning dashboard")
     serve.add_argument("--curriculum-ledger", type=Path, help="private local curriculum progress ledger shown in the learning dashboard")
     serve.add_argument("--curriculum-participant-id", help="stable participant ID associated with the local curriculum ledger")
@@ -278,6 +282,7 @@ def _parser() -> argparse.ArgumentParser:
         help="download contributions from every valid, discovered Holochain peer",
     )
     run_peer.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
+    run_peer.add_argument("--evolution", action="store_true", help="exchange cumulative models with other open peers")
     run_peer.add_argument("--sync-policy", type=Path, help="pinned seed identity and validator policy JSON")
     run_peer.add_argument("--sync-dir", type=Path, default=Path("artifacts/checkpoints"))
     run_peer.add_argument("--consume-only", action="store_true", help="do not serve replicated checkpoints")
@@ -644,6 +649,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             aggregation_agents=frozenset(args.aggregate_trusted_agent),
             aggregation_output=args.aggregate_output,
             active_registry=args.active_registry,
+            evolution_dir=args.evolution_dir, evaluation=args.evaluation_dataset,
+            rollback_evolution=args.rollback_evolution,
             language_progress_dir=args.language_progress_dir,
             curriculum_ledger=args.curriculum_ledger,
             curriculum_participant_id=args.curriculum_participant_id,
@@ -797,6 +804,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                             trusted_agent_ids=set(args.trusted_agents),
                             holochain=client,
                             open_network=args.open_network,
+                            evolution=args.evolution,
                             poll_interval=args.poll_interval,
                             active_registry=args.active_registry,
                             learning=learning,

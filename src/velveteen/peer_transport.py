@@ -1160,8 +1160,15 @@ def run_peer_node(
     active_registry: Path | None = None,
     learning: Any = None,
     synchronization: Any = None,
+    evolution: bool = False,
 ) -> None:
     network_parent_id = None
+    if evolution:
+        from .evolution import address
+        from .generations import model_identity
+        if (not open_network or not base_run or active_registry or synchronization or learning or trusted_agent_ids):
+            raise ValueError("evolution requires a fixed seed and open peer transfers only")
+        network_parent_id = address(model_identity(Path(base_run).expanduser()))
     if active_registry is not None and synchronization is None:
         from .generations import ActiveModelRegistry
 
@@ -1191,7 +1198,7 @@ def run_peer_node(
     own_holochain_agent = holochain.local_agent_pubkey()
     base_checkpoint_id = None
     pilot = None
-    if registry is None and learning is None and base_run is not None:
+    if registry is None and learning is None and base_run is not None and not evolution:
         from .pilot import configured_head, PilotPeer
         head = configured_head(network_status_file, base_run)
         if head:

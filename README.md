@@ -10,6 +10,8 @@ The first implementation is a CPU-first research prototype. It contains an indep
 
 ## Current status
 
+**[Learn on one computer and add peers](#learn-on-one-computer-and-add-peers).** Each device can train and update its own chat without a vote, roster, issuer or connection. With sharing enabled, independently trained branches exchange signed models through the original Holochain app. Each computer tests them against its own current model. A device can keep learning while others are offline.
+
 **Experimental enrollment on an existing lineage.** [Schema 4](DYNAMIC_ENROLLMENT.md) lets a new key discover a transition signed by both original validators and request a time-limited contribution grant from a delegated issuer. All participant communication uses Holochain, including policy discovery and grants. Native networking, loopback controls and [approved external HTTPS readers](INTERNET_EDUCATION.md) remain available. No existing network has been migrated.
 
 Nine previously unknown contributors verified grants under the same signed policy in a [12-conductor admission drill](NETWORK_BENCHMARKS.md#admission-measurements). The [acceptance report](GROWTH_REPORT.md) separates the two compact five-peer V3 training trials, [reader comparison](LANGUAGE_DEVELOPMENT.md#controlled-reader-comparison), [committee experiment](DISTRIBUTED_VALIDATION.md), [counted aggregation](HIERARCHICAL_AGGREGATION.md) and [simulated demand](NETWORK_BENCHMARKS.md). Run `python scripts/ci/verify_growth.py` in the activated environment to replay the public certificates. The [scalability audit](SCALABILITY.md) records remaining limits. The standard learner still depends on global profile reads and both validators.
@@ -28,8 +30,9 @@ The local Phase 1 proof of concept, browser dashboard/API, signed contributions,
 
 The [parallel research report](PARALLEL_REPORT.md) records 16 Holochain conductors on one Linux laptop. Three approved generations included 9, 8 and 10 signed contributions. At peak, nine trainer processes overlapped across four groups. Those measurements belong to a disposable experimental network. The original pilot keeps its existing validator and aggregation rules.
 
-| Goal | Start here | How approval works |
+| Goal | Start here | How chat selects a model |
 | --- | --- | --- |
+| Learn alone or with other computers | [Start local learning](#learn-on-one-computer-and-add-peers). Use the same seed and tokenizer for optional Holochain exchange. | Each computer automatically adopts improvements it measures locally. |
 | Join the original transfer pilot | Follow all six steps for [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join). Reuse your sandbox and identity on restart. | The default app transfers signed updates for review. [Automatic chat updates](#automatic-chat-updates-on-the-original-pilot) require two authorized validators. |
 | Train on an existing educational network | Complete step 01, then use [educational setup](CONTINUOUS_EDUCATION.md) with `velveteen_sync.happ` in a separate sandbox. Schema 3 requires a reserved ID. On schema 4 follow [new participant enrollment](DYNAMIC_ENROLLMENT.md#new-participant). | Both original validators must approve each generation. A contribution grant gives no voting rights. |
 | Rehearse parallel learning privately | The [schema 5 trial](PARALLEL_TRAINING.md) uses the synchronization hApp, a fresh network seed, disposable keys and isolated registries on one host. | Both original validators sign a [committee charter](PROTOCOL_TRANSITIONS.md). Work panels validate groups, intermediate panels check counted sums, and a final quorum certifies activation. |
@@ -127,7 +130,7 @@ The JSON API is served from the same origin:
 - `GET /api/peer` reports whether the configured local Holochain app has a joined peer profile.
 - `POST /api/peer/join` creates or loads the configured local signing key and publishes its Holochain-bound peer profile after an explicit dashboard action.
 - `GET /api/training` reports contribution setup, local training status and, during a timed wait, the remaining seconds. The standalone dashboard also reports storage usage and the reason for the wait.
-- `POST /api/training` starts local training only when sent `{"confirm_share":true}`.
+- `POST /api/training` requires `{"confirm_share":true}` for sharing or `{"confirm_train":true}` for a local-only learner.
 - `POST /api/training/stop` takes the current `job_id` and interrupts a timed wait immediately.
 
 Generation options such as `max_new_tokens`, `temperature`, `top_k`, `top_p`, and `seed` are optional on both POST endpoints. Request sizes and token counts are bounded. The server does not enable CORS or listen on a network interface.
@@ -144,7 +147,39 @@ The active store allows 512 MiB and 2,000 bundles. The local dashboard history a
 
 The standalone transfer pilot trains from its selected parent. Publishing more updates does not automatically advance the approved model. Registered learners keep their own cooldowns, signed assignments, validation and activation rules. A wait for another participant or for approval has no promised completion time.
 
+### Learn on one computer and add peers
+
+Start from an existing Velveteen checkpoint and prepared plain text. Keep the seed directory unchanged. Use an existing local signing key. Only on a new installation without a key, run `velveteen identity create --output artifacts/agents/my-agent.ed25519`. Prepare a separate licensed text with `velveteen prepare-dataset` as in [Quick start](#quick-start). Point `--evaluation-dataset` at that second directory. Keep its validation paragraphs out of training. Never use private chats or reserved exam material.
+
+On Linux or macOS, with your environment activated and a free loopback port, run the following command using your own prepared directories.
+
+    velveteen serve --run artifacts/seed-run --port 8000 \
+      --identity artifacts/agents/my-agent.ed25519 \
+      --contribute-dataset data/processed/seed \
+      --evaluation-dataset data/processed/holdout \
+      --evolution-dir artifacts/local-evolution
+
+Open [the dashboard](http://127.0.0.1:8000), review the consent box and choose **Train Velveteen now**. Without conductor arguments this works offline and shares nothing. Ten CPU steps per session and two threads are the defaults. Each session continues from the selected checkpoint. The next message uses the latest model that improved on the first evaluation split without losing ground on any additional `--evaluation-dataset` splits. A reply already in progress keeps its starting weights. A failed check leaves chat on its previous model. The history shows local training, peer merges and rollbacks.
+
+**Add Holochain exchange.** Keep the same key, seed, data and evolution directory. Follow the [pilot setup](#first-install-and-restart) for the original hApp, token and signed peer profile. Add the following options to the same dashboard command, matching your installation.
+
+    --admin-url ws://127.0.0.1:8888 --app-url ws://127.0.0.1:8889 \
+      --app-token-file artifacts/holochain.token --shared-dir artifacts/peer-shared
+
+Run the peer in another terminal. Use the same shared directory on this computer and each computer's own private identity and conductor.
+
+    velveteen peer run --open-network --evolution --base-run artifacts/seed-run \
+      --identity artifacts/agents/my-agent.ed25519 --shared-dir artifacts/peer-shared \
+      --incoming-dir artifacts/peer-incoming --admin-url ws://127.0.0.1:8888 \
+      --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token
+
+Opt in again after starting the dashboard. Training continues if exchange fails. Public provenance and signed, cumulative weight changes may reveal training information. Chat transcripts stay local. While training is enabled, the learner checks up to one newly received model per session. Both that model and an equal blend with the current model must pass local tests. Peers can diverge. More computers create more opportunities for improvement, with no guarantee that each model will help.
+
+**Stop and recover.** Closing the tab leaves the process running. Use **Stop training now** and wait for it to stop. A dashboard restart always starts idle. Retain the entire private evolution directory, its signed history and anchor, all checkpoints, the original seed, key and datasets. To undo the most recent selection, stop the dashboard and add `--rollback-evolution` to its command once. Omit the flag on later starts. The rollback is local and recorded. A 2 GiB checkpoint budget and 512 MiB free-space reserve can pause training. The separate 512 MiB peer store can fill and limit exchange. See [design and limits](ARCHITECTURE.md#local-learning-and-asynchronous-exchange).
+
 ### Automatic chat updates on the original pilot
+
+This section describes the older two-signature lineage. Its historical rules and recovery commands remain available. For independent local decisions use [local learning](#learn-on-one-computer-and-add-peers).
 
 Chat uses the most recent **locally verified generation**. A message in progress finishes on the model it started with. The next message checks the selected generation again. The chat header refreshes within about ten seconds. `GET /api/health` includes the exact generation, network model ID, local checkpoint ID and pilot status. A published contribution alone never changes the model.
 

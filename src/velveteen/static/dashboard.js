@@ -165,13 +165,15 @@ function renderPilotModel(health) {
   const label = !matches ? "Chat model" : generation === 0 ? "Seed model" : "Generation " + generation;
   let detail = "Verification status unavailable";
   if (matches) {
+    if (status === "evolving") detail = generation === 0
+      ? "Ready for local learning" : "Verified on this computer";
     if (status === "waiting_for_policy" && generation === 0) detail = "Waiting for two trusted validators and an evaluation policy";
     if (status === "seed" && generation === 0) detail = "Waiting for the first approved generation";
     if (status === "approved" && generation > 0) detail = "Approved by both validators";
     if (status === "rolled_back") detail = "Rolled back to the last verified model";
     if (status === "blocked") detail = "Update blocked. Using the last verified model.";
   }
-  row.classList.toggle("approved", matches && status === "approved" && generation > 0);
+  row.classList.toggle("approved", matches && ["evolving", "approved"].includes(status) && generation > 0);
   row.classList.toggle("caution", !matches || status === "blocked" || status === "rolled_back");
   row.title = matches ? "Model " + model_id + "\nCheckpoint " + checkpoint_id : "";
   if (row.textContent !== label + " · " + detail) {
@@ -233,7 +235,8 @@ function updateTrainingButton() {
     ? (canStop ? "Stop training now" : "Stopping training…")
     : "Train Velveteen now";
   elements.trainingButton.disabled = state.trainingRequest || (!canStop && (
-    state.trainingBusy || !state.contributionEnabled || !state.peerConnected || !elements.shareConsent.checked
+    state.trainingBusy || !state.contributionEnabled ||
+    (!state.peerConnected && !state.contribution?.evolution) || !elements.shareConsent.checked
   ));
 }
 
@@ -437,9 +440,22 @@ function renderContributionStatus(data) {
   state.trainingBusy = active;
   renderTrainingDetails(job);
 
+  if (data.evolution) {
+    document.querySelector(".contribution-kicker").textContent = data.sharing
+      ? "LOCAL LEARNING · HOLOCHAIN SHARING" : "LOCAL LEARNING";
+    document.querySelector(".contribution-heading h2 + p").textContent =
+      "Train on this computer. Chat uses each new model as soon as it passes local checks. Your chats stay private.";
+    document.querySelector(".join-action-row").hidden = !data.sharing;
+    document.querySelector(".join-help").hidden = !data.sharing;
+    document.querySelector(".share-consent span").textContent = data.sharing
+      ? "Train until I stop, check peer models locally and share signed model updates over Holochain. Updates may reveal training data."
+      : "Train until I stop and use improved models in chat. Nothing is shared.";
+  }
   elements.peerState.classList.toggle("connected", state.peerConnected);
   elements.peerState.classList.toggle("error", peer.status === "unavailable");
-  if (state.peerConnected) {
+  if (data.evolution && !data.sharing) {
+    elements.peerState.textContent = "Local only";
+  } else if (state.peerConnected) {
     elements.peerState.textContent = `Holochain connected · ${peer.agent_id.slice(0, 15)}…`;
   } else if (peer.status === "checking") {
     elements.peerState.textContent = "Checking Holochain connection…";
@@ -455,7 +471,17 @@ function renderContributionStatus(data) {
     elements.peerState.textContent = "Local setup needed";
   }
 
-  if (job.managed && (active || !job.worker_online || state.peerConnected)) {
+  if (data.evolution && !joining) {
+    const shared = data.sharing && job.rounds_shared
+      ? job.rounds_shared + (job.rounds_shared === 1 ? " update shared." : " updates shared.") : "";
+    if (active || job.status === "cancelled" || job.status === "failed") {
+      renderJobStatus(job, shared);
+    } else {
+      elements.contributionStatus.textContent = data.sharing && !state.peerConnected
+        ? "You can train locally now. Connect Holochain to exchange models."
+        : "Select the consent box to start learning. No other computer is required.";
+    }
+  } else if (job.managed && (active || !job.worker_online || state.peerConnected)) {
     if (active) renderJobStatus(job);
     else elements.contributionStatus.textContent = !job.worker_online
       ? "The peer service is offline. Training is stopped."
@@ -536,11 +562,12 @@ async function changeTraining() {
     const response = await fetch(stopping ? "/api/training/stop" : "/api/training", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(stopping ? { job_id: job.id } : { confirm_share: true }),
+      body: JSON.stringify(stopping ? { job_id: job.id }
+        : state.contribution?.evolution && !state.contribution.sharing ? { confirm_train: true } : { confirm_share: true }),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message || "Could not change local training.");
-    if (stopping && job.managed) elements.shareConsent.checked = false;
+    if (stopping && (job.managed || state.contribution?.evolution)) elements.shareConsent.checked = false;
     renderContributionStatus({ ...state.contribution, job: result });
   } catch (error) {
     elements.contributionStatus.textContent = error.message || "Could not change local training.";
@@ -823,6 +850,19 @@ async function refreshLearning() {
   if (learningRow.hidden) return;
   learningToggle.hidden = data.managed === true;
   learningToggle.disabled = learningToggle.hidden;
+  if (data.evolution) {
+    syncNow.hidden = true;
+    const recent = data.history.at(-1);
+    learningStatus.textContent = recent?.after
+      ? `Local generation ${data.generation} · Holdout loss ${recent.before[0].toFixed(4)} → ${recent.after[0].toFixed(4)}`
+      : recent ? "Restored a previous local model." : "Training starts from the current checkpoint.";
+    document.querySelector("#generation-history").hidden = !recent;
+    document.querySelector("#generation-history-text").textContent = data.history.map(row => {
+      const source = { train: "Local training", merge: "Peer model combined locally", rollback: "Rollback" }[row.action];
+      return `Generation ${row.generation} · ${source}\n${row.model_id}`;
+    }).join("\n");
+    return;
+  }
   learningPaused = data.paused;
   learningToggle.textContent = learningPaused ? "Resume learning" : "Pause learning";
   const committee = data.protocol === 5;

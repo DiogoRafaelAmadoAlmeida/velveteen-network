@@ -1,5 +1,7 @@
 # Open-ended simultaneous training
 
+**Current development direction.** [Independent learning](README.md#learn-on-one-computer-and-add-peers) allows one computer to start and more to contribute through Holochain without an admission or approval role. Each device tests updates and merges for itself. The rest of this document preserves the earlier sharded experiment, its charter and measurements. Those results do not measure scaling of the independent learner.
+
 **Experimental, opt-in and separate from the installed pilot.** A generation can now contain a tree of independently certified training groups. Adding contributors changes the signed data and tree shape. It requires no change to a population constant, source file, hApp or running network. The number of groups is discovered anew at each verified parent.
 
 **Measured growth.** One running Holochain network went from four to nine overlapping CPU trainers. Five new identities joined after V1 and all nine updates were approved in V2. A separate hosted network went from four to six. Both results are single-host experiments. They demonstrate growth within an existing lineage. They do not establish sustainable throughput at arbitrary scale.

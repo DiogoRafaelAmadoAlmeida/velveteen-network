@@ -494,6 +494,7 @@ def _validation_loss(
     model: VelveteenLM,
     dataset: PreparedDataset,
     tokenizer: ByteBPETokenizer,
+    *, cancel=None,
 ) -> float:
     stream = tokenizer.encode_documents(dataset.validation_documents)
     if len(stream) < 2:
@@ -504,6 +505,8 @@ def _validation_loss(
     model.eval()
     with torch.inference_mode():
         for start in range(0, len(stream) - 1, context):
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("evaluation stopped")
             end = min(start + context, len(stream) - 1)
             inputs = torch.tensor([stream[start:end]], dtype=torch.long)
             targets = torch.tensor(stream[start + 1:end + 1], dtype=torch.long)

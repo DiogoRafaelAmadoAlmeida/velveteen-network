@@ -28,6 +28,7 @@ from .identity import agent_id_from_public_key
 from .checkpoint import load_checkpoint, read_checkpoint_metadata
 from .config import ModelConfig, TrainingConfig
 from .conversation import encode_chat_prompt
+from .evolution import Evolution
 from .generations import ActiveModelRegistry
 from .model import VelveteenLM
 from .parallel_registry import ParallelRegistry
@@ -218,9 +219,9 @@ class ContributionService:
         base_run: Path,
         dataset_dir: Path | None,
         identity_path: Path,
-        admin_url: str,
-        app_url: str,
-        token_file: Path,
+        admin_url: str | None,
+        app_url: str | None,
+        token_file: Path | None,
         role_name: str,
         output_dir: Path,
         shared_dir: Path,
@@ -239,7 +240,7 @@ class ContributionService:
         self.identity_path = identity_path.expanduser()
         self.admin_url = admin_url
         self.app_url = app_url
-        self.token_file = token_file.expanduser()
+        self.token_file = token_file.expanduser() if token_file is not None else None
         self.role_name = role_name
         self.output_dir = output_dir.expanduser()
         self.shared_dir = shared_dir.expanduser()
@@ -338,6 +339,8 @@ class ContributionService:
         return self._client()
 
     def peer_status(self, *, refresh: bool = False) -> dict[str, Any]:
+        if isinstance(self.model_registry, Evolution) and self.token_file is None:
+            return {"status": "local"}
         if not self.identity_path.exists():
             return {"status": "identity_missing"}
         with self._lock:
@@ -420,15 +423,22 @@ class ContributionService:
         control = self.learner
         if control:
             job = control.job()
+        evolution = isinstance(self.model_registry, Evolution)
+        # A slow conductor must not gate a local start or hide Stop.
+        background_probe = (self.token_file is not None
+                            and (evolution or control or job["status"] in {"queued", "running"}))
         return {
             "configured": True,
+            **({"evolution": True, "sharing": self.token_file is not None} if evolution else {}),
             "enabled": job["worker_online"] if control else self.dataset_dir is not None,
-            "peer": self._managed_peer_status() if control or job["status"] in {"queued", "running"} else self.peer_status(),
+            "peer": self._managed_peer_status() if background_probe else self.peer_status(),
             "join": join_job,
             "job": job,
         }
 
     def join(self) -> dict[str, Any]:
+        if self.token_file is None:
+            raise RequestError(409, "local_only", "This learner is configured for local training only.")
         with self._lock:
             if self._join_job.get("status") in {"queued", "running"}:
                 raise RequestError(409, "join_in_progress", "Holochain connection is already in progress.")
@@ -442,6 +452,8 @@ class ContributionService:
             return dict(self._join_job)
 
     def disconnect(self) -> dict[str, Any]:
+        if self.token_file is None:
+            raise RequestError(409, "local_only", "This learner is configured for local training only.")
         if self.learner and self.learner.job()["status"] == "running":
             raise RequestError(409, "holochain_busy", "Stop training before disconnecting.")
         with self._lock:
@@ -500,6 +512,11 @@ class ContributionService:
             from .peer_transport import register_peer_identity
 
             self._join_job_update(status="running", message="Creating or loading the local signing identity.")
+            if isinstance(self.model_registry, Evolution):
+                from .identity import load_identity, public_key_bytes
+                agent = agent_id_from_public_key(public_key_bytes(load_identity(self.identity_path)))
+                if agent != self.model_registry.agent:
+                    raise ValueError("Restore the signing identity for this lineage.")
             client = self._connect_client()
             created = not self.identity_path.exists()
             if created:
@@ -530,6 +547,11 @@ class ContributionService:
             self._join_job.update(values)
 
     def start(self) -> dict[str, Any]:
+        if isinstance(self.model_registry, Evolution):
+            try:
+                self.model_registry.read()
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise RequestError(409, "evolution_blocked", "Restore the local history before training.") from exc
         if control := self.learner:
             return self._learning_request(control, True)
         if isinstance(self.model_registry, PilotHead):
@@ -556,7 +578,8 @@ class ContributionService:
                 "id": job_id,
                 "status": "queued",
                 "phase": "waiting",
-                "message": "Waiting for the local Holochain connection.",
+                "message": ("Preparing local learning." if isinstance(self.model_registry, Evolution)
+                            else "Waiting for the local Holochain connection."),
                 "contribution_id": None,
                 "rounds_shared": 0,
             }
@@ -646,9 +669,77 @@ class ContributionService:
                 if control.registration.exists() or self.model_registry.path.with_suffix(".sync-status.json").exists():
                     self._set_job(job_id, status="failed", message="Use the registered peer learner.")
                     return
-                self._run_local(job_id, cancel)
+                if isinstance(self.model_registry, Evolution):
+                    self._run_evolution(job_id, cancel)
+                else:
+                    self._run_local(job_id, cancel)
         except BlockingIOError:
             self._set_job(job_id, status="failed", message="Another learner already owns this registry.")
+
+    def _run_evolution(self, job_id, cancel):
+        from .evolution_exchange import Exchange, publish
+        from .pacing import AdaptivePacer
+
+        head, client, shared, pending = self.model_registry, None, 0, None
+        exchange = Exchange(head, self.shared_dir)
+        pacer = AdaptivePacer()
+        try:
+            while not cancel.is_set():
+                pace = pacer.decision()
+                if pace.blocked or not head.space_available():
+                    delay = pace.delay if pace.blocked else 30
+                    reason = pace.reason if pace.blocked else "Low storage for local learning"
+                    if self._advance_round(cancel, "resource_wait", reason,
+                                           deadline=time.monotonic() + delay, interval=delay):
+                        cancel.wait(delay)
+                    continue
+                if not self._advance_round(cancel, "training", "Learning from the current local model."):
+                    break
+                started = time.monotonic()
+                active = head.train(self.steps, self.num_threads, cancel)
+                trained = time.monotonic()
+                message = ("Local update passed evaluation." if active else
+                           "Local update did not improve the holdout. Keeping the current model.")
+                if self.token_file is not None and self._advance_round(cancel, "sharing", message):
+                    pending = active or pending
+                    try:
+                        if client is None:
+                            client = self._client(contribution_session=True)
+                        if pending:
+                            try:
+                                result = publish(head, pending, self.shared_dir, client, cancel)
+                            except InterruptedError:
+                                raise
+                            except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+                                message += " Could not publish this update. Local learning continues."
+                            else:
+                                pending = None
+                                shared += 1
+                                self._set_job(job_id, rounds_shared=shared, contribution_id=result["contribution_id"])
+                        if exchange.receive(client, cancel):
+                            pending = None
+                            message += " A peer model also improved the local result."
+                    except InterruptedError:
+                        raise
+                    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+                        message += " Holochain exchange paused. Local learning continues."
+                        if client is not None:
+                            client.close()
+                            client = None
+                pacer.observe(trained - started, time.monotonic() - trained)
+                delay = pacer.decision().delay
+                self._set_job(job_id, generation=head.read()["active"]["generation"])
+                if self._advance_round(cancel, "between_rounds", message,
+                                       deadline=time.monotonic() + delay, interval=delay):
+                    cancel.wait(delay)
+        except Exception as exc:
+            if not isinstance(exc, InterruptedError) or not cancel.is_set():
+                self._set_job(job_id, status="failed", phase="failed", message=str(exc)[:400])
+                return
+        finally:
+            if client is not None:
+                client.close()
+        self._set_job(job_id, status="cancelled", phase="cancelled", message="Training stopped.")
 
     def _run_local(self, job_id: str, cancel: threading.Event) -> None:
         client = None
@@ -854,7 +945,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
 
     @property
     def runtime(self) -> ModelRuntime:
-        if isinstance(self.model_registry, PilotHead):
+        if isinstance(self.model_registry, (PilotHead, Evolution)):
             return self.pilot_snapshot()[0]
         if self.model_registry is None:
             if self._runtime is None:
@@ -1040,7 +1131,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 return offline
             if self.server.model_registry and checkpoint_id is not None:
                 try:
-                    active = self.server.model_registry.read()["active"]
+                    registry = self.server.model_registry
+                    active = registry.seed if isinstance(registry, Evolution) else registry.read()["active"]
                 except (OSError, ValueError, KeyError):
                     active = None
                 if active and checkpoint_id != active["checkpoint_id"]:
@@ -1292,7 +1384,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/health":
             pilot = None
             try:
-                if isinstance(self.server.model_registry, PilotHead):
+                if isinstance(self.server.model_registry, (PilotHead, Evolution)):
                     runtime, pilot = self.server.pilot_snapshot()
                 else:
                     runtime = self.runtime
@@ -1333,6 +1425,19 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             proof = None
             try:
                 state = self.server.registry_state()
+                if isinstance(registry, Evolution):
+                    active = state["active"]
+                    events = [row["body"] for row in state["history"][-20:]]
+                    self._send_json(200, {
+                        "configured": True, "managed": True, "evolution": True,
+                        "generation": active["generation"], "model_id": active["model_id"],
+                        "checkpoint_id": active["checkpoint_id"], "parent_model_id": active["parent_model_id"],
+                        "history": [dict(action=e["action"], generation=e["model"]["generation"],
+                                         model_id=e["model"]["model_id"], parent_model_id=e["model"]["parent_model_id"],
+                                         weight_hash=e["model"]["weight_hash"], before=e.get("before"), after=e.get("after"))
+                                    for e in events],
+                    })
+                    return
                 if isinstance(registry, PilotHead) and state["pilot_status"] == "waiting_for_policy":
                     self._send_json(200, {"configured": False, "pilot_status": "waiting_for_policy"})
                     return
@@ -1544,7 +1649,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 registry = self.server.model_registry
                 if registry is None:
                     raise RequestError(409, "learning_unconfigured", "Configure an active model registry first.")
-                if isinstance(registry, (ParallelRegistry, PilotHead)) or registry.path.with_suffix(".learner.json").is_file():
+                if isinstance(registry, (ParallelRegistry, PilotHead, Evolution)) or registry.path.with_suffix(".learner.json").is_file():
                     raise RequestError(409, "use_learner", "Use the training button and sharing consent.")
                 paused = body.get("paused")
                 if not isinstance(paused, bool):
@@ -1580,7 +1685,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                         raise RequestError(400, "invalid_job_id", "Specify the training job to stop.")
                     self._send_json(202, self._committee_job(service.stop(job_id)))
                     return
-                if body.get("confirm_share") is not True:
+                if isinstance(service.model_registry, Evolution) and service.token_file is None:
+                    if body.get("confirm_train") is not True:
+                        raise RequestError(400, "training_not_confirmed", "Confirm local training first.")
+                elif body.get("confirm_share") is not True:
                     raise RequestError(400, "sharing_not_confirmed", "Confirm that you want to share a signed model update and its public training metadata.")
                 self._send_json(202, self._committee_job(service.start()))
                 return
@@ -1656,6 +1764,9 @@ def serve(
     aggregation_agents: frozenset[str] = frozenset(),
     aggregation_output: Path = Path("artifacts/rounds"),
     active_registry: Path | None = None,
+    evolution_dir: Path | None = None,
+    evaluation: list[Path] | None = None,
+    rollback_evolution: bool = False,
     language_progress_dir: Path | None = None,
     curriculum_ledger: Path | None = None,
     curriculum_participant_id: str | None = None,
@@ -1674,6 +1785,20 @@ def serve(
         if not all(_is_sha256_id(agent) for agent in aggregation_agents):
             raise ValueError("automatic aggregation requires full SHA-256 agent IDs")
     registry = ActiveModelRegistry(active_registry) if active_registry else None
+    connection_values = (identity_path, admin_url, app_url, app_token_file)
+    if evolution_dir is not None:
+        if (registry or aggregation_dataset or not evaluation or not dataset_dir or not identity_path
+                or not 1 <= training_steps <= 100 or not 1 <= training_threads <= 4):
+            raise ValueError("evolution requires its own identity, dataset, holdouts, 1–100 steps and 1–4 threads")
+        if any(v is not None for v in connection_values[1:]) and not all(connection_values):
+            raise ValueError("configure all Holochain credentials or use local-only evolution")
+        from .pilot import configured_head
+        prior = configured_head(network_status_file, run_dir)
+        if prior and prior.read()["pilot_status"] != "waiting_for_policy":
+            raise ValueError("use a separate network status path for an independent lineage")
+        registry = Evolution(evolution_dir, run_dir, identity_path, dataset_dir, evaluation)
+    elif evaluation or rollback_evolution:
+        raise ValueError("local evaluation and rollback require --evolution-dir")
     if registry is None:
         from .pilot import configured_head
         registry = configured_head(network_status_file, run_dir)
@@ -1681,7 +1806,7 @@ def serve(
             raise ValueError("approved chat cannot use the standalone candidate aggregator")
     if registry is None:
         runtime = ModelRuntime.load(run_dir)
-    elif isinstance(registry, PilotHead):
+    elif isinstance(registry, (PilotHead, Evolution)):
         # Never pass an unverified registry or an automatic recovery target to load_active.
         runtime = None
     else:
@@ -1689,20 +1814,19 @@ def serve(
             runtime = ModelRuntime.load_active(registry, registry.read()["active"])
         except (OSError, ValueError, RuntimeError, KeyError):
             runtime = None
-    connection_values = (identity_path, admin_url, app_url, app_token_file)
-    if any(value is not None for value in connection_values) and not all(value is not None for value in connection_values):
+    if not evolution_dir and any(value is not None for value in connection_values) and not all(value is not None for value in connection_values):
         raise ValueError("dashboard Holochain mode requires identity path, admin/app URLs, and app token file")
     service = None
-    if all(value is not None for value in connection_values):
+    if evolution_dir or all(value is not None for value in connection_values):
         if not 1 <= training_steps <= 10_000 or not 1 <= training_threads <= 8:
             raise ValueError("dashboard training steps must be 1..10000 and CPU threads must be 1..8")
         service = ContributionService(
             base_run=run_dir,
             dataset_dir=dataset_dir,
             identity_path=identity_path,  # type: ignore[arg-type]
-            admin_url=admin_url,  # type: ignore[arg-type]
-            app_url=app_url,  # type: ignore[arg-type]
-            token_file=app_token_file,  # type: ignore[arg-type]
+            admin_url=admin_url,
+            app_url=app_url,
+            token_file=app_token_file,
             role_name=role_name,
             output_dir=contribution_output_dir,
             shared_dir=shared_dir,
@@ -1720,8 +1844,15 @@ def serve(
         port, runtime, network_status_file, service, registry, language_progress_dir,
         curriculum_ledger, curriculum_participant_id,
     )
+    if rollback_evolution:
+        # A failed bind must not roll back an already running dashboard.
+        try:
+            registry.rollback()
+        except Exception:
+            server.server_close()
+            raise
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
-    if isinstance(registry, PilotHead):
+    if isinstance(registry, (PilotHead, Evolution)):
         try:
             runtime = server.runtime
         except ValueError:
