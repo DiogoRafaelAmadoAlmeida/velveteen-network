@@ -4,6 +4,10 @@ Updated: 2026-12-17
 
 ## Session handoff
 
+### Chat replies
+
+Removed the private feedback prompt, rating buttons, correction field, notice and in-memory feedback buffer from the shared dashboard. Streamed and fallback replies keep their text and conversation history. The running dashboard served the updated script and stylesheet without a restart. All 21 dashboard tests and 13 streaming, pilot chat and desktop payload tests passed. The published v0.1.0-alpha installers still contain the original dashboard. The next desktop build will pick up the change.
+
 ### First desktop alpha
 
 [Velveteen Network v0.1.0-alpha](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-alpha) is published as a GitHub prerelease. The tag points to the tested build commit. Both Actions archives matched their recorded SHA-256 digests. The uploaded DEB, RPM, DMG and [SHA256SUMS](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/SHA256SUMS) matched the local sizes and hashes. All four public links served the expected files. The [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/) and [Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) onboarding pages lead with these downloads and keep the command-line route.

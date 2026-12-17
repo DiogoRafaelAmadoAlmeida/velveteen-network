@@ -314,13 +314,17 @@ test("only legacy streaming rejection retries the same chat as JSON, then stream
   ]);
   assert.deepEqual(calls[0].body, calls[1].body);
   assert.match(status(), /Generated locally · seed 1 · used 4\/64/);
-  assert.match(get("#messages").textContent, /Olá!.*Private feedback/);
+  assert.match(get("#messages").textContent, /Olá!$/);
   api.next = () => streamReply("Café");
   await api.sendMessage("Again");
   assert.equal(calls.length, 3);
   assert.equal(calls[2].accept, "text/event-stream");
   assert.deepEqual(calls[2].body.history, [{ role: "user", content: "Hello" }, { role: "assistant", content: "Olá!" }]);
-  assert.match(get("#messages").textContent, /Café/);
+  assert.match(get("#messages").textContent, /Café$/);
+  for (const row of get("#messages").children.filter(node => node.className === "message-row assistant")) {
+    const content = row.querySelector(".message-content");
+    assert.deepEqual(content.children.map(node => node.className), ["message-meta", "message-bubble"]);
+  }
   assert.match(status(), /4\.0 tokens\/s/);
 });
 

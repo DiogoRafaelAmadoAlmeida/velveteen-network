@@ -170,11 +170,6 @@ kbd { padding: 2px 4px; border: 1px solid rgba(209, 228, 213, .12); border-radiu
 .settings-grid label { display: grid; grid-template-columns: auto auto; align-items: center; gap: 5px 9px; min-width: 185px; }
 .settings-grid output { color: #b7c8ba; text-align: right; }
 .settings-grid input { grid-column: 1 / -1; width: 100%; accent-color: #77aa83; }
-.message-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 7px; color: #78877d; font-size: 8px; }
-.message-feedback button { padding: 4px 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: #9cad9f; cursor: pointer; font-size: 8px; }
-.message-feedback button[aria-pressed="true"] { border-color: rgba(144,210,161,.45); background: rgba(144,210,161,.09); color: #c0dec4; }
-.message-feedback textarea { flex-basis: 100%; min-height: 48px; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: rgba(0,0,0,.15); color: #dce5dd; font-size: 9px; }
-.message-feedback small { flex-basis: 100%; color: #65756a; }
 .api-panel { margin-top: 13px; border: 1px solid var(--line); border-radius: 10px; background: rgba(24, 33, 29, .55); }
 .api-panel summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 13px 15px; cursor: pointer; list-style: none; }
 .api-panel summary::-webkit-details-marker { display: none; }

@@ -108,7 +108,7 @@ The selected model's tokenizer coverage is byte-complete, but it was trained on 
 
 ## Dashboard and privacy
 
-The dashboard streams tokens from the loaded Velveteen checkpoint through a same-origin local SSE route. It supports cancellation, generation controls, context and token-rate status, browser-memory conversation history and optional helpful, incorrect or suggested-correction controls. Feedback and transcripts are not saved or sent for training. The stop route signals local generation cancellation. Server and browser tests cover both streaming and cancellation. The continuous education regression run included the local HTTP integration tests.
+The dashboard streams tokens from the loaded Velveteen checkpoint through a same-origin local SSE route. It supports cancellation, generation controls, context and token-rate status, and conversation history held in browser memory. Transcripts are not saved or sent for training. The stop route signals local generation cancellation. Server and browser tests cover both streaming and cancellation. The continuous education regression run included the local HTTP integration tests.
 
 The dashboard shows the checkpoint used for chat. The loopback endpoint `GET /api/language-progress` provides saved experiment metrics and responses from the configured report directory. It can also include data from a separately configured local curriculum ledger. Reading reports leaves the selected model unchanged.
 

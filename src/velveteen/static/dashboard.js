@@ -9,7 +9,6 @@ const state = {
   trainingRequest: false,
   contribution: null,
   generation: null,
-  feedback: [],
 };
 
 const elements = {
@@ -97,43 +96,6 @@ function createMessage(role, content, options = {}) {
   elements.messages.append(row);
   elements.messages.scrollTop = elements.messages.scrollHeight;
   return row;
-}
-
-function addFeedback(row) {
-  const feedback = document.createElement("div");
-  feedback.className = "message-feedback";
-  const label = document.createElement("span");
-  label.textContent = "Private feedback";
-  const helpful = document.createElement("button");
-  helpful.type = "button";
-  helpful.textContent = "Helpful";
-  const incorrect = document.createElement("button");
-  incorrect.type = "button";
-  incorrect.textContent = "Incorrect";
-  const correction = document.createElement("textarea");
-  correction.maxLength = 1000;
-  correction.placeholder = "Suggested correction (optional)";
-  const privacy = document.createElement("small");
-  privacy.textContent = "Kept in this tab only. It is not uploaded or used for training.";
-  let rating = null;
-  function record() {
-    state.feedback.push({ message: row.querySelector(".message-bubble")?.textContent || "", rating, correction: correction.value });
-  }
-  helpful.addEventListener("click", () => {
-    rating = rating === "helpful" ? null : "helpful";
-    helpful.setAttribute("aria-pressed", String(rating === "helpful"));
-    incorrect.setAttribute("aria-pressed", String(rating === "incorrect"));
-    record();
-  });
-  incorrect.addEventListener("click", () => {
-    rating = rating === "incorrect" ? null : "incorrect";
-    helpful.setAttribute("aria-pressed", String(rating === "helpful"));
-    incorrect.setAttribute("aria-pressed", String(rating === "incorrect"));
-    record();
-  });
-  correction.addEventListener("input", record);
-  feedback.append(label, helpful, incorrect, correction, privacy);
-  row.querySelector(".message-content").append(feedback);
 }
 
 function renderHistory() {
@@ -750,7 +712,7 @@ async function sendMessage(message) {
     return;
   }
   state.messages.push({ role: "user", content: message }, { role: "assistant", content: reply });
-  addFeedback(createMessage("assistant", reply));
+  createMessage("assistant", reply);
   if (failure && !stopped) {
     showStatus(`Partial response kept · ${failure.message || "stream ended"}`, true);
     return;
