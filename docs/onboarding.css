@@ -193,6 +193,15 @@ footer { display: flex; justify-content: space-between; gap: 14px; padding: 19px
 .download small { display: block; opacity: .94; margin-top: 4px; font-size: 11px; font-weight: 500; }
 .button.download.rpm { color: #433c8d; background: #fff; border: 1px solid #bcbfe7; box-shadow: 0 6px 15px #4c509416; }
 .button.download svg { width: 24px; height: 24px; }
+.hero .objective {
+  grid-column: 1 / -1;
+  margin-top: 32px;
+  padding-left: clamp(14px, 2vw, 24px);
+  border-left: 4px solid;
+  border-image: var(--accent) 1;
+}
+.objective h2 { margin: 0; font-size: clamp(19px, 2.2vw, 25px); letter-spacing: -.035em; line-height: 1.28; text-wrap: balance; }
+.objective p { max-width: 90ch; margin: 9px 0 0; color: #424a69; font-size: clamp(15px, 1.4vw, 17px); line-height: 1.6; text-wrap: pretty; }
 .hero .notice { margin-top: 28px; font-size: 14px; line-height: 1.65; }
 .notice p { margin: 0; }
 .notice p + p { margin-top: 8px; }
