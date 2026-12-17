@@ -48,6 +48,10 @@ def read_commands(commands):
 
 def available_port(port=0):
     with socket.socket() as test:
+        if port:
+            # Just-closed connections can remain in TIME_WAIT. Match the
+            # conductor's listener semantics, but still reject a live listener.
+            test.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         test.bind((HOST, port))
         return test.getsockname()[1]
 
@@ -131,12 +135,14 @@ class Runtime:
                         PATH=f"{PAYLOAD / 'bin'}:/usr/bin:/bin", OMP_NUM_THREADS="2",
                         OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2")
 
-    def check(self, delay=0):
+    def check(self, delay=0, *, pending=None):
         try:
-            raise Switch(self.commands.get(timeout=delay))
+            command = self.commands.get(timeout=delay)
         except queue.Empty:
             pass
-        if any(child.poll() is not None for child in self.children):
+        else:
+            raise Switch(command)
+        if any(child.poll() is not None for child in self.children if child is not pending):
             raise RuntimeError("child exited")
 
     def spawn(self, args, *, marker=None, secret=None, timeout=120):
@@ -167,13 +173,7 @@ class Runtime:
                     self.check()
                     return result.get()
                 # A successful one-shot exit between polls is expected.
-                if marker:
-                    self.check(0.1)
-                else:
-                    try:
-                        raise Switch(self.commands.get(timeout=0.1))
-                    except queue.Empty:
-                        pass
+                self.check(0.1, pending=None if marker else child)
             raise TimeoutError
         except BaseException:
             stop_child(child)
@@ -190,6 +190,7 @@ class Runtime:
         load_identity(self.identity)
 
     def start_network(self):
+        self.stage = "verify the bundled Holochain tools"
         network = self.network
         hc = self.data / ".hc"
         sandbox = network / "local"
@@ -203,6 +204,7 @@ class Runtime:
         for binary in ("node", "hc", "holochain"):
             if not os.access(PAYLOAD / "bin" / binary, os.X_OK):
                 raise ValueError("missing bundled tool")
+        self.stage = "open the private Holochain installation"
         network.mkdir(mode=0o700, exist_ok=True)
         if network.is_symlink() or network.stat().st_mode & 0o077:
             raise ValueError("invalid network directory")
@@ -216,11 +218,19 @@ class Runtime:
             seed, bootstrap, relay = NETWORK
             # Generate once without --run. hc installs the hApp and stops its
             # temporary process. Every subsequent conductor is our direct child.
-            self.spawn([PAYLOAD / "bin/hc", "sandbox", "--piped", "--holochain-path",
-                        PAYLOAD / "bin/holochain", "generate", "--app-id", APP,
-                        "--network-seed", seed, "--root", network, "--directories", "local",
-                        "--in-process-lair", happ, "network", "--bootstrap", bootstrap, "quic", relay],
-                       secret=password.read_bytes())
+            self.stage = "install the Holochain app"
+            try:
+                self.spawn([PAYLOAD / "bin/hc", "sandbox", "--piped", "--holochain-path",
+                            PAYLOAD / "bin/holochain", "generate", "--app-id", APP,
+                            "--network-seed", seed, "--root", network, "--directories", "local",
+                            "--in-process-lair", happ, "network", "--bootstrap", bootstrap, "quic", relay],
+                           secret=password.read_bytes())
+            except BaseException:
+                # A cancelled first install has never published a profile. Keep
+                # its files for recovery, without blocking a clean second try.
+                if not os.path.lexists(hc):
+                    network.rename(self.data / ("unfinished-" + secrets.token_hex(8)))
+                raise
         if (hc.is_symlink() or hc.read_text().splitlines() != [str(sandbox)]
                 or sandbox.is_symlink() or config.is_symlink() or not config.is_file()):
             raise ValueError("unexpected sandbox")
@@ -229,6 +239,7 @@ class Runtime:
             raise ValueError("invalid sandbox secret")
         # Holochain persists attached app interfaces. Refuse an occupied port
         # instead of sending a token to a listener from a different installation.
+        self.stage = "open the saved Holochain app port"
         if os.path.lexists(port_file):
             if port_file.is_symlink() or not 1024 <= (app := int(port_file.read_text())) <= 65535:
                 raise ValueError("invalid app port")
@@ -237,6 +248,7 @@ class Runtime:
             app = available_port()
             with port_file.open("x") as file:
                 file.write(str(app))
+        self.stage = "start the Holochain conductor"
         admin = int(self.spawn(
             [PAYLOAD / "bin/holochain", "--piped", "--structured=Log", "--config-path", config],
             marker=rb"^###ADMIN_PORT:(\d{1,5})###$", secret=password.read_bytes(),
@@ -245,6 +257,7 @@ class Runtime:
             raise ValueError("invalid conductor ports")
         # The existing token issuer checks the enabled app, attaches the app
         # interface when missing and atomically renews only the private token.
+        self.stage = "authorize the saved Holochain app"
         admin_url = f"ws://{HOST}:{admin}"
         self.spawn([*self.cli, "peer", "issue-token", "--admin-url", admin_url,
                     "--app-id", APP, "--app-port", str(app), "--output", token, "--replace"])
@@ -253,15 +266,18 @@ class Runtime:
                       "--network-status-file", network / "status.json"]
         # peer run validates or publishes the signed profile before announcing
         # peer_online. Only then may the dashboard use the signing credentials.
+        self.stage = "connect the signed Holochain profile"
         self.spawn([*self.cli, "peer", "run", "--open-network", "--evolution", "--base-run", self.seed,
                     "--identity", self.identity, "--incoming-dir", self.data / "incoming", *connection],
                    marker=rb'^\{"status": "peer_online", "transport": "holochain-p2p",')
         return connection
 
     def start(self, mode):
+        self.stage = "open the local signing key"
         self.prepare_identity()
         connection = (self.start_network() if mode == "share" else
                       ["--network-status-file", self.data / "offline-status.json"])
+        self.stage = "start the local dashboard"
         port = available_port()
         url = f"http://{HOST}:{port}/"
         self.spawn([*self.cli, "serve", "--port", str(port), "--run", self.seed,
@@ -290,9 +306,11 @@ class Runtime:
     def run(self):
         mode = "local"
         while mode != "quit":
+            self.stage = "start sharing"
             try:
                 report("starting", mode, "Opening Velveteen…" if mode == "local" else "Connecting to Holochain…")
                 url = self.start(mode)
+                self.stage = "keep the sharing services running"
                 report("ready", mode, "Velveteen is ready.", url=url)
                 while True:
                     self.check(0.4)
@@ -300,7 +318,7 @@ class Runtime:
                 mode = request.args[0]
             except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError):
                 self.close()
-                report("error", mode, "Could not start sharing. Retry or continue offline." if mode == "share"
+                report("error", mode, f"Could not {self.stage}. Retry or continue offline." if mode == "share"
                        else "Could not open the local model. Check storage and the app installation, then retry.")
                 mode = self.commands.get()
             finally:

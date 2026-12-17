@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
+from importlib.metadata import distributions
 from pathlib import Path
 import platform
 import shutil
@@ -67,7 +67,7 @@ def download(tmp: Path, url: str, digest: str, cache: Path | None) -> Path:
 
 def copy_source(relative: str, dest: Path):
     path = ROOT / relative
-    if path.resolve() != path or not path.is_file():
+    if not path.is_relative_to(ROOT) or path.resolve() != path or not path.is_file():
         raise ValueError(f"expected regular source file: {relative}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, dest)
@@ -116,6 +116,17 @@ def prepare_data(stage: Path, tmp: Path, cache: Path | None):
         raise ValueError("unremoved book notices")
 
 
+def check_wheels(packages: Path):
+    # Constraints only apply to named dependencies. Fail closed if a platform
+    # wheel pulls in anything outside the reviewed lock.
+    pins = {row.split(";")[0].strip().lower().replace("-", "_")
+            for row in (ROOT / "requirements.lock").read_text().splitlines() if "==" in row}
+    for wheel in distributions(path=[str(packages)]):
+        pin = f"{wheel.name}=={wheel.version}".lower().replace("-", "_")
+        if pin not in pins:
+            raise ValueError(f"unlocked dependency: {pin}")
+
+
 def python_runtime(stage: Path, tmp: Path, target: dict, cache: Path | None):
     url = f"{ASTRAL}/releases/download/{BUILD}/cpython-{PYTHON}%2B{BUILD}-{target['triple']}-install_only_stripped.tar.gz"
     with tarfile.open(download(tmp, url, target["python"], cache)) as bundle:
@@ -135,6 +146,7 @@ def python_runtime(stage: Path, tmp: Path, target: dict, cache: Path | None):
     for entry in deps.iterdir():
         if entry.name not in {"bin", "share"}:
             entry.rename(packages / entry.name)
+    check_wheels(packages)
     source = download(tmp, f"{ASTRAL}/archive/refs/tags/{BUILD}.tar.gz",
                       "68de4af184e78f6338a91ddb48570da92cbdc24138ff44527d58a1e23a4e86e9", cache)
     with tarfile.open(source) as bundle:

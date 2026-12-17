@@ -1,0 +1,65 @@
+"""Offline checks for the native payload builder. No conductor, registry or downloads."""
+from hashlib import sha256
+import json
+
+import pytest
+
+from desktop import build_payload as payload
+from velveteen.dataset import prepare_dataset
+
+
+@pytest.mark.parametrize("target,page", [(("linux", "x86_64"), "index"), (("darwin", "arm64"), "macos")])
+def test_desktop_pins_match_pilot_installation(target, page, tmp_path):
+    html = (payload.ROOT / "docs" / f"{page}.html").read_text()
+    pins = payload.TARGETS[target]
+    assert payload.PILOT_SHA in html and payload.HAPP_SHA in html
+    for name in ("hc", "holochain"):
+        assert f"{name}-{pins['triple']}" in html and pins[name] in html
+    source = payload.ROOT / "data/examples"
+    description = json.loads((source / "seed.provenance.json").read_text())
+    manifest = prepare_dataset(source / "seed.txt", tmp_path, description["source"], description["license"])
+    assert manifest["dataset_id"] == payload.TRAIN_ID != payload.EVAL_ID
+
+
+def test_desktop_source_selection(tmp_path):
+    stage = tmp_path / "Velveteen payload"
+    payload.application(stage)
+    selected = {file.relative_to(stage).as_posix() for file in stage.rglob("*") if file.is_file()}
+    assert {"runtime.py", "src/velveteen/server.py", "src/velveteen/static/index.html",
+            "holochain/client/bridge.mjs", "holochain/happ/velveteen_network.happ"} <= selected
+    assert {item.split("/")[0] for item in selected} == {"runtime.py", "src", "licenses", "holochain"}
+    assert all("node_modules" not in name and "__pycache__" not in name for name in selected)
+    assert [name for name in selected if name.endswith(".happ")] == ["holochain/happ/velveteen_network.happ"]
+
+
+def test_desktop_rejects_replaced_sources_and_unsafe_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(payload, "ROOT", tmp_path)
+    private = tmp_path / "private"
+    private.mkdir()
+    key = private / "identity.ed25519"
+    key.write_text("test-only sentinel")
+    alias = tmp_path / "link"
+    alias.symlink_to(private, target_is_directory=True)
+    for output in (private, alias, key):
+        with pytest.raises(ValueError, match="new or empty"):
+            payload.build(output)
+    with pytest.raises(ValueError, match="regular source file"):
+        payload.copy_source("link/identity.ed25519", tmp_path / "copy")
+    assert key.read_text() == "test-only sentinel"
+    assert not (tmp_path / "copy").exists()
+
+
+def test_desktop_fails_closed_on_corrupt_cached_download(tmp_path):
+    file = tmp_path / "asset"
+    file.write_bytes(b"modified")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        payload.download(tmp_path, "https://example.invalid/asset", sha256(b"expected").hexdigest(), tmp_path)
+    assert file.read_bytes() == b"modified"
+
+
+def test_desktop_rejects_unlocked_transitive_wheels(tmp_path):
+    metadata = tmp_path / "example-1.dist-info/METADATA"
+    metadata.parent.mkdir()
+    metadata.write_text("Metadata-Version: 2.1\nName: unexpected-extra\nVersion: 1.0\n")
+    with pytest.raises(ValueError, match="unlocked dependency"):
+        payload.check_wheels(tmp_path)

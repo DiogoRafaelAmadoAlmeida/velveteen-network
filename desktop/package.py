@@ -43,6 +43,8 @@ def resources(destination: Path, payload: Path) -> None:
         target = destination / folder
         shutil.copytree(source, target, symlinks=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
+        # On macOS TMPDIR often begins /var, a symlink to /private/var.
+        target = target.resolve(strict=True)
         for path in target.rglob("*"):
             if path.is_symlink() and (path.readlink().is_absolute()
                                       or not path.resolve(strict=True).is_relative_to(target)):
