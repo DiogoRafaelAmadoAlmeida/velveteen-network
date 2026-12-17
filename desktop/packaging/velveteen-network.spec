@@ -13,7 +13,7 @@ License: MIT
 URL: https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc, libgcc, libstdc++, libgomp, procps-ng
+Requires: glibc >= 2.34, libgcc, libstdc++, libgomp, procps-ng
 Requires: alsa-lib, at-spi2-core, cairo, cups-libs, dbus-libs, expat, glib2, gtk3
 Requires: libX11, libXcomposite, libXdamage, libXext, libXfixes, libXrandr
 Requires: libxcb, libxkbcommon, mesa-libgbm, nspr, nss, pango, systemd-libs

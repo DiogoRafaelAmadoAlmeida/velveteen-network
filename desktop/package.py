@@ -24,7 +24,7 @@ PACKAGE_VERSION = VERSION.replace("-", "~", 1)  # prereleases sort before 0.1.0
 BUNDLE_ID = "org.velveteen.network"
 COMMANDS = ("python/bin/python3.12", "bin/node", "bin/hc", "bin/holochain")
 DEB_DEPENDS = (
-    "libc6, libgcc-s1, libstdc++6, libgomp1, procps, libasound2t64 | libasound2, "
+    "libc6 (>= 2.34), libgcc-s1, libstdc++6, libgomp1, procps, libasound2t64 | libasound2, "
     "libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libatk1.0-0t64 | libatk1.0-0, "
     "libatspi2.0-0t64 | libatspi2.0-0, libcairo2, libcups2t64 | libcups2, libdbus-1-3, "
     "libexpat1, libgbm1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, "
@@ -108,6 +108,9 @@ def mac_bundle(bundle: Path, identifier: str) -> None:
                     CFBundleShortVersionString=release, CFBundleVersion=release)
     if identifier == BUNDLE_ID:
         metadata.pop("ElectronAsarIntegrity", None)  # only covered the removed default_app.asar
+        # The locked PyTorch and NumPy wheels target macOS 14 or newer.
+        if int(metadata.get("LSMinimumSystemVersion", "0").split(".")[0]) < 14:
+            metadata["LSMinimumSystemVersion"] = "14.0"
         metadata.update(CFBundleIconFile="velveteen.icns",
                         LSApplicationCategoryType="public.app-category.education")
     info.write_bytes(plistlib.dumps(metadata))

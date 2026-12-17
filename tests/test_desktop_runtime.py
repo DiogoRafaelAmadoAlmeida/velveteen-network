@@ -151,10 +151,9 @@ def test_shutdown_requests_stop_and_targets_only_live_owned_groups(supervisor, m
                      ("/api/training", None), (3, signal.SIGINT), (1, signal.SIGINT)]
 
 
-def test_switch_interrupts_startup_and_eof_ends_consent(supervisor, monkeypatch):
+def test_switch_interrupts_startup_and_eof_ends_consent(supervisor):
     stream = io.BytesIO(b'invalid\n[]\n{"command":"invalid"}\n{"command":"local"}\n')
-    monkeypatch.setattr(runtime.sys, "stdin", SimpleNamespace(buffer=stream))
-    runtime.read_commands(supervisor.commands)
+    runtime.read_commands(supervisor.commands, stream)
     with pytest.raises(runtime.Switch, match="local"):
         supervisor.spawn(["never-executed"])
     with pytest.raises(runtime.Switch, match="quit"):
@@ -231,3 +230,22 @@ def test_immediate_reconnect_distinguishes_time_wait_from_live_listener():
             accepted.close()
             assert client.recv(1) == b""
     assert runtime.available_port(port) == port
+
+
+def test_sigterm_with_open_electron_pipe_ends_without_crash(tmp_path):
+    import sys
+
+    home = tmp_path / "Private profile"
+    # Missing key with existing state halts before any service or network use.
+    (home / "evolution").mkdir(parents=True)
+    home.chmod(0o700)
+    with subprocess.Popen([sys.executable, "-B", runtime.__file__, "--data-dir", str(home)],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        try:
+            assert json.loads(child.stdout.readline())["state"] == "starting"
+            child.terminate()
+            assert child.wait(timeout=10) == 0
+            assert b"Fatal Python error" not in child.stderr.read()
+        finally:
+            if child.poll() is None:
+                child.kill()

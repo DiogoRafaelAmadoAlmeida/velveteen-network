@@ -67,7 +67,10 @@ def test_linux_launcher_permissions_and_payload(distribution, tmp_path, monkeypa
     assert stat.S_IMODE((app / "resources/payload/bin/hc").stat().st_mode) == 0o755
     assert stat.S_IMODE((electron / "chrome-sandbox").stat().st_mode) == 0o700
     assert "Exec=/usr/bin/velveteen-network\n" in (root / "usr/share/applications/velveteen-network.desktop").read_text()
-    assert "Architecture: amd64" in (root / "DEBIAN/control").read_text()
+    control = (root / "DEBIAN/control").read_text()
+    assert "Architecture: amd64" in control and "libc6 (>= 2.34)" in control
+    spec = (package.HERE / "packaging/velveteen-network.spec").read_text()
+    assert "glibc >= 2.34" in spec
     assert "--root-owner-group" in next(call for call in calls if call[0] == "dpkg-deb")
     assert not (app / "resources/default_app.asar").exists()
     assert not (app / "resources/payload/__pycache__").exists()
@@ -75,7 +78,8 @@ def test_linux_launcher_permissions_and_payload(distribution, tmp_path, monkeypa
     assert (app / "resources/LICENSE.electron").read_text() == "LICENSE"
 
 
-def test_apple_helpers_and_inside_out_signing(distribution, tmp_path, monkeypatch):
+@pytest.mark.parametrize("minimum,expected", [("13.0", "14.0"), ("15.1", "15.1")])
+def test_apple_helpers_and_inside_out_signing(distribution, tmp_path, monkeypatch, minimum, expected):
     electron, payload = distribution
     main = electron / "Electron.app"
     (main / "Contents/Resources").mkdir(parents=True)
@@ -86,7 +90,7 @@ def test_apple_helpers_and_inside_out_signing(distribution, tmp_path, monkeypatc
         # Electron's helper plist omits CFBundleExecutable.
         info = {"CFBundleName": bundle.stem}
         if bundle == main:
-            info.update(LSMinimumSystemVersion="13.0", ElectronAsarIntegrity={"default_app.asar": {}})
+            info.update(LSMinimumSystemVersion=minimum, ElectronAsarIntegrity={"default_app.asar": {}})
         (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     (payload / "python/extension.so").write_bytes(b"\xcf\xfa\xed\xfe")
     # The system temporary directory can live behind a symlink on macOS.
@@ -104,7 +108,7 @@ def test_apple_helpers_and_inside_out_signing(distribution, tmp_path, monkeypatc
         assert (bundle / "Contents/MacOS" / bundle.stem).is_file()
         assert "ElectronAsarIntegrity" not in info
         if bundle == app:
-            assert info["LSMinimumSystemVersion"] == "13.0"
+            assert info["LSMinimumSystemVersion"] == expected
     signed = [args[-1] for args in calls if args[:2] == ("codesign", "--force")]
     assert signed[-1] == app and helper in signed
     assert app / "Contents/Resources/payload/python/extension.so" in signed

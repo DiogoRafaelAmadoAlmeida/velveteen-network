@@ -31,17 +31,17 @@ def report(state, mode, message, **extra):
     print(json.dumps(dict(state=state, mode=mode, message=message, **extra)), flush=True)
 
 
-def read_commands(commands):
+def read_commands(commands, source):
     try:
-        for line in sys.stdin.buffer:
+        for line in source:
             try:
                 request = json.loads(line)
             except (ValueError, RecursionError):
                 continue
             if isinstance(request, dict) and request.get("command") in ("quit", "local", "share"):
-                commands.put(request["command"])
                 if request["command"] == "quit":
                     return
+                commands.put(request["command"])
     finally:
         commands.put("quit")
 
@@ -131,7 +131,7 @@ class Runtime:
         self.cli = [sys.executable, "-P", "-s", "-u", "-m", "velveteen"]
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("PYTHON", "NODE_", "HC_"))}
-        self.env.update(PYTHONPATH=str(PAYLOAD / "src"), PYTHONDONTWRITEBYTECODE="1",
+        self.env.update(PYTHONPATH=str(PAYLOAD / "src"), PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
                         PATH=f"{PAYLOAD / 'bin'}:/usr/bin:/bin", OMP_NUM_THREADS="2",
                         OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2")
 
@@ -184,7 +184,7 @@ class Runtime:
         from velveteen.identity import create_identity, load_identity
 
         if not os.path.lexists(self.identity):
-            if os.path.lexists(self.evolution) or os.path.lexists(self.network):
+            if any(os.path.lexists(path) for path in (self.evolution, self.network, self.data / ".hc")):
                 raise ValueError("missing existing identity")
             create_identity(self.identity)
         load_identity(self.identity)
@@ -316,13 +316,14 @@ class Runtime:
                     self.check(0.4)
             except Switch as request:
                 mode = request.args[0]
+                continue
             except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError):
-                self.close()
-                report("error", mode, f"Could not {self.stage}. Retry or continue offline." if mode == "share"
-                       else "Could not open the local model. Check storage and the app installation, then retry.")
-                mode = self.commands.get()
+                pass
             finally:
                 self.close()
+            report("error", mode, f"Could not {self.stage}. Retry or continue offline." if mode == "share"
+                   else "Could not open the local model. Check storage and the app installation, then retry.")
+            mode = self.commands.get()
 
 
 def main():
@@ -343,7 +344,10 @@ def main():
         data = data.resolve()
         with (data / "runtime.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            threading.Thread(target=read_commands, args=(commands,), daemon=True).start()
+            # A signal can arrive with the Electron pipe still open. Keep the
+            # reader off sys.stdin's buffered lock during interpreter shutdown.
+            source = os.fdopen(os.dup(sys.stdin.fileno()), "rb", buffering=0)
+            threading.Thread(target=read_commands, args=(commands, source), daemon=True).start()
             Runtime(data, commands).run()
     except BrokenPipeError:
         return 0

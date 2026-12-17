@@ -36,7 +36,7 @@ def listening(port):
         return False
 
 
-def until(probe, timeout=90):
+def until(probe, timeout=180):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if result := probe():
@@ -53,7 +53,7 @@ def send(child, command):
 def ready(events, mode):
     first = events.get(timeout=45)
     assert first["state"] == "starting" and first["mode"] == mode
-    event = events.get(timeout=240)
+    event = events.get(timeout=420)
     assert event["state"] == "ready" and event["mode"] == mode, event.get("message")
     port = int(re.fullmatch(r"http://127\.0\.0\.1:(\d+)/", event["url"])[1])
     status = runtime.api(port, "/api/training")

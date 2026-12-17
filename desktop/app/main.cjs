@@ -131,7 +131,7 @@ function launch() {
 }
 
 async function switchMode(mode) {
-  if (closing || confirming || view.state !== "ready") return;
+  if (closing || confirming || view.state !== "ready" || view.mode === mode) return;
   confirming = true;
   try {
     const sharing = mode === "share";
@@ -218,7 +218,8 @@ function start() {
   if (smoke) {
     watchdog = setTimeout(() => fail("Desktop startup timed out."), 150000);
   }
-  window.loadURL(splash).then(launch).catch(() => fail("Could not open the start screen."));
+  window.loadURL(splash).then(() => { if (!closing) launch(); })
+    .catch(() => fail("Could not open the start screen."));
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
