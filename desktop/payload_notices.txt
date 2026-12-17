@@ -1,0 +1,30 @@
+Velveteen Network desktop runtime
+
+The Velveteen software and original transfer hApp are distributed under the MIT
+license in Velveteen.txt. The unmodified step-20 checkpoint is from
+https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot
+
+Training uses the Velveteen original seed fixture (CC0-1.0). See
+seed.provenance.json and datasets/train/manifest.json in the payload.
+Evaluation uses the validation split of the original 1900 English text of
+The Wonderful Wizard of Oz by L. Frank Baum (1856–1919). The text is public
+domain in the United States. Check local rights before reuse. This edition
+excludes the source header, footer and trademark material. The full source
+record and the split digests are in datasets/evaluation/manifest.json.
+Acknowledgements: https://www.gutenberg.org/ebooks/55
+Source policy: https://www.gutenberg.org/policy/license.html
+
+This application uses the Holochain Foundation's unmodified Holochain and hc
+0.7.2 executables and @holochain/client 0.21.0. See Holochain.md for CAL-1.0.
+The corresponding sources, authorship, license notices and build instructions
+are freely available at
+https://github.com/holochain/holochain/tree/holochain-0.7.2
+https://github.com/holochain/holochain-client-js/tree/42658955efb93f784a2531e6f152c37a11809ed7
+The JavaScript dependencies and their notices are in holochain/client/node_modules.
+See Node.txt for Node.js 22.24.0 and its bundled components.
+
+CPython 3.12.16 comes from Astral's python-build-standalone release 20261026.
+See python/lib/python3.12/LICENSE.txt, the accompanying python-build-standalone
+notices here and https://github.com/astral-sh/python-build-standalone/tree/20261026
+for the build inputs. Python package licenses and metadata are retained in
+python/lib/python3.12/site-packages in the corresponding .dist-info directories.

@@ -1,0 +1,8 @@
+{
+  "name": "velveteen-desktop-build",
+  "version": "0.1.0-alpha",
+  "private": true,
+  "devDependencies": {
+    "electron": "45.8.1"
+  }
+}

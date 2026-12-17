@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Velveteen Network
+Comment=Chat with Velveteen and manage learning on this computer
+Exec=/usr/bin/velveteen-network
+Icon=velveteen-network
+Terminal=false
+Categories=Education;
+StartupWMClass=velveteen-network

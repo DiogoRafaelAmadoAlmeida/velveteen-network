@@ -1,0 +1,7 @@
+{
+  "name": "velveteen-network",
+  "productName": "Velveteen Network",
+  "version": "0.1.0-alpha",
+  "private": true,
+  "main": "main.cjs"
+}

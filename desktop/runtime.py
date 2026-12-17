@@ -1,0 +1,339 @@
+"""Private desktop supervisor. Only its stdin can request a change of mode."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import secrets
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import threading
+import time
+
+PAYLOAD = Path(__file__).resolve().parent
+APP = "velveteen_network"
+HAPP_SHA256 = "09d49f70a66ae6ce7bc0845693950b565d099b0398868374b75eb18ee1525d7c"
+NETWORK = ("velveteen-network-v1", "https://dev-test-bootstrap2.holochain.org/",
+           "https://use1-1.relay.n0.iroh-canary.iroh.link./")
+HOST = "127.0.0.1"
+
+
+def report(state, mode, message, **extra):
+    print(json.dumps(dict(state=state, mode=mode, message=message, **extra)), flush=True)
+
+
+def read_commands(commands):
+    try:
+        for line in sys.stdin.buffer:
+            try:
+                request = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(request, dict) and request.get("command") in ("quit", "local", "share"):
+                commands.put(request["command"])
+                if request["command"] == "quit":
+                    return
+    finally:
+        commands.put("quit")
+
+
+def available_port(port=0):
+    with socket.socket() as test:
+        test.bind((HOST, port))
+        return test.getsockname()[1]
+
+
+def api(port, route, body=None, timeout=1.5):
+    """Talk only to our local dashboard, with no proxy or redirect handling."""
+    connection = http.client.HTTPConnection(HOST, port, timeout=timeout)
+    try:
+        if body is None:
+            connection.request("GET", route)
+        else:
+            connection.request("POST", route, json.dumps(body), {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status // 100 == 2:
+            result = json.loads(response.read(256 * 1024))
+            if isinstance(result, dict):
+                return result
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+    finally:
+        connection.close()
+    return {}
+
+
+def stop_learning(port):
+    deadline = time.monotonic() + 10
+    job = api(port, "/api/training").get("job", {})
+    if job.get("status") in ("queued", "running") and job.get("id"):
+        api(port, "/api/training/stop", {"job_id": job["id"]})
+        while time.monotonic() < deadline:
+            if api(port, "/api/training").get("job", {}).get("status") not in ("queued", "running"):
+                break
+            time.sleep(0.1)
+
+
+def stop_child(child):
+    # Every child starts a new session. While its leader is unreaped the group
+    # ID cannot be recycled. Never look up other installations or saved PIDs.
+    for sig, timeout in ((signal.SIGINT, 4), (signal.SIGKILL, 2)):
+        if child.poll() is not None:
+            return
+        try:
+            os.killpg(child.pid, sig)
+            child.wait(timeout=timeout)
+            return
+        except ProcessLookupError:
+            child.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def watch_output(stream, pattern, result):
+    # Keep draining after startup. Raw CLI/bridge output can include private
+    # paths or keys and must never reach renderer IPC or an on-disk log.
+    with stream:
+        for line in stream:
+            if pattern is not None and (match := pattern.search(line.rstrip())):
+                result.put(match[1] if match.lastindex else True)
+                pattern = None
+
+
+class Switch(Exception):
+    """Interrupt startup as well as a running session on a new command."""
+
+
+class Runtime:
+    def __init__(self, data, commands):
+        self.data = data
+        self.commands = commands
+        self.children = []
+        self.web_port = None
+        self.identity = data / "identity.ed25519"
+        self.network = data / "holochain"
+        self.evolution = data / "evolution"
+        self.seed = PAYLOAD / "seed-run"
+        self.cli = [sys.executable, "-P", "-s", "-u", "-m", "velveteen"]
+        self.env = {k: v for k, v in os.environ.items()
+                    if not k.startswith(("PYTHON", "NODE_", "HC_"))}
+        self.env.update(PYTHONPATH=str(PAYLOAD / "src"), PYTHONDONTWRITEBYTECODE="1",
+                        PATH=f"{PAYLOAD / 'bin'}:/usr/bin:/bin", OMP_NUM_THREADS="2",
+                        OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2")
+
+    def check(self, delay=0):
+        try:
+            raise Switch(self.commands.get(timeout=delay))
+        except queue.Empty:
+            pass
+        if any(child.poll() is not None for child in self.children):
+            raise RuntimeError("child exited")
+
+    def spawn(self, args, *, marker=None, secret=None, timeout=120):
+        """Wait for a specific child startup marker, or a one-shot command to exit."""
+        self.check()
+        child = subprocess.Popen(
+            args, cwd=self.data, env=self.env, start_new_session=True,
+            stdin=subprocess.PIPE if secret else subprocess.DEVNULL,
+            stdout=subprocess.PIPE if marker else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.children.append(child)
+        try:
+            if secret:
+                with child.stdin:
+                    child.stdin.write(secret)
+            result = queue.SimpleQueue()
+            if marker:
+                threading.Thread(target=watch_output, args=(child.stdout, re.compile(marker), result),
+                                 daemon=True).start()
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if not marker and child.poll() is not None:
+                    if child.returncode:
+                        raise RuntimeError("setup failed")
+                    self.children.remove(child)
+                    return
+                if marker and not result.empty():
+                    self.check()
+                    return result.get()
+                # A successful one-shot exit between polls is expected.
+                if marker:
+                    self.check(0.1)
+                else:
+                    try:
+                        raise Switch(self.commands.get(timeout=0.1))
+                    except queue.Empty:
+                        pass
+            raise TimeoutError
+        except BaseException:
+            stop_child(child)
+            self.children.remove(child)
+            raise
+
+    def prepare_identity(self):
+        from velveteen.identity import create_identity, load_identity
+
+        if not os.path.lexists(self.identity):
+            if os.path.lexists(self.evolution) or os.path.lexists(self.network):
+                raise ValueError("missing existing identity")
+            create_identity(self.identity)
+        load_identity(self.identity)
+
+    def start_network(self):
+        network = self.network
+        hc = self.data / ".hc"
+        sandbox = network / "local"
+        config = sandbox / "conductor-config.yaml"
+        password = network / "passphrase"
+        port_file = network / "app.port"
+        token = network / "app.token"
+        happ = PAYLOAD / "holochain" / "happ" / f"{APP}.happ"
+        if hashlib.sha256(happ.read_bytes()).hexdigest() != HAPP_SHA256:
+            raise ValueError("unexpected transfer hApp")
+        for binary in ("node", "hc", "holochain"):
+            if not os.access(PAYLOAD / "bin" / binary, os.X_OK):
+                raise ValueError("missing bundled tool")
+        network.mkdir(mode=0o700, exist_ok=True)
+        if network.is_symlink() or network.stat().st_mode & 0o077:
+            raise ValueError("invalid network directory")
+        if not os.path.lexists(hc):
+            if any(network.iterdir()):
+                raise ValueError("incomplete saved sandbox")
+            with password.open("xb") as file:
+                file.write(secrets.token_hex(32).encode("ascii"))
+                file.flush()
+                os.fsync(file.fileno())
+            seed, bootstrap, relay = NETWORK
+            # Generate once without --run. hc installs the hApp and stops its
+            # temporary process. Every subsequent conductor is our direct child.
+            self.spawn([PAYLOAD / "bin/hc", "sandbox", "--piped", "--holochain-path",
+                        PAYLOAD / "bin/holochain", "generate", "--app-id", APP,
+                        "--network-seed", seed, "--root", network, "--directories", "local",
+                        "--in-process-lair", happ, "network", "--bootstrap", bootstrap, "quic", relay],
+                       secret=password.read_bytes())
+        if (hc.is_symlink() or hc.read_text().splitlines() != [str(sandbox)]
+                or sandbox.is_symlink() or config.is_symlink() or not config.is_file()):
+            raise ValueError("unexpected sandbox")
+        info = password.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_size != 64:
+            raise ValueError("invalid sandbox secret")
+        # Holochain persists attached app interfaces. Refuse an occupied port
+        # instead of sending a token to a listener from a different installation.
+        if os.path.lexists(port_file):
+            if port_file.is_symlink() or not 1024 <= (app := int(port_file.read_text())) <= 65535:
+                raise ValueError("invalid app port")
+            available_port(app)
+        else:
+            app = available_port()
+            with port_file.open("x") as file:
+                file.write(str(app))
+        admin = int(self.spawn(
+            [PAYLOAD / "bin/holochain", "--piped", "--structured=Log", "--config-path", config],
+            marker=rb"^###ADMIN_PORT:(\d{1,5})###$", secret=password.read_bytes(),
+        ))
+        if not 1 <= admin <= 65535 or app == admin:
+            raise ValueError("invalid conductor ports")
+        # The existing token issuer checks the enabled app, attaches the app
+        # interface when missing and atomically renews only the private token.
+        admin_url = f"ws://{HOST}:{admin}"
+        self.spawn([*self.cli, "peer", "issue-token", "--admin-url", admin_url,
+                    "--app-id", APP, "--app-port", str(app), "--output", token, "--replace"])
+        connection = ["--admin-url", admin_url, "--app-url", f"ws://{HOST}:{app}",
+                      "--app-token-file", token, "--shared-dir", self.data / "shared",
+                      "--network-status-file", network / "status.json"]
+        # peer run validates or publishes the signed profile before announcing
+        # peer_online. Only then may the dashboard use the signing credentials.
+        self.spawn([*self.cli, "peer", "run", "--open-network", "--evolution", "--base-run", self.seed,
+                    "--identity", self.identity, "--incoming-dir", self.data / "incoming", *connection],
+                   marker=rb'^\{"status": "peer_online", "transport": "holochain-p2p",')
+        return connection
+
+    def start(self, mode):
+        self.prepare_identity()
+        connection = (self.start_network() if mode == "share" else
+                      ["--network-status-file", self.data / "offline-status.json"])
+        port = available_port()
+        url = f"http://{HOST}:{port}/"
+        self.spawn([*self.cli, "serve", "--port", str(port), "--run", self.seed,
+                    "--identity", self.identity, "--contribute-dataset", PAYLOAD / "datasets/train",
+                    "--evaluation-dataset", PAYLOAD / "datasets/evaluation", "--evolution-dir", self.evolution,
+                    *connection], marker=rb"^Velveteen dashboard: " + re.escape(url[:-1].encode()) + rb"$")
+        self.web_port = port
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            self.check()
+            status = api(port, "/api/health")
+            if (status.get("status") == "ready" and status.get("training_available") is True
+                    and status.get("pilot", {}).get("status") in ("evolving", "rolled_back")):
+                self.check()
+                return url
+            self.check(0.2)
+        raise TimeoutError
+
+    def close(self):
+        if self.web_port is not None and self.children[-1].poll() is None:
+            stop_learning(self.web_port)
+        self.web_port = None
+        while self.children:
+            stop_child(self.children.pop())
+
+    def run(self):
+        mode = "local"
+        while mode != "quit":
+            try:
+                report("starting", mode, "Opening Velveteen…" if mode == "local" else "Connecting to Holochain…")
+                url = self.start(mode)
+                report("ready", mode, "Velveteen is ready.", url=url)
+                while True:
+                    self.check(0.4)
+            except Switch as request:
+                mode = request.args[0]
+            except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError):
+                self.close()
+                report("error", mode, "Could not start sharing. Retry or continue offline." if mode == "share"
+                       else "Could not open the local model. Check storage and the app installation, then retry.")
+                mode = self.commands.get()
+            finally:
+                self.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data-dir", type=Path, required=True)
+    data = parser.parse_args().data_dir
+    os.umask(0o077)
+    sys.path.insert(0, str(PAYLOAD / "src"))
+    commands = queue.SimpleQueue()
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: commands.put("quit"))
+    try:
+        if not data.is_absolute() or data.is_symlink():
+            raise ValueError("invalid data directory")
+        data.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if data.stat().st_mode & 0o077:
+            raise ValueError("private data directory required")
+        data = data.resolve()
+        with (data / "runtime.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            threading.Thread(target=read_commands, args=(commands,), daemon=True).start()
+            Runtime(data, commands).run()
+    except BrokenPipeError:
+        return 0
+    except (OSError, ValueError):
+        report("error", "local", "Cannot open the private data folder. Close other copies and check access.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

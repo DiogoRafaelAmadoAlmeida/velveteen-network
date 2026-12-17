@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Velveteen Network</title>
+  <defs>
+    <linearGradient id="glass" x1="0" x2=".95" y1="0" y2="1">
+      <stop stop-color="#1ad0b4"/><stop offset=".46" stop-color="#478edf"/><stop offset="1" stop-color="#7e39ec"/>
+    </linearGradient>
+    <linearGradient id="light" x1=".2" y1="0" x2=".9" y2="1">
+      <stop stop-color="white" stop-opacity=".7"/><stop offset=".7" stop-color="white" stop-opacity=".04"/><stop offset="1" stop-color="#403bcc" stop-opacity=".5"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#f8ffff"/><stop offset=".62" stop-color="#bcf5f8"/><stop offset="1" stop-color="#86cafa"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".2" cy=".03" r="1">
+      <stop stop-color="#74f6d8"/><stop offset="1" stop-color="#51b6ef" stop-opacity="0"/>
+    </radialGradient>
+    <path id="tile" d="M512 57C695 57 797 57 876 141S963 333 963 512 958 801 878 881 693 967 512 967 225 964 145 881 61 690 61 512 64 222 146 141 328 57 512 57Z"/>
+    <clipPath id="mask"><use href="#tile"/></clipPath>
+  </defs>
+  <use href="#tile" fill="url(#glass)"/>
+  <g clip-path="url(#mask)">
+    <path d="M0 0H1070L0 752Z" fill="url(#glow)" opacity=".55"/>
+    <path d="M0 683Q404 582 697 280T1024 0V1024H0Z" fill="#5347df" opacity=".16"/>
+    <path d="M0 845Q392 612 756 619T1055 427V1024H0Z" fill="#4432c6" opacity=".14"/>
+    <g fill="none" stroke="#fff" stroke-opacity=".20" stroke-width="4">
+      <path d="M95 722 275 328 741 317 912 617 512 728 95 722 15 343 275 328"/>
+      <path d="M741 317 619 58M516 728 349 975M741 317 984 221"/>
+    </g>
+    <g fill="white" opacity=".6"><circle cx="95" cy="722" r="13"/><circle cx="912" cy="617" r="13"/></g>
+  </g>
+  <use href="#tile" stroke="url(#light)" stroke-width="9" fill="none"/>
+  <path d="M284 346 474 721Q512 798 550 721L741 329" fill="none" stroke="#2f36a1" opacity=".21" stroke-width="127" stroke-linecap="round"/>
+  <path d="M278 327 464 695Q493 758 550 697" fill="none" stroke="url(#left)" stroke-width="118" stroke-linecap="round"/>
+  <path d="M473 715Q514 755 549 691L674 441" fill="none" stroke="#fff" stroke-width="118" stroke-linecap="round"/>
+  <circle cx="746" cy="297" r="77" fill="#fff"/><circle cx="746" cy="297" r="32" fill="#4a8fe5"/>
+</svg>

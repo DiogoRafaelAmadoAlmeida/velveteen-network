@@ -1,0 +1,39 @@
+"use strict";
+// Used only by --desktop-smoke-test in a fresh temporary profile. The prompt
+// and generated reply stay on this machine and are never written to CI logs.
+module.exports = async function run(window) {
+  const result = await window.webContents.executeJavaScript("(" + verifyPage.toString() + ")()");
+  if (result !== "ok") throw new Error("Onboarding test did not complete");
+};
+
+async function verifyPage() {
+  const get = id => document.getElementById(id);
+  const api = async path => (await fetch("/api/" + path)).json();
+  async function waitFor(predicate, message) {
+    for (let count = 0; count < 320; count++) {
+      if (await predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error(message);
+  }
+  const health = await api("health");
+  const training = await api("training");
+  if (health.status !== "ready" || health.step !== 20 || health.generation !== 0 ||
+      !training.evolution || training.sharing || training.job.status !== "idle" ||
+      health.checkpoint_id !== "sha256:4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1") {
+    throw new Error("Unexpected initial profile or seed");
+  }
+  await waitFor(() => get("desktop-mode") && get("peer-state").textContent === "Local only", "Missing desktop controls");
+  if (window.require || window.process || window.ipcRenderer || get("share-consent").checked ||
+      !get("training-button").disabled || getComputedStyle(document.querySelector(".join-action-row")).display !== "none") {
+    throw new Error("Check sandbox, consent or desktop interface");
+  }
+  get("response-length-setting").value = "16";
+  get("message-input").value = "Once upon a time";
+  get("message-input").dispatchEvent(new Event("input", { bubbles: true }));
+  get("composer-form").requestSubmit();
+  await waitFor(() => document.querySelector(".message-row.assistant:not(.pending) .message-bubble")?.textContent.trim(),
+    "No visible answer from packaged model");
+  if ((await api("training")).job.status !== "idle") throw new Error("Unexpected learning during chat");
+  return "ok";
+}

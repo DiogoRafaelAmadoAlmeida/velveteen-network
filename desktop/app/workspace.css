@@ -1,0 +1,29 @@
+/* Desktop-only controls replace the CLI conductor controls. */
+.sidebar { overflow-y: auto; }
+.desktop-icon { width: 48px; height: 48px; margin: -4px; }
+.nav-item.active { cursor: pointer; }
+#desktop-mode {
+  margin-top: 9px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #4a4989;
+  background: #f7f8ff;
+  border: 1px solid #e3e5f6;
+}
+#desktop-mode::before {
+  content: "";
+  flex: 0 0 14px;
+  height: 14px;
+  margin-left: 1px;
+  border-radius: 50%;
+  border: 1.5px solid #6558c6;
+  background: radial-gradient(circle, #6558c6 0 2px, transparent 2.5px);
+}
+#desktop-mode:hover { background: #eeefff; border-color: #b6b8eb; }
+.desktop-hint { color: #636c84; margin: 10px 11px 0; font-size: 11px; line-height: 1.6; }
+.contribution-panel > .join-action-row, .contribution-panel > .join-help { display: none !important; }
+.sidebar-footer { color: #5e6578; }
+@media (max-width: 760px) {
+  #desktop-mode { grid-column: 1 / -1; display: flex; justify-content: center; }
+  .desktop-hint { display: none; }
+}

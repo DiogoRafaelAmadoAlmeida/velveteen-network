@@ -1,0 +1,100 @@
+name: Build and test desktop alpha
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install Linux packaging and display tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends rpm dpkg-dev desktop-file-utils xvfb xauth cpio rpm2cpio
+      - name: Install pinned desktop engine
+        run: |
+          npm ci --prefix desktop --ignore-scripts --no-audit --no-fund
+          node desktop/node_modules/electron/install.js
+          for script in desktop/app/*.cjs; do node --check "$script"; done
+      - name: Build offline model, Python and peer tools
+        run: python desktop/build_payload.py --output "$RUNNER_TEMP/offline payload"
+      - name: Build native installers
+        run: python desktop/package.py --payload "$RUNNER_TEMP/offline payload" --output dist
+      - name: Install and launch the DEB and RPM packages
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./dist/*.deb
+          function test_installed_application() {
+            test "$(realpath /usr/bin/velveteen-network)" = /opt/velveteen-network/velveteen-network
+            test "$(stat -c '%u:%a' /opt/velveteen-network/chrome-sandbox)" = 0:4755
+            desktop-file-validate /usr/share/applications/velveteen-network.desktop
+            timeout 200 xvfb-run -a /usr/bin/velveteen-network --desktop-smoke-test | tee "$RUNNER_TEMP/desktop-result"
+            grep -q '^VELVETEEN_DESKTOP_OK linux x64' "$RUNNER_TEMP/desktop-result"
+          }
+          test_installed_application
+          sudo dpkg --remove velveteen-network
+          rpm -K dist/*.rpm
+          # Check real dependency resolution in a fresh RPM distribution.
+          docker run --rm -v "$PWD/dist:/install:ro" fedora:43 bash -ec '
+            dnf install -y /install/*.rpm
+            rpm --verify velveteen-network
+            test -x /usr/bin/velveteen-network
+            test -u /opt/velveteen-network/chrome-sandbox
+            /opt/velveteen-network/resources/payload/python/bin/python3.12 -IBc "import torch, numpy, safetensors, cryptography"
+          '
+          # Launch RPM files on the native graphical test host where Electron
+          # can use the process sandbox. System libraries were installed above.
+          sudo rpm --install --nodeps dist/*.rpm
+          test_installed_application
+      - name: Verify the disk image, copy the app and open an ARM64 window
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mount="$RUNNER_TEMP/Volume"
+          mkdir -p "$mount" "$RUNNER_TEMP/Applications"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" dist/*.dmg
+          test "$(readlink "$mount/Applications")" = /Applications
+          app="$RUNNER_TEMP/Applications/Velveteen Network.app"
+          ditto "$mount/Velveteen Network.app" "$app"
+          hdiutil detach "$mount"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$app/Contents/MacOS/Velveteen Network" --desktop-smoke-test | tee "$RUNNER_TEMP/desktop-result"
+          grep -q '^VELVETEEN_DESKTOP_OK darwin arm64' "$RUNNER_TEMP/desktop-result"
+      - name: Exercise packaged training and Holochain on a private loopback network
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo +stable build --locked --jobs 3 --manifest-path scripts/ci/local-kitsune/Cargo.toml --target-dir "$RUNNER_TEMP/kitsune"
+          payload=/opt/velveteen-network/resources/payload
+          if [[ "$RUNNER_OS" = macOS ]]; then payload="$RUNNER_TEMP/Applications/Velveteen Network.app/Contents/Resources/payload"; fi
+          python desktop/runtime_smoke.py --payload "$payload" --kitsune "$RUNNER_TEMP/kitsune/debug/local-kitsune"
+      - name: Save tested installers
+        uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ runner.os }}-${{ runner.arch }}
+          path: dist/Velveteen-Network-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
