@@ -13,11 +13,11 @@ from pathlib import Path
 
 import torch
 
-from . import enrollment as en
+from . import catalog, enrollment as en
 from .checkpoint import load_checkpoint, read_checkpoint_metadata, save_checkpoint
 from .checkpoint_sync import _durable_json, _sync_directory, _verified_run
 from .config import ModelConfig, TrainingConfig
-from .dataset import load_prepared_dataset
+from .dataset import PreparedDataset, load_prepared_dataset, sha256_bytes
 from .federation import _global_l2_norm, _validation_loss
 from .generations import _id, model_identity
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
@@ -54,6 +54,39 @@ def _improves(before, after):
     return (len(before) == len(after) > 0
             and all(type(n) in (float, int) and math.isfinite(n) and n >= 0 for n in before + after)
             and before[0] - after[0] >= MINIMUM and all(x >= y for x, y in zip(before, after)))
+
+
+def _provenance(data):
+    """Public dataset fields of the existing signed contribution schema."""
+    return dict(dataset_id=data.manifest["dataset_id"], dataset_manifest_hash=data.manifest_hash,
+                dataset_source=data.manifest["source"], dataset_license=data.manifest["license"],
+                sample_count=len(data.train_documents), validation_sample_count=len(data.validation_documents))
+
+
+def _checked_reader(reader, holdouts):
+    """Bind the in-memory paragraphs to the reviewed manifest before tokenization."""
+    if (not isinstance(reader, PreparedDataset) or not isinstance(reader.manifest, dict)
+            or reader.train_conversations is not None or reader.validation_conversations is not None):
+        raise ValueError("expected a prepared plain-text reader")
+    # PreparedDataset is frozen but contains mutable lists and a mutable manifest.
+    data = deepcopy(reader)
+    manifest = dict(data.manifest)
+    dataset_id = manifest.pop("dataset_id", None)
+    key = manifest.get("source_id")
+    if (not isinstance(key, str) or key not in catalog.SPLITS
+            or dataset_id != catalog.SPLITS[key] or en.digest(manifest) != dataset_id):
+        raise ValueError("reader differs from the approved catalog")
+    for split, documents in (("train", data.train_documents), ("validation", data.validation_documents)):
+        if (not isinstance(documents, list) or not documents or len(documents) != manifest[f"{split}_documents"]
+                or not all(isinstance(doc, str) for doc in documents)
+                or sha256_bytes(("\n\n".join(documents) + "\n").encode()) != manifest[f"{split}_sha256"]):
+            raise ValueError("reader paragraphs differ from the approved split")
+    train = set(data.train_documents)
+    if (not train.isdisjoint(data.validation_documents)
+            or any(dataset_id == h.manifest["dataset_id"] or not train.isdisjoint(h.validation_documents)
+                   for h in holdouts)):
+        raise ValueError("reader overlaps evaluation material")
+    return data
 
 
 class Evolution:
@@ -150,6 +183,14 @@ class Evolution:
                             or order <= watermarks.get(agent, []) or not _improves(before, body["individual"])):
                         raise ValueError("replayed or ineligible peer model")
                     watermarks[agent] = order
+                elif "reader" in body:
+                    if (body["catalog"] != catalog.CATALOG_HASH
+                            or body["dataset"] != catalog.SPLITS[body["reader"]]
+                            or body["dataset"] in self.settings["evaluation"]
+                            or body["provenance"]["dataset_id"] != body["dataset"]):
+                        raise ValueError("invalid signed reader provenance")
+                elif body["dataset"] != self.settings["training"]:
+                    raise ValueError("local training differs from the pinned sample")
                 previous, last_scores = current, after
             current, tip = model, en.digest(event)
             if index == anchor["count"] and tip != anchor["digest"]:
@@ -232,7 +273,7 @@ class Evolution:
         _sync_directory(target.parent)
         return self._commit(state, model, action, cancel, before=before, after=after, **evidence)
 
-    def train(self, steps, threads, cancel):
+    def train(self, steps, threads, cancel, *, reader: PreparedDataset | None = None):
         """Continue AdamW and the sampler from the last local model, keeping the seed immutable."""
         _check_stop(cancel)
         if type(steps) is not int or type(threads) is not int or not 1 <= steps <= 100 or not 1 <= threads <= 4:
@@ -241,6 +282,12 @@ class Evolution:
         parent = state["active"]
         run = Path(parent["run"])
         data, holdouts = self.material()
+        evidence = {}
+        if reader is not None:
+            data = _checked_reader(reader, holdouts)
+            evidence = dict(reader=data.manifest["source_id"], catalog=catalog.CATALOG_HASH,
+                            provenance=_provenance(data))
+            _check_stop(cancel)
         tokenizer = ByteBPETokenizer.load(run / "tokenizer.json")
         model = VelveteenLM(ModelConfig.from_dict(parent["architecture"]))
         _, metadata = read_checkpoint_metadata(run)
@@ -274,7 +321,7 @@ class Evolution:
             if self._resample:
                 return None
             return self._install(state, stage, "train", before, after, cancel, steps=steps, norm=norm,
-                                 tokens=result["tokens_processed"], dataset=data.manifest["dataset_id"])
+                                 tokens=result["tokens_processed"], dataset=data.manifest["dataset_id"], **evidence)
 
     def merge(self, item, order, cancel):
         """Evaluate the received model and its equal blend independently on local holdouts."""

@@ -57,7 +57,7 @@ def ready(events, mode):
     assert event["state"] == "ready" and event["mode"] == mode, event.get("message")
     port = int(re.fullmatch(r"http://127\.0\.0\.1:(\d+)/", event["url"])[1])
     status = runtime.api(port, "/api/training")
-    assert status["evolution"] and status["sharing"] == (mode == "share")
+    assert status["evolution"] and status["internet_education"] and status["sharing"] == (mode == "share")
     assert status["job"]["status"] == "idle"
     return port
 
@@ -79,9 +79,27 @@ def trial(payload, data, seed, url):
             local = ready(events, "local")
             assert not (data / "holochain").exists()
             before = runtime.api(local, "/api/health")
-            assert runtime.api(local, "/api/training", {"confirm_train": True})["id"]
-            until(lambda: runtime.api(local, "/api/health").get("generation", 0) > before["generation"])
+            root = data / "evolution"
+            assert not (root / "readers").exists()
+            assert not runtime.api(local, "/api/training", {"confirm_train": True})
+            assert not (root / "readers").exists()
+            assert runtime.api(local, "/api/training", {"confirm_train": True, "confirm_internet": True})["id"]
+
+            def cycle():
+                job = runtime.api(local, "/api/training").get("job", {})
+                assert job.get("status") != "failed", job.get("message")
+                return job.get("reader", {}).get("completed", 0) >= 3
+
+            until(cycle, timeout=360)
             runtime.stop_learning(local)
+            rounds = json.loads((root / "reading.json").read_text())["rounds"]
+            assert rounds == {"pg-alice-11": 1, "pg-reader-14668": 1, "pg-aesop-21": 1}, rounds
+            for name in ("alice", "pg-reader-14668", "pg-aesop-21"):
+                receipt = json.loads((root / "readers" / name / "acquisition.json").read_text())
+                assert receipt["status"] in ("downloaded", "resumed")
+            history = json.loads((root / "active.json").read_text())["history"]
+            assert history and all(entry["body"]["reader"] in rounds for entry in history)
+            print("Train fetched, verified and trained on Alice, McGuffey and Aesop.", flush=True)
             learned = runtime.api(local, "/api/health")
             reply = runtime.api(local, "/api/chat", {"message": "Hello", "max_new_tokens": 4, "seed": 7})
             assert reply["checkpoint_id"] == learned["checkpoint_id"] != before["checkpoint_id"]
@@ -110,6 +128,14 @@ def trial(payload, data, seed, url):
                 else:
                     assert original_token != token.read_bytes()
                     assert originals == [file.read_bytes() for file in preserved]
+                    assert not runtime.api(web, "/api/training", {"confirm_share": True})
+                    assert runtime.api(web, "/api/training", {"confirm_share": True, "confirm_internet": True})["id"]
+                    until(lambda: runtime.api(web, "/api/training").get("job", {}).get("rounds_shared", 0) >= 1)
+                    runtime.stop_learning(web)
+                    job = runtime.api(web, "/api/training")["job"]
+                    assert job["reader"]["status"] == "cached" and job["reader"]["completed"] >= 4
+                    assert job["status"] == "cancelled"
+                    print("Cached reader training and private Holochain publication passed.", flush=True)
         finally:
             if child.poll() is None:
                 send(child, "quit")

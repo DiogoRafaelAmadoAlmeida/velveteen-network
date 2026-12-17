@@ -52,15 +52,20 @@
 
           <section class="contribution-panel" aria-labelledby="contribution-title">
             <div class="contribution-heading">
-              <div><p class="contribution-kicker">LOCAL TRAINING · SHARED UPDATES</p><h2 id="contribution-title">Help train Velveteen</h2><p>Your machine trains a signed update from the shared checkpoint. The prepared dataset stays on your computer.</p></div>
+              <div><p class="contribution-kicker">LOCAL TRAINING · SHARED UPDATES</p><h2 id="contribution-title">Help train Velveteen</h2><p id="training-description">Your machine trains a signed update from the shared checkpoint. The prepared dataset stays on your computer.</p></div>
               <span class="peer-state" id="peer-state">Checking Holochain…</span>
             </div>
             <div class="join-action-row"><p>Connect this dashboard to the Holochain app running on your machine. If needed, Velveteen creates a private signing key locally and publishes only its public profile.</p><button class="connect-button" id="join-button" type="button" disabled>Create identity &amp; connect</button></div>
             <div class="contribution-action-row">
-              <label class="share-consent"><input id="share-consent" type="checkbox"><span>I agree to share signed model updates and public training metadata after each completed round. Updates may reveal information about the local training data.</span></label>
+              <label class="share-consent"><input id="share-consent" type="checkbox" autocomplete="off" aria-describedby="training-description" disabled><span>I agree to share signed model updates and public training metadata after each completed round. Updates may reveal information about the local training data.</span></label>
               <button class="training-button" id="training-button" type="button" disabled><span>Train Velveteen now</span><span aria-hidden="true">↗</span></button>
             </div>
             <p id="continuous-note" hidden>Educational peers may fetch reviewed books from the Project Gutenberg mirror over HTTPS. The mirror can see your IP address. Training continues after you close this tab and resumes when the peer service restarts. Stop here at any time. Your chats stay private.</p>
+            <div id="reader-progress" role="status" aria-atomic="true" hidden>
+              <strong id="reader-title"></strong>
+              <span id="reader-detail"></span>
+              <span id="reader-warning" hidden></span>
+            </div>
             <p class="contribution-status" id="contribution-status" role="status" aria-live="polite">Connect a local Holochain app and configure a prepared dataset to enable training.</p>
             <section id="education-live" hidden aria-label="Continuous education">
               <div id="education-overview"></div>
@@ -132,7 +137,7 @@
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/generate</code><span>Raw text prompt generation</span></div>
               <div class="endpoint-row"><span class="method get">GET</span><code>/api/peer</code><span>Local Holochain profile status</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/peer/join</code><span>Create or connect a local identity</span></div>
-              <div class="endpoint-row"><span class="method post">POST</span><code>/api/training</code><span>Start training and sharing after explicit consent</span></div>
+              <div class="endpoint-row"><span class="method post">POST</span><code>/api/training</code><span>Start local training with consent for configured downloads and sharing</span></div>
               <div class="endpoint-row"><span class="method post">POST</span><code>/api/training/stop</code><span>Stop the active training session</span></div>
               <p class="api-footnote">The API binds to <code>127.0.0.1</code> and accepts local browser origins. Holochain tokens and signing keys remain in local files and the conductor.</p>
             </div>

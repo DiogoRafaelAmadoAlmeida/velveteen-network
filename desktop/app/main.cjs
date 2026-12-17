@@ -136,12 +136,12 @@ async function switchMode(mode) {
   try {
     const sharing = mode === "share";
     const result = await dialog.showMessageBox(window, {
-      type: "question", buttons: [sharing ? "Connect to Holochain" : "Work offline", "Cancel"],
+      type: "question", buttons: [sharing ? "Connect to Holochain" : "Disconnect Holochain", "Cancel"],
       defaultId: 1, cancelId: 1, title: name,
-      message: sharing ? "Join the Velveteen network?" : "Return to local learning?",
+      message: sharing ? "Join the Velveteen network?" : "Disconnect from other participants?",
       detail: (sharing
-        ? "This publishes a signed public profile and lets peers exchange signed models through Holochain. Updates may reveal training information. Your chats stay private."
-        : "The desktop peer and its conductor will stop. Previously published profiles and updates remain available on the network.")
+        ? "This publishes a signed public profile and lets peers exchange signed models through Holochain. Updates may include earlier local learning and reveal training information. Your chats stay private."
+        : "The desktop peer and its conductor will stop. Previously shared records stay public. Starting training again still checks the approved book mirror.")
         + "\n\nThis closes the current conversation and stops training. Your model and learning history are kept. Training stays off until you start it again.",
     });
     if (result.response === 0 && !closing && view.state === "ready") {
@@ -181,7 +181,7 @@ function start() {
     ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
     { label: "Workspace", submenu: [
       { label: "Connect to Holochain…", click: () => switchMode("share") },
-      { label: "Work offline…", click: () => switchMode("local") },
+      { label: "Disconnect Holochain…", click: () => switchMode("local") },
       { type: "separator" }, { role: "quit" },
     ] },
     { role: "editMenu" },

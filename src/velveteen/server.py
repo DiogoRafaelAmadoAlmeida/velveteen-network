@@ -31,6 +31,7 @@ from .config import ModelConfig, TrainingConfig
 from .conversation import encode_chat_prompt
 from .evolution import Evolution
 from .generations import ActiveModelRegistry
+from .internet_learning import ReaderRotation, title as reader_title
 from .model import VelveteenLM
 from .parallel_registry import ParallelRegistry
 from .pilot_head import PilotHead
@@ -235,6 +236,7 @@ class ContributionService:
         aggregation_agents: frozenset[str] = frozenset(),
         aggregation_output: Path = Path("artifacts/rounds"),
         model_registry: ActiveModelRegistry | None = None,
+        internet_education: bool = False,
     ) -> None:
         self.base_run = base_run.expanduser()
         self.dataset_dir = dataset_dir.expanduser() if dataset_dir is not None else None
@@ -254,6 +256,9 @@ class ContributionService:
         self.aggregation_agents = aggregation_agents
         self.aggregation_output = aggregation_output
         self.model_registry = model_registry
+        if internet_education and not isinstance(model_registry, Evolution):
+            raise ValueError("internet readers require independent local evolution")
+        self.internet_education = internet_education
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
         self._round_deadline: float | None = None
@@ -418,7 +423,7 @@ class ContributionService:
     def status(self) -> dict[str, Any]:
         with self._lock:
             job = dict(self._job)
-            if self._round_deadline is not None and job.get("phase") in {"between_rounds", "resource_wait"}:
+            if self._round_deadline is not None and job.get("phase") in {"between_rounds", "resource_wait", "reader_wait"}:
                 job["remaining_seconds"] = max(0, math.ceil(self._round_deadline - time.monotonic()))
             join_job = dict(self._join_job)
         control = self.learner
@@ -431,6 +436,7 @@ class ContributionService:
         return {
             "configured": True,
             **({"evolution": True, "sharing": self.token_file is not None} if evolution else {}),
+            **({"internet_education": True} if self.internet_education else {}),
             "enabled": job["worker_online"] if control else self.dataset_dir is not None,
             "peer": self._managed_peer_status() if background_probe else self.peer_status(),
             "join": join_job,
@@ -681,7 +687,13 @@ class ContributionService:
         head, client, shared, pending = self.model_registry, None, 0, None
         exchange = Exchange(head, self.shared_dir)
         pacer = AdaptivePacer()
+
+        def report_reader(progress):
+            self._set_job(job_id, reader=progress)
+            self._advance_round(cancel, "reading", "Verifying each book before use.")
+
         try:
+            rotation = ReaderRotation(head.root) if self.internet_education else None
             while not cancel.is_set():
                 pace = pacer.decision()
                 if pace.blocked or not head.space_available():
@@ -691,10 +703,26 @@ class ContributionService:
                                            deadline=time.monotonic() + delay, interval=delay):
                         cancel.wait(delay)
                     continue
-                if not self._advance_round(cancel, "training", "Learning from the current local model."):
+                message = "Learning from the current local model."
+                if rotation:
+                    reader, wait = rotation.acquire(cancel, report_reader)
+                    self._set_job(job_id, reader=rotation.current)
+                    if reader is None:
+                        reason = "No verified reader is available. Retrying automatically."
+                        if self._advance_round(cancel, "reader_wait", reason,
+                                               deadline=time.monotonic() + wait, interval=wait):
+                            cancel.wait(wait)
+                        continue
+                    message = "Chat stays on the current model until evaluation passes."
+                if not self._advance_round(cancel, "training", message):
                     break
                 started = time.monotonic()
-                active = head.train(self.steps, self.num_threads, cancel)
+                if rotation:
+                    active = head.train(self.steps, self.num_threads, cancel, reader=reader)
+                    rotation.complete()
+                    self._set_job(job_id, reader=rotation.current)
+                else:
+                    active = head.train(self.steps, self.num_threads, cancel)
                 trained = time.monotonic()
                 message = ("Local update passed evaluation." if active else
                            "Local update did not improve the holdout. Keeping the current model.")
@@ -1431,6 +1459,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                         "generation": active["generation"], "model_id": active["model_id"],
                         "checkpoint_id": active["checkpoint_id"], "parent_model_id": active["parent_model_id"],
                         "history": [dict(action=e["action"], generation=e["model"]["generation"],
+                                         **({"reader": reader_title(e["reader"])} if e.get("reader") else {}),
                                          model_id=e["model"]["model_id"], parent_model_id=e["model"]["parent_model_id"],
                                          weight_hash=e["model"]["weight_hash"], before=e.get("before"), after=e.get("after"))
                                     for e in events],
@@ -1688,6 +1717,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                         raise RequestError(400, "training_not_confirmed", "Confirm local training first.")
                 elif body.get("confirm_share") is not True:
                     raise RequestError(400, "sharing_not_confirmed", "Confirm that you want to share a signed model update and its public training metadata.")
+                if service.internet_education and body.get("confirm_internet") is not True:
+                    raise RequestError(400, "internet_not_confirmed", "Confirm approved internet reader downloads before training.")
                 self._send_json(202, self._committee_job(service.start()))
                 return
             if path == "/api/generate":
@@ -1763,6 +1794,7 @@ def serve(
     aggregation_output: Path = Path("artifacts/rounds"),
     active_registry: Path | None = None,
     evolution_dir: Path | None = None,
+    internet_education: bool = False,
     evaluation: list[Path] | None = None,
     rollback_evolution: bool = False,
     language_progress_dir: Path | None = None,
@@ -1795,8 +1827,8 @@ def serve(
         if prior and prior.read()["pilot_status"] != "waiting_for_policy":
             raise ValueError("use a separate network status path for an independent lineage")
         registry = Evolution(evolution_dir, run_dir, identity_path, dataset_dir, evaluation)
-    elif evaluation or rollback_evolution:
-        raise ValueError("local evaluation and rollback require --evolution-dir")
+    elif evaluation or rollback_evolution or internet_education:
+        raise ValueError("local evaluation, internet readers and rollback require --evolution-dir")
     if registry is None:
         from .pilot import configured_head
         registry = configured_head(network_status_file, run_dir)
@@ -1837,6 +1869,7 @@ def serve(
             aggregation_agents=aggregation_agents,
             aggregation_output=aggregation_output,
             model_registry=registry,
+            internet_education=internet_education,
         )
     server = LocalHTTPServer(
         port, runtime, network_status_file, service, registry, language_progress_dir,

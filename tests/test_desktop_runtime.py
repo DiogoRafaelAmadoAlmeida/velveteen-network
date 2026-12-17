@@ -65,6 +65,7 @@ def test_local_start_uses_packaged_datasets_and_waits_for_verified_health(superv
                          ("--evaluation-dataset", "datasets/evaluation")):
         assert args[args.index(option) + 1] == runtime.PAYLOAD / name
     assert args[args.index("--evolution-dir") + 1] == supervisor.evolution
+    assert "--internet-education" in args
     assert not supervisor.network.exists() and not (supervisor.data / ".hc").exists()
     assert "NODE_OPTIONS" not in supervisor.env and supervisor.env["PYTHONPATH"] == str(runtime.PAYLOAD / "src")
     assert re.fullmatch(options["marker"], b"Velveteen dashboard: http://127.0.0.1:12457")

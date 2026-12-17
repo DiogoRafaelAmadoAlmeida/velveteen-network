@@ -460,6 +460,126 @@ test("local learning stays opt-in when alone or disconnected and shows the lates
   }
 });
 
+const readerMode = {
+  evolution: true, internet_education: true, configured: true, enabled: true, sharing: false,
+  peer: { status: "local" }, job: { status: "idle" },
+};
+
+test("book downloads require an informed start, with distinct local and Holochain consent", async () => {
+  for (const sharing of [false, true]) {
+    const { api, get } = dashboard();
+    const sent = [];
+    api.fetch = async (path, opts) => {
+      sent.push([path, JSON.parse(opts.body)]);
+      return jsonReply(sent.length === 1
+        ? { id: "session", status: "running", phase: "reading", reader: { status: "downloading" } }
+        : { id: "session", status: "cancelled", message: "Training stopped." });
+    };
+    api.renderContributionStatus({ ...readerMode, sharing, peer: { status: sharing ? "unavailable" : "local" } });
+    const description = get(".contribution-heading h2 + p").textContent;
+    assert.match(description, /CPU.*verified.*Alice.*McGuffey.*Aesop/);
+    assert.match(description, /gutenberg\.pglaf\.org.*IP address.*which books.*when/);
+    assert.match(description, /chats stay private/);
+    assert.match(get(".share-consent span").textContent, /Check the mirror each session.*Download approved books/);
+    assert.match(get(".share-consent span").textContent, sharing ? /Holochain.*reveal training data/ : /Peer sharing stays off/);
+    if (!sharing) assert.equal(get("#peer-state").textContent, "Peer sharing off");
+    assert.equal(get("#reader-progress").hidden, true);
+    assert.equal(get("#training-button").disabled, true);
+    await api.changeTraining();
+    get("#share-consent").checked = true;
+    api.updateTrainingButton();
+    assert.deepEqual(sent, []);
+    await api.changeTraining();
+    assert.equal(get("span:first-child").textContent, "Stop training now");
+    assert.equal(get("#training-button").disabled, false);
+    assert.equal(get("#reader-progress").hidden, false);
+    await api.changeTraining();
+    assert.deepEqual(sent, [
+      ["/api/training", sharing ? { confirm_share: true, confirm_internet: true }
+        : { confirm_train: true, confirm_internet: true }],
+      ["/api/training/stop", { job_id: "session" }],
+    ]);
+    assert.equal(get("#share-consent").checked, false);
+    assert.equal(get("#reader-progress").hidden, true);
+  }
+});
+
+test("a previous tick never authorizes newly enabled downloads or peer exchange", () => {
+  const { api, get } = dashboard();
+  for (const internet_education of [false, "true", undefined]) {
+    api.renderContributionStatus({ ...readerMode, internet_education });
+    assert.doesNotMatch(get(".share-consent span").textContent, /Download/);
+    get("#share-consent").checked = true;
+    api.updateTrainingButton();
+    assert.equal(get("#training-button").disabled, false);
+    api.renderContributionStatus(readerMode);
+    assert.equal(get("#share-consent").checked, false);
+    assert.equal(get("#training-button").disabled, true);
+  }
+  get("#share-consent").checked = true;
+  api.renderContributionStatus({ ...readerMode, sharing: true });
+  assert.equal(get("#share-consent").checked, false);
+  assert.equal(get("#training-button").disabled, true);
+});
+
+test("reading progress follows the current book, verified cache, retries and invalid sources", () => {
+  const { api, get } = dashboard();
+  const show = (reader, job = {}) => api.renderContributionStatus({ ...readerMode,
+    job: { status: "running", phase: "reading", reader, ...job } });
+  const alice = { title: "Alice", round: 7, completed: 6, available: 0, total: 3 };
+  const progress = get("#reader-progress");
+  const title = get("#reader-title");
+  const detail = get("#reader-detail");
+  const warning = get("#reader-warning");
+  for (const [status, text] of [["checking", "Verifying book"], ["downloading", "Downloading"],
+    ["downloaded", "Verified download"]]) {
+    show({ ...alice, status });
+    assert.equal(progress.hidden, false);
+    assert.equal(title.textContent, "Round 7 · Alice");
+    assert.ok(detail.textContent.startsWith(text));
+    assert.match(detail.textContent, /0 of 3 books verified this session · 6 rounds completed/);
+  }
+  const next = { title: "McGuffey", round: 8, completed: 7, available: 2, total: 3, status: "cached" };
+  show({ ...next, warning: "Skipped Aesop <offline>." }, { phase: "training" });
+  assert.equal(title.textContent, "Round 8 · Training on CPU · McGuffey");
+  assert.match(detail.textContent, /Verified cache · 2 of 3 books/);
+  assert.equal(warning.textContent, "Skipped Aesop <offline>.");
+  assert.equal(warning.firstElementChild, null);
+  show(next, { phase: "between_rounds", remaining_seconds: 3, message: "Keeping the current model." });
+  assert.match(get("#contribution-status").textContent, /Next training round in 3s · Keeping the current model/);
+  assert.doesNotMatch(title.textContent, /Training on CPU/);
+  assert.equal(warning.hidden, true);
+  show({ ...next, status: "retrying" }, { phase: "reader_wait", message: "Mirror unavailable.", remaining_seconds: 8 });
+  assert.match(get("#contribution-status").textContent, /Retrying in 8s · Mirror unavailable/);
+  assert.equal(get("#training-button").disabled, false);
+  show({ ...next, status: "invalid" }, { status: "failed", phase: "failed", message: "Book rejected." });
+  assert.match(detail.textContent, /Verification failed/);
+  assert.equal(get("#contribution-status").textContent, "Book rejected.");
+  assert.equal(get("#training-button").disabled, true);
+  show({ ...next, status: "downloading" }, { status: "failed", message: "Download interrupted." });
+  assert.equal(progress.hidden, true);
+  assert.equal(get("#contribution-status").textContent, "Download interrupted.");
+  show(next, { phase: "stopping" });
+  assert.equal(progress.hidden, true);
+  api.renderContributionStatus(readerMode);
+  assert.equal(progress.hidden, true);
+});
+
+test("only accepted local training rows credit their book in model history", async () => {
+  const { api, get } = dashboard();
+  const history = [
+    { generation: 1, action: "train", model_id: "legacy" },
+    { generation: 2, action: "merge", model_id: "combined", reader: "Ignored peer claim" },
+    { generation: 3, action: "train", model_id: "selected", reader: "Aesop’s fables", before: [4.5], after: [4.4] },
+  ];
+  api.fetch = async () => jsonReply({ ...readerMode, managed: true, generation: 3, history });
+  await api.refreshLearning();
+  assert.match(get("#learning-status").textContent, /Local generation 3 · Aesop’s fables · Holdout loss 4.5000 → 4.4000/);
+  assert.equal(get("#generation-history-text").textContent,
+    "Generation 1 · Local training\nlegacy\nGeneration 2 · Peer model combined locally\ncombined\n" +
+    "Generation 3 · Local training · Aesop’s fables\nselected");
+});
+
 test("chat model follows the current pilot checkpoint independently of publication and connectivity", async () => {
   const { api, get } = dashboard();
   api.window.location = { port: "8000" };

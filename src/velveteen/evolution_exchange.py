@@ -12,7 +12,7 @@ from safetensors.torch import save_file
 from . import enrollment as en, peer_transport as peer
 from .config import ModelConfig
 from .dataset import canonical_json, sha256_bytes
-from .evolution import MAX_NORM, _check_stop, address
+from .evolution import MAX_NORM, _check_stop, _provenance, address
 from .federation import CONTRIBUTION_SCHEMA, _global_l2_norm, load_and_verify_contribution
 from .identity import load_identity, public_key_bytes
 
@@ -21,13 +21,24 @@ def publish(head, active, shared, client, cancel):
     """Publish only a checked local training result. Metrics describe its last local session."""
     _check_stop(cancel)
     state = head.read()
-    if state["active"] != active or state["history"][-1]["body"]["action"] != "train":
+    if not state["history"] or state["active"] != active or state["history"][-1]["body"]["action"] != "train":
         raise ValueError("can only share the current locally trained model")
     session = state["history"][-1]["body"]
-    data, _ = head.material()
+    sample, _ = head.material()
+    # Reader caches can be evicted. The signed session retains the public
+    # fields of its verified split. Older sessions used the pinned sample.
+    provenance = session["provenance"] if "reader" in session else _provenance(sample)
+    if session.get("reader") == "pg-alice-11":
+        # The original hApp caps license text at 128 bytes. Alice's full
+        # 133-byte notice remains in the signed history and hashed manifest.
+        provenance = dict(provenance, dataset_license=(
+            "Public-domain text after removal of Project Gutenberg header and trademark material. "
+            "Verify local jurisdiction before reuse."))
     metadata, tokenizer, trained = peer._load_base_state(Path(active["run"]))
     _, _, seed = peer._load_base_state(head.seed_run)
-    if metadata["checkpoint_id"] != active["checkpoint_id"]:
+    if (metadata["checkpoint_id"] != active["checkpoint_id"]
+            or metadata["dataset_id"] != provenance["dataset_id"]
+            or metadata["dataset_manifest_hash"] != provenance["dataset_manifest_hash"]):
         raise ValueError("selected model changed before sharing")
     tensors = {k: (trained[k] - v).contiguous() for k, v in seed.items()}
     norm = _global_l2_norm(tensors)
@@ -47,11 +58,8 @@ def publish(head, active, shared, client, cancel):
             parent_checkpoint_id=parent, local_checkpoint_id=active["checkpoint_id"],
             architecture_version=metadata["model_config"]["architecture_version"],
             model_config_sha256=sha256_bytes(canonical_json(metadata["model_config"])),
-            tokenizer_id=tokenizer.tokenizer_id, dataset_id=data.manifest["dataset_id"],
-            dataset_manifest_hash=data.manifest_hash, dataset_source=data.manifest["source"],
-            dataset_license=data.manifest["license"], training_config=config, local_steps=steps,
-            training_tokens=session["tokens"], sample_count=len(data.train_documents),
-            validation_sample_count=len(data.validation_documents),
+            tokenizer_id=tokenizer.tokenizer_id, **provenance, training_config=config,
+            local_steps=steps, training_tokens=session["tokens"],
             metrics={k: metadata["metrics"][k] for k in ("train_loss", "validation_loss", "perplexity")},
             delta_bytes=delta.stat().st_size, delta_sha256=peer._file_sha256(delta), delta_l2_norm=norm,
             created_utc=datetime.now(timezone.utc).isoformat())

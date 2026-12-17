@@ -36,6 +36,10 @@ const elements = {
   shareConsent: document.querySelector("#share-consent"),
   trainingButton: document.querySelector("#training-button"),
   contributionStatus: document.querySelector("#contribution-status"),
+  readerProgress: document.querySelector("#reader-progress"),
+  readerTitle: document.querySelector("#reader-title"),
+  readerDetail: document.querySelector("#reader-detail"),
+  readerWarning: document.querySelector("#reader-warning"),
   temperature: document.querySelector("#temperature-setting"),
   temperatureValue: document.querySelector("#temperature-value"),
   responseLength: document.querySelector("#response-length-setting"),
@@ -188,6 +192,42 @@ let contributionPoll = 0;
 
 function canStopTraining(job) {
   return (job?.status === "queued" || job?.status === "running") && job.phase !== "stopping";
+}
+
+function readsBooks(data) {
+  return data?.evolution === true && data.internet_education === true;
+}
+
+function renderReaderProgress(job) {
+  const reader = job?.reader;
+  const visible = reader && (canStopTraining(job) || (job.status === "failed" && reader.status === "invalid"));
+  elements.readerProgress.hidden = !visible;
+  if (!visible) return;
+
+  const source = {
+    checking: "Verifying book", downloading: "Downloading", cached: "Verified cache",
+    downloaded: "Verified download", retrying: "Waiting to retry", invalid: "Verification failed",
+  }[reader.status];
+  const title = [];
+  const detail = [];
+  if (Number.isSafeInteger(reader.round) && reader.round > 0) title.push("Round " + reader.round);
+  if (job.phase === "training") title.push("Training on CPU");
+  if (typeof reader.title === "string" && reader.title) title.push(reader.title);
+  if (source) detail.push(source);
+  if (Number.isSafeInteger(reader.available) && reader.available >= 0 &&
+      Number.isSafeInteger(reader.total) && reader.total > 0 && reader.available <= reader.total) {
+    detail.push(`${reader.available} of ${reader.total} books verified this session`);
+  }
+  if (Number.isSafeInteger(reader.completed) && reader.completed >= 0) {
+    detail.push(reader.completed + (reader.completed === 1 ? " round completed" : " rounds completed"));
+  }
+  // Avoid repeating unchanged book information on every one-second poll.
+  const warning = typeof reader.warning === "string" ? reader.warning : "";
+  elements.readerWarning.hidden = !warning;
+  for (const [node, text] of [[elements.readerTitle, title.join(" · ")],
+    [elements.readerDetail, detail.join(" · ")], [elements.readerWarning, warning]]) {
+    if (node.textContent !== text) node.textContent = text;
+  }
 }
 
 function updateTrainingButton() {
@@ -359,10 +399,12 @@ function renderJobStatus(job, extra = "") {
   const seconds = job.remaining_seconds;
   const label = job.phase === "between_rounds" ? "Next training round in"
     : job.phase === "resource_wait" ? "Next resource check in"
+    : job.phase === "reader_wait" ? "Retrying in"
     : job.managed && job.phase === "cooldown" ? "Cooldown ends in" : null;
   if (!label || job.status !== "running" || job.enabled === false ||
       !Number.isSafeInteger(seconds) || seconds < 0) {
-    status.textContent = [job.message, extra].filter(Boolean).join(" ");
+    const message = [job.message, extra].filter(Boolean).join(" ");
+    if (status.textContent !== message || status.firstElementChild) status.textContent = message;
     return;
   }
   const notes = [];
@@ -370,7 +412,7 @@ function renderJobStatus(job, extra = "") {
     notes.push(job.interval_seconds.toLocaleString(undefined, {maximumFractionDigits: 1}) + "s interval");
   }
   if (typeof job.wait_reason === "string" && job.wait_reason.trim()) notes.push(job.wait_reason.trim());
-  else if (job.phase === "resource_wait" && job.message) notes.push(job.message);
+  else if ((job.phase === "resource_wait" || job.phase === "reader_wait" || job.reader) && job.message) notes.push(job.message);
   if (extra) notes.push(extra);
   const tail = notes.length ? " · " + notes.join(" · ") : "";
   // Use only the server's monotonic estimate. Keep the polite status text
@@ -386,6 +428,14 @@ function renderJobStatus(job, extra = "") {
 }
 
 function renderContributionStatus(data) {
+  const internet = readsBooks(data);
+  const previous = state.contribution;
+  const active = data.job?.status === "queued" || data.job?.status === "running";
+  // Never reuse a tick for a different download or peer-sharing choice.
+  if (readsBooks(previous) !== internet || (previous?.evolution && previous.sharing !== data.sharing) ||
+      (internet && state.trainingBusy && !active)) {
+    elements.shareConsent.checked = false;
+  }
   if (data.job?.stats?.protocol === 5 && state.contribution?.job?.enabled && !data.job.enabled) {
     elements.shareConsent.checked = false;
   }
@@ -394,29 +444,35 @@ function renderContributionStatus(data) {
   const peer = data.peer || { status: "not_configured" };
   const join = data.join || { status: "idle" };
   const job = data.job || { status: "idle" };
-  const active = job.status === "queued" || job.status === "running";
   const joining = join.status === "queued" || join.status === "running";
   state.connectionConfigured = data.configured === true;
   state.contributionEnabled = data.enabled === true;
   state.peerConnected = peer.status === "connected";
   state.trainingBusy = active;
   renderTrainingDetails(job);
+  renderReaderProgress(internet ? job : null);
 
   if (data.evolution) {
     document.querySelector(".contribution-kicker").textContent = data.sharing
       ? "LOCAL LEARNING · HOLOCHAIN SHARING" : "LOCAL LEARNING";
-    document.querySelector(".contribution-heading h2 + p").textContent =
-      "Train on this computer. Chat uses each new model as soon as it passes local checks. Your chats stay private.";
+    document.querySelector(".contribution-heading h2 + p").textContent = internet
+      ? "Your CPU trains on verified local copies of Alice’s Adventures in Wonderland, McGuffey’s Second Eclectic Reader and Aesop’s fables. " +
+        "The Project Gutenberg mirror (gutenberg.pglaf.org) can see your IP address, which books you request and when. Your chats stay private."
+      : "Train on this computer. Chat uses each new model as soon as it passes local checks. Your chats stay private.";
     document.querySelector(".join-action-row").hidden = !data.sharing;
     document.querySelector(".join-help").hidden = !data.sharing;
-    document.querySelector(".share-consent span").textContent = data.sharing
-      ? "Train until I stop, check peer models locally and share signed model updates over Holochain. Updates may reveal training data."
-      : "Train until I stop and use improved models in chat. Nothing is shared.";
+    const training = internet
+      ? "Check the mirror each session. Download approved books as needed and train until I stop"
+      : "Train until I stop";
+    document.querySelector(".share-consent span").textContent = training + (data.sharing
+      ? ". Check peer models locally and share signed model updates over Holochain. Updates may reveal training data."
+      : internet ? ". Use improved models in chat. Peer sharing stays off."
+        : " and use improved models in chat. Nothing is shared.");
   }
   elements.peerState.classList.toggle("connected", state.peerConnected);
   elements.peerState.classList.toggle("error", peer.status === "unavailable");
   if (data.evolution && !data.sharing) {
-    elements.peerState.textContent = "Local only";
+    elements.peerState.textContent = internet ? "Peer sharing off" : "Local only";
   } else if (state.peerConnected) {
     elements.peerState.textContent = `Holochain connected · ${peer.agent_id.slice(0, 15)}…`;
   } else if (peer.status === "checking") {
@@ -499,6 +555,7 @@ async function loadContributionStatus() {
     elements.peerState.classList.remove("connected");
     elements.peerState.classList.add("error");
     elements.peerState.textContent = "Local API unavailable";
+    renderReaderProgress(null);
     elements.contributionStatus.textContent = error.message || "Could not reach the local API.";
     elements.contributionStatus.classList.add("error");
     elements.joinButton.disabled = true;
@@ -521,11 +578,13 @@ async function changeTraining() {
   elements.contributionStatus.classList.remove("error");
   elements.contributionStatus.textContent = stopping ? "Stopping local training…" : "Starting local training…";
   try {
+    const consent = state.contribution?.evolution && !state.contribution.sharing
+      ? { confirm_train: true } : { confirm_share: true };
+    if (readsBooks(state.contribution)) consent.confirm_internet = true;
     const response = await fetch(stopping ? "/api/training/stop" : "/api/training", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(stopping ? { job_id: job.id }
-        : state.contribution?.evolution && !state.contribution.sharing ? { confirm_train: true } : { confirm_share: true }),
+      body: JSON.stringify(stopping ? { job_id: job.id } : consent),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message || "Could not change local training.");
@@ -560,11 +619,11 @@ async function connectHolochain() {
       return;
     }
     renderContributionStatus({
+      ...state.contribution,
       configured: true,
       enabled: state.contributionEnabled,
       peer: { status: "not_joined" },
       join: result,
-      job: { status: "idle" },
     });
     scheduleContributionStatus(800);
   } catch (error) {
@@ -815,13 +874,15 @@ async function refreshLearning() {
   if (data.evolution) {
     syncNow.hidden = true;
     const recent = data.history.at(-1);
+    const book = row => row.action === "train" && typeof row.reader === "string" && row.reader
+      ? " · " + row.reader : "";
     learningStatus.textContent = recent?.after
-      ? `Local generation ${data.generation} · Holdout loss ${recent.before[0].toFixed(4)} → ${recent.after[0].toFixed(4)}`
+      ? `Local generation ${data.generation}${book(recent)} · Holdout loss ${recent.before[0].toFixed(4)} → ${recent.after[0].toFixed(4)}`
       : recent ? "Restored a previous local model." : "Training starts from the current checkpoint.";
     document.querySelector("#generation-history").hidden = !recent;
     document.querySelector("#generation-history-text").textContent = data.history.map(row => {
       const source = { train: "Local training", merge: "Peer model combined locally", rollback: "Rollback" }[row.action];
-      return `Generation ${row.generation} · ${source}\n${row.model_id}`;
+      return `Generation ${row.generation} · ${source}${book(row)}\n${row.model_id}`;
     }).join("\n");
     return;
   }

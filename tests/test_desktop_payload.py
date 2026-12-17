@@ -1,6 +1,8 @@
 """Offline checks for the native payload builder. No conductor, registry or downloads."""
 from hashlib import sha256
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -63,3 +65,23 @@ def test_desktop_rejects_unlocked_transitive_wheels(tmp_path):
     metadata.write_text("Metadata-Version: 2.1\nName: unexpected-extra\nVersion: 1.0\n")
     with pytest.raises(ValueError, match="unlocked dependency"):
         payload.check_wheels(tmp_path)
+
+
+def test_desktop_rejects_reader_runtime_without_trust_roots(tmp_path, capfd):
+    python = tmp_path / "python/bin/python3.12"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    adapter = tmp_path / "src/velveteen/language_data.py"
+    adapter.parent.mkdir(parents=True)
+    (adapter.parent / "__init__.py").touch()
+    # A bare client context validates hosts but has no trusted certificates.
+    adapter.write_text("""
+import ssl
+MIRROR_HOST = "example.invalid"
+class _PublicMirror:
+    def __init__(self, host):
+        self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+""")
+    with pytest.raises(subprocess.CalledProcessError):
+        payload.check_runtime(tmp_path)
+    assert "Reader HTTPS requires hostname checks and trusted CA certificates" in capfd.readouterr().err

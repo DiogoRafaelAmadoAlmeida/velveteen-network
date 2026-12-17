@@ -19,11 +19,11 @@ async function verifyPage() {
   const health = await api("health");
   const training = await api("training");
   if (health.status !== "ready" || health.step !== 20 || health.generation !== 0 ||
-      !training.evolution || training.sharing || training.job.status !== "idle" ||
+      !training.evolution || !training.internet_education || training.sharing || training.job.status !== "idle" ||
       health.checkpoint_id !== "sha256:4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1") {
     throw new Error("Unexpected initial profile or seed");
   }
-  await waitFor(() => get("desktop-mode") && get("peer-state").textContent === "Local only", "Missing desktop controls");
+  await waitFor(() => get("desktop-mode") && get("peer-state").textContent === "Peer sharing off", "Missing desktop controls");
   if (window.require || window.process || window.ipcRenderer || get("share-consent").checked ||
       !get("training-button").disabled || getComputedStyle(document.querySelector(".join-action-row")).display !== "none") {
     throw new Error("Check sandbox, consent or desktop interface");
@@ -35,5 +35,22 @@ async function verifyPage() {
   await waitFor(() => document.querySelector(".message-row.assistant:not(.pending) .message-bubble")?.textContent.trim(),
     "No visible answer from packaged model");
   if ((await api("training")).job.status !== "idle") throw new Error("Unexpected learning during chat");
+  if (document.querySelector(".message-feedback") ||
+      !get("training-description").textContent.includes("gutenberg.pglaf.org")) {
+    throw new Error("Unexpected feedback controls or missing download disclosure");
+  }
+  // Exercise the shipped checkbox, button, API, HTTPS adapter and Stop together.
+  get("share-consent").click();
+  get("training-button").click();
+  await waitFor(async () => {
+    const job = (await api("training")).job;
+    if (job.status === "failed") throw new Error(job.message);
+    return job.reader?.status === "downloaded" && !get("reader-progress").hidden &&
+      get("reader-detail").textContent.includes("Verified download") &&
+      get("training-button").textContent.includes("Stop training now") && !get("training-button").disabled;
+  }, "Train did not fetch and verify a book");
+  get("training-button").click();
+  await waitFor(async () => (await api("training")).job.status === "cancelled",
+    "Stop did not end internet learning");
   return "ok";
 }

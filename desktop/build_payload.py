@@ -184,9 +184,18 @@ def check_runtime(stage: Path):
     # Load through the actual dashboard code, isolated from the builder and user site.
     probe = """
 from pathlib import Path
-import sys, torch
-torch.set_num_threads(1)
+import os, ssl, sys
 sys.path.insert(0, str(Path('src').resolve()))
+# Check the native trust store without relying on a build-runner override.
+os.environ.pop("SSL_CERT_FILE", None)
+os.environ.pop("SSL_CERT_DIR", None)
+from velveteen.language_data import MIRROR_HOST, _PublicMirror
+context = _PublicMirror(MIRROR_HOST)._context
+if (not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED
+        or not context.cert_store_stats()["x509_ca"]):
+    raise RuntimeError("Reader HTTPS requires hostname checks and trusted CA certificates")
+import torch
+torch.set_num_threads(1)
 from velveteen.server import ModelRuntime
 from velveteen.holochain_bridge import _bridge_script
 _bridge_script()

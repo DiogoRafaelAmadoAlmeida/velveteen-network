@@ -283,7 +283,7 @@ class Runtime:
         self.spawn([*self.cli, "serve", "--port", str(port), "--run", self.seed,
                     "--identity", self.identity, "--contribute-dataset", PAYLOAD / "datasets/train",
                     "--evaluation-dataset", PAYLOAD / "datasets/evaluation", "--evolution-dir", self.evolution,
-                    *connection], marker=rb"^Velveteen dashboard: " + re.escape(url[:-1].encode()) + rb"$")
+                    "--internet-education", *connection], marker=rb"^Velveteen dashboard: " + re.escape(url[:-1].encode()) + rb"$")
         self.web_port = port
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
@@ -321,7 +321,7 @@ class Runtime:
                 pass
             finally:
                 self.close()
-            report("error", mode, f"Could not {self.stage}. Retry or continue offline." if mode == "share"
+            report("error", mode, f"Could not {self.stage}. Retry or continue without peers." if mode == "share"
                    else "Could not open the local model. Check storage and the app installation, then retry.")
             mode = self.commands.get()
 

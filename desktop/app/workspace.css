@@ -21,7 +21,7 @@
 }
 #desktop-mode:hover { background: #eeefff; border-color: #b6b8eb; }
 .desktop-hint { color: #636c84; margin: 10px 11px 0; font-size: 11px; line-height: 1.6; }
-.contribution-panel > .join-action-row, .contribution-panel > .join-help { display: none !important; }
+.contribution-panel > .join-action-row:not(#learning-row), .contribution-panel > .join-help { display: none !important; }
 .sidebar-footer { color: #5e6578; }
 @media (max-width: 760px) {
   #desktop-mode { grid-column: 1 / -1; display: flex; justify-content: center; }

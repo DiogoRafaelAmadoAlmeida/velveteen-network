@@ -153,6 +153,27 @@ def list_sources() -> list[dict[str, Any]]:
     return rows
 
 
+def check_source_online(source_id: str, *, timeout: int = 5) -> bool:
+    """Check reachability on a warm start without downloading the book again.
+
+    Response headers never authorize a new revision. Cached splits still need
+    full local verification, even if the mirror returns a successful response.
+    """
+    source = APPROVED_SOURCES[source_id]
+    if source.source_url != source.download_url:
+        raise ValueError("unexpected mirror destination")
+    request = urllib.request.Request(source.download_url, method="HEAD",
+                                     headers={"User-Agent": "VelveteenNetworkDatasetPrep/0.1",
+                                              "Accept": "text/plain"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _MirrorHTTPS(), _ApprovedMirrorRedirect())
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return (response.status == 200 and
+                    response.headers.get("Content-Type", "").split(";")[0].strip().lower() == "text/plain")
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
 def download_source(source_id: str, output_path: str | Path, timeout: int = 60, *, cancel=None, rate: int = 0,
                     max_bytes: int = MAX_DOWNLOAD_BYTES) -> dict[str, Any]:
     """Download one reviewed text, resuming a partial file and pinning its digest."""
@@ -220,10 +241,12 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60, 
                         time.sleep(0.1)
                 stream.flush()
                 os.fsync(stream.fileno())
-    except BaseException:
+    except BaseException as error:
         # Keep a bounded partial file so a later retry can resume it.
         if partial.exists() and partial.stat().st_size > budget:
             partial.unlink()
+        if isinstance(error, http.client.HTTPException):
+            raise OSError("interrupted reader transfer") from error
         raise
 
     digest, size = _hash_file(partial)
