@@ -68,18 +68,18 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
 
 
 def sandbox_conductor_pids(sandbox_home: Path, *, diagnose: bool = False) -> list[int]:
+    from velveteen.conductor_process import conductor_config
+
     result = checked(["ps", "-axww", "-o", "pid=,command="])
     conductor_root = (sandbox_home / "conductors").resolve()
+    expected = conductor_root / "local" / "conductor-config.yaml"
     pids: list[int] = []
     for line in result.stdout.splitlines():
         parts = line.strip().split(maxsplit=1)
         if len(parts) != 2:
             continue
-        command, separator, config = parts[1].partition(" --config-path ")
-        if not separator or not Path(config).resolve().is_relative_to(conductor_root):
-            continue
-        executable = Path(command.split(maxsplit=1)[0]).name.lower()
-        if executable == "holochain":
+        config = conductor_config(*parts)
+        if config == expected:
             pids.append(int(parts[0]))
     if diagnose and not pids:
         print(f"No remaining conductor for {conductor_root}", file=sys.stderr, flush=True)
@@ -88,6 +88,8 @@ def sandbox_conductor_pids(sandbox_home: Path, *, diagnose: bool = False) -> lis
 
 def stop_sandbox_conductor(process: subprocess.Popen[bytes] | None, sandbox_home: Path) -> None:
     # hc sandbox can return while its Holochain child continues in a separate session.
+    if process is None:
+        return
     stop_process(process)
     pids = sandbox_conductor_pids(sandbox_home, diagnose=True)
     print(f"Stopping sandbox conductor process IDs: {pids}", flush=True)
@@ -153,7 +155,7 @@ def sandbox_command(sandbox_home: Path, *, network_seed: str, admin: int = 8888,
         "--network-seed",
         network_seed,
         "--root",
-        str(sandbox_home / "conductors"),
+        str((sandbox_home / "conductors").resolve()),
         "--directories",
         "local",
         f"--run={app}",

@@ -19,7 +19,7 @@ def test_preflight_is_read_only_scoped_and_redacts_conductor_output(tmp_path, mo
     calls = []
     def run(*args):
         calls.append(args)
-        return {("hc", "--version"): "holochain_cli 0.7.2", ("node", "--version"): "v20.0.0",
+        return {("hc", "--version"): "holochain_cli 0.7.2", ("node", "--version"): "v22.0.0",
                 ("holochain", "--version"): "holochain 0.7.2",
                 ("node", "holochain/client/check-apps.mjs", "31510"):
                     "unrelated-private-data enabled\ntraining-app enabled"}[args]
@@ -42,6 +42,19 @@ def test_preflight_is_read_only_scoped_and_redacts_conductor_output(tmp_path, mo
     assert not check.preflight(check.parse(flags))["checks"]["pinned_happ"]
     monkeypatch.setattr(check.platform, "machine", lambda: "x86_64")
     assert not check.preflight(check.parse(flags))["checks"]["native_target"]
+
+
+@pytest.mark.parametrize("version, supported", [("v20.19.0", False), ("v21.7.3", False), ("v22.0.0", True)])
+def test_preflight_matches_locked_holochain_client_node_requirement(tmp_path, monkeypatch, version, supported):
+    bridge = check.ROOT / "holochain/client"
+    packages = json.loads((bridge / "package-lock.json").read_text())["packages"]
+    required = packages["node_modules/@holochain/client"]["engines"]["node"]
+    declared = json.loads((bridge / "package.json").read_text())["engines"]["node"]
+    assert required == packages[""]["engines"]["node"] == declared == ">=22.0.0"
+    monkeypatch.setattr(check, "ROOT", tmp_path)
+    monkeypatch.setattr(check, "command", lambda *args: version if args == ("node", "--version") else "")
+    report = check.preflight(check.parse(["--destination", str(tmp_path / "work/device-trial")]))
+    assert report["checks"]["node_22_or_newer"] is supported
 
 
 def test_preflight_rejects_reuse_escape_and_unpaired_options(tmp_path, monkeypatch):

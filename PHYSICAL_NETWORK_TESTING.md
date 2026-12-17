@@ -5,7 +5,7 @@
 ## Prepare each machine
 
 1. Confirm the owner has authorized this test on this device. Use a fresh private workspace, independent installation and locally held identity. Keep any pilot registry, seed, keys, journals, sandbox, data, ports and service configuration intact.
-2. Follow step 01 on [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos). Use a native arm64 shell on the Mac. Install the same approved revision on both. Use the existing environment when already installed.
+2. Follow steps 01 and 05 on [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos). Use a native arm64 shell on the Mac. Install the same approved revision on both. Use the existing environment when already installed.
 3. In the repository, choose a new path below the ignored `work/` directory on each device. The [preflight](scripts/physical_preflight.py) checks for an unused path and creates nothing. The default 4 GiB free-space threshold is a local check. Set `--min-disk-mib` for the expected checkpoint cache, model copies, optimizer state and sandbox growth.
 
 ```sh
@@ -45,7 +45,7 @@ The [device verifier](scripts/verify_device.py) reads local files only. It accep
 
 The [open training host](OPEN_TRAINING.md) can use a private loopback Kitsune port or an authorized private Holochain bootstrap and Iroh relay. Only the same-host network has been exercised. The experimental registrars automatically verify the structure and author binding of applications from disposable participants. They cannot establish that each key represents a different person. Use only a controlled test network. Keep the network seed private and never reuse a pilot identity. The later three-round exercise uses the older synchronization hApp.
 
-1. Complete step 01 on the chosen platform. Follow the [isolated build instructions](SHARDED_DISCOVERY.md#isolated-build-verification-and-rollback) and [prepare the three offline readers](INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training). In the activated project environment, check the exact sharded bundle expected by [the host](scripts/ci/run_parallel.py). Stop on any failed check.
+1. Complete steps 01 and 05 on the chosen platform. Follow the [isolated build instructions](SHARDED_DISCOVERY.md#isolated-build-verification-and-rollback) and [prepare the three offline readers](INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training). In the activated project environment, check the exact sharded bundle expected by [the host](scripts/ci/run_parallel.py). Stop on any failed check.
 
 ```sh
 python scripts/physical_preflight.py --destination work/open-learner \
@@ -58,6 +58,7 @@ python scripts/physical_preflight.py --destination work/open-learner \
 3. On this same host use a separate Holochain terminal in the project root. Choose unused ports and a fresh `work/open-cell`. The bootstrap and relay use the same local Kitsune base URL. Iroh adds its relay path. Leave this new conductor running.
 
 ```sh
+. .venv/bin/activate
 project="$PWD"
 native="http://127.0.0.1:${KITSUNE_PORT:?}/"
 mkdir -p work
@@ -129,6 +130,7 @@ python scripts/ci/run_parallel.py --root work/physical-host --port 28520 \
 3. On the authorized second machine use a new isolated conductor terminal. Leave this command running. Do not reuse the identity from a previous rehearsal.
 
 ```sh
+. .venv/bin/activate
 project="$PWD"
 mkdir -p work
 mkdir -m 700 work/physical-cell

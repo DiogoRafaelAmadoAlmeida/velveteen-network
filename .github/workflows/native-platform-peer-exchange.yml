@@ -45,6 +45,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up the Holochain client's Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install a clean platform-specific Python environment
         shell: bash
         run: |

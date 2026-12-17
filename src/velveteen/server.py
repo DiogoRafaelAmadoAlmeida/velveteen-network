@@ -26,6 +26,7 @@ import torch
 
 from .identity import agent_id_from_public_key
 from .checkpoint import load_checkpoint, read_checkpoint_metadata
+from .conductor_process import conductor_config
 from .config import ModelConfig, TrainingConfig
 from .conversation import encode_chat_prompt
 from .evolution import Evolution
@@ -477,10 +478,7 @@ class ContributionService:
                 if len(fields) != 3 or fields[1] != str(os.getuid()):
                     continue
                 pid, _, cmd = fields
-                executable, separator, path = cmd.partition(" --config-path ")
-                if not separator or Path(executable.split()[0]).name != "holochain":
-                    continue
-                if Path(path).resolve() != config:
+                if conductor_config(pid, cmd) != config:
                     continue
                 try:
                     os.kill(int(pid), signal.SIGTERM)

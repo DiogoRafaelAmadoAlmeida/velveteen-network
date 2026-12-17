@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7fb">
-  <meta name="description" content="Join the Velveteen Network research preview and train a signed model update on your own computer.">
-  <title>Join Velveteen Network</title>
+  <meta name="description" content="Install Velveteen on Linux, train on one computer and optionally share updates through Holochain.">
+  <title>Install Velveteen Network · Linux x86_64</title>
   <style>
     :root {
       color-scheme: light;
@@ -165,11 +165,15 @@
     }
     .step::before { position: absolute; top: 0; right: 0; left: 0; height: 3px; background: var(--accent); content: ""; opacity: .78; }
     .step:hover { transform: translateY(-2px); border-color: rgba(118, 87, 245, .25); box-shadow: 0 18px 36px rgba(36, 47, 86, .1); }
-    .step-number { color: #5966bd; font-size: 8px; font-weight: 780; letter-spacing: .13em; }
+    .step-number { color: #4b57a6; font-size: 10px; font-weight: 780; letter-spacing: .13em; }
     .step h3 { margin: 9px 0 8px; color: #20233c; font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
-    .step p { margin: 0; color: #59627a; font-size: 11px; line-height: 1.75; }
+    .step p { margin: 0; color: #59627a; font-size: 13px; line-height: 1.65; }
+    .step p + p, .step pre + p, .step pre + pre { margin-top: 12px; }
+    main > section + section { margin-top: 42px; }
+    main > section:not(.hero) > p { line-height: 1.65; font-size: 14px; color: #424a69; }
+    p a { color: #514bb1; text-underline-offset: 3px; }
     .wide { grid-column: 1 / -1; }
-    code { color: #594bc0; font: 10px ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    code { color: #594bc0; font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
     pre {
       overflow: auto;
       margin: 11px 0 0;
@@ -178,7 +182,7 @@
       border-radius: 9px;
       background: #171b2d;
       color: #dce5ff;
-      font: 10px/1.75 ui-monospace, SFMono-Regular, Consolas, monospace;
+      font: 12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
@@ -210,7 +214,7 @@
       .actions { align-items: stretch; flex-direction: column; }
       .button { width: 100%; }
       .step { padding: 16px; }
-      pre { padding: 11px; font-size: 9px; }
+      pre { padding: 11px; font-size: 11px; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
@@ -222,141 +226,234 @@
   <div class="wrap">
     <header>
       <a class="brand" href="#top" aria-label="Velveteen Network home"><span class="mark">v</span><span><strong>velveteen</strong><small>NETWORK RESEARCH PREVIEW</small></span></a>
-      <nav><a href="#join">Join</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">Source</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases">Downloads</a></nav>
+      <nav><a href="#join">Install</a><a href="#sharing">Share</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">Source</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases">Downloads</a></nav>
     </header>
     <main id="top">
       <section class="hero">
         <p class="eyebrow">A DECENTRALIZED LANGUAGE MODEL EXPERIMENT</p>
         <h1>Train locally.<br><em>Share what you learn.</em></h1>
-        <p class="lead">Velveteen Network lets each participant train a signed model update on their own computer and publish its provenance through a shared Holochain network.</p>
-        <div class="actions"><a class="button primary" href="#join">Start the join setup</a><a class="button" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network">View the source on GitHub</a></div>
-        <div class="notice"><strong>Experimental Holochain peer network:</strong> Velveteen transfers update files with Holochain remote calls. Holochain relay services may forward encrypted traffic when direct connections fail. Every participant needs the same Velveteen hApp/DNA and compatible Holochain bootstrap and relay settings. Keep the local dashboard and peer service running when participating. Never paste a private key, seed phrase, or app token into a website.</div>
+        <p class="lead">Start with one computer. Velveteen checks each training session against separate text and uses improvements in your next chat message. Connect more computers through Holochain whenever you’re ready.</p>
+        <div class="actions"><a class="button primary" href="#join">Install on Linux</a><a class="button" href="#restart">Restart or upgrade</a></div>
+        <div class="notice"><strong>Research preview.</strong> The small model may produce incoherent replies. Training starts off. Your chats stay local. Keep your signing key, sandbox passphrase and token private.</div>
       </section>
       <section id="join">
-        <h2 class="section-title">Join the pilot</h2>
+        <h2 class="section-title">Start on one computer</h2>
         <div class="platform-choice" aria-label="Choose an installation guide">
-          <strong>Choose your operating system:</strong>
-          <a class="button primary" href="#install-linux">Linux install guide</a>
-          <a class="button" href="macos.html">macOS install guide</a>
+          <strong>Installation guide</strong>
+          <a class="button primary" href="#install-linux">Linux · x86_64</a>
+          <a class="button" href="macos.html#join">macOS · Apple Silicon</a>
         </div>
-        <p>Choose your network before step 02. For the original pilot, follow all six steps. Invited educational participants should complete step 01, then go to <a href="#education">Continuous education</a>. Returning users should reuse their existing installation and saved identities. For a private experiment, see <a href="#research">protocol trials</a> or <a href="#open-training">join open training after V1</a>.</p>
+        <p>For a new installation, follow steps 01–04 in one terminal. You can train offline after setup. To share updates straight away, complete steps 01–03 and continue to <a href="#sharing">Holochain sharing</a>. Already installed? <a href="#restart">Reuse your saved setup</a>.</p>
+        <p>Invited educational participants need only <a href="#install-linux">step 01</a> and <a href="#holochain-tools">step 05</a> before <a href="#education">continuous education</a>. Separate <a href="#research">research trials</a> use their own networks.</p>
         <div class="steps">
           <article id="install-linux" class="step platform-guide">
             <span class="step-number">01 · INSTALL · LINUX</span>
-            <h3>Set up the local app on Linux</h3>
-            <p>Use x86_64 Linux with Git, curl, Node.js 20+ with npm, and Python 3.12. The dependency lock selects <code>torch==2.15.0+cpu</code>. Check that <code>uname -m</code> prints <code>x86_64</code>. You also need the Holochain 0.7.2 CLI and conductor (<a href="https://developer.holochain.org/get-started/">official setup guide</a>). Participants in each network must agree on the hApp, network seed, bootstrap, relay and base checkpoint. The bootstrap and relay addresses are Holochain service endpoints, not websites to open in a browser.</p>
-            <p>Holochain's recommended development setup uses Nix on Linux. If you have not set up Holochain's Nix environment before, run its official setup script once. Skip this command if the Holochain Nix setup is already installed; do not run the script a second time.</p>
-            <p><strong>NixOS users:</strong> Skip the standard installation script. Follow <a href="https://developer.holochain.org/get-started/install-advanced/#installing-on-nixos">Holochain’s advanced NixOS instructions</a> and then continue with the repository setup below.</p>
-            <pre>bash &lt;(curl https://holochain.github.io/holochain/setup.sh)</pre>
-            <p>If you ran the setup script, close this terminal and open a new one before continuing. In the new terminal, clone the repository and install its dependencies:</p>
+            <h3>Install Velveteen</h3>
+            <p>Use x86_64 Linux with glibc. Install <a href="https://www.python.org/downloads/">Python 3.12</a> and its venv support through your distribution if needed. Use Git, curl, tar and Python 3.12 with venv and pip. Check that the first two commands below both print <code>x86_64</code>. Use a native Python if either differs. Allow several GB of free space.</p>
+            <pre>uname -m
+python3.12 -c 'import platform; print(platform.machine())'
+python3.12 --version</pre>
+            <p>Start in a folder where you want a new checkout. Run one block at a time and stop if a command fails.</p>
             <pre>git clone https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network.git
 cd velveteen-network
-uname -m
-python3.12 --version
 python3.12 -m venv .venv
 . .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.lock
 python -m pip install --no-deps -e .
 python -m pip check
 python -c 'import torch; print(torch.__version__)'
+velveteen serve --help</pre>
+            <p>The lock selects <code>torch==2.15.0+cpu</code>. Check for <code>--evolution-dir</code> in the help. Run the remaining commands from this repository folder.</p>
+          </article>
+          <article class="step" id="seed">
+            <span class="step-number">02 · VERIFY THE CHECKPOINT</span>
+            <h3>Download the shared starting model</h3>
+            <p>Run this once for a fresh installation. It checks the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot">release archive</a> before extracting it. Keep the seed unchanged so independently trained computers can exchange updates.</p>
+            <pre>(
+  set -e
+  mkdir -p artifacts
+  if test -e artifacts/seed-run; then
+    echo "Seed exists. Keep your current checkpoint."
+    exit 1
+  fi
+  curl -fsSL --retry 3 \
+    https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz \
+    -o artifacts/seed.tar.gz
+  echo 'c6e488f2c32e03fc92a6e42acfdd793e737976d14f1da6f2cb73aeb957277877  artifacts/seed.tar.gz' | sha256sum -c -
+  tar -xzkf artifacts/seed.tar.gz
+  velveteen inspect --run artifacts/seed-run
+)</pre>
+            <p>Look for <strong>OK</strong>, step <strong>20</strong> and a checkpoint ID beginning with <code>sha256:4fa8211f</code>. A hash mismatch means you should stop and check the download. Never extract over an existing run.</p>
+          </article>
+          <article class="step" id="prepare">
+            <span class="step-number">03 · FIRST INSTALL ONLY</span>
+            <h3>Create your key and prepare two datasets</h3>
+            <p>The local signing key records your model history even when you work alone. Create it once. Train on the included CC0 sample and reserve the validation split of <em>The Wonderful Wizard of Oz</em> for evaluation.</p>
+            <pre>velveteen identity create \
+  --output artifacts/agents/my-agent.ed25519
+velveteen prepare-dataset \
+  data/examples/seed.txt data/processed/my-data \
+  --source "Velveteen original seed fixture" \
+  --license "CC0-1.0"</pre>
+            <p>The next command fetches a <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/data/language/README.md">reviewed, checksum-pinned book</a> from a Project Gutenberg mirror. The mirror can see your IP address. Check the terms for your location.</p>
+            <pre>velveteen dataset download pg-wizard-55 \
+  --output work/pilot-evaluation/wizard.txt
+velveteen dataset prepare pg-wizard-55 \
+  --input work/pilot-evaluation/wizard.txt \
+  --output data/processed/wizard-holdout-v1</pre>
+            <p>Keep evaluation text out of training. With your own licensed plain text, use two distinct prepared datasets and change both paths consistently before the first launch. Never overwrite an existing dataset.</p>
+          </article>
+          <article class="step" id="local">
+            <span class="step-number">04 · LOCAL ONLY</span>
+            <h3>Start the dashboard</h3>
+            <p>No Holochain, Node.js or second computer is needed here. Let Velveteen create its own private history directory. Leave the terminal running.</p>
+            <pre>. .venv/bin/activate
+velveteen serve --run artifacts/seed-run --port 8000 \
+  --identity artifacts/agents/my-agent.ed25519 \
+  --contribute-dataset data/processed/my-data \
+  --evaluation-dataset data/processed/wizard-holdout-v1 \
+  --evolution-dir artifacts/local-evolution</pre>
+            <p>Open <a href="http://127.0.0.1:8000/">127.0.0.1:8000</a>. Look for <strong>Local only</strong> and, on first launch, <strong>Ready for local learning</strong>. You can chat immediately.</p>
+            <p>To learn, review the consent box, select it and choose <strong>Train Velveteen now</strong>. The next message uses each model that passes local checks. A reply already in progress finishes on its starting model. Expand <strong>Verified generation history</strong> after the first improvement.</p>
+            <p>Closing the tab leaves training running. Choose <strong>Stop training now</strong>, wait for <strong>Training stopped</strong>, then press Ctrl+C in the terminal before changing modes. Repeat this step to restart locally.</p>
+          </article>
+        </div>
+      </section>
+      <section id="sharing">
+        <h2 class="section-title">Add Holochain sharing</h2>
+        <p>Optional after steps 01–03. Stop a local-only dashboard before using port 8000 again. Open three terminals in the same repository folder. Each computer needs its own identity and conductor. Reuse its original seed, training set, evaluation set and history.</p>
+        <div class="steps">
+          <article class="step" id="holochain-tools">
+            <span class="step-number">05 · TERMINAL 1 · TOOLS</span>
+            <h3>Install the peer tools</h3>
+            <p>Install <a href="https://nodejs.org/en/download">Node.js 22+</a> with npm. Check the major version before installing the locked Holochain client. The pilot hApp is already in the repository.</p>
+            <pre>. .venv/bin/activate
 node --version
 npm --version
 npm ci --prefix holochain/client
 npm ls --prefix holochain/client @holochain/client</pre>
-            <p>From the repository folder, enter the Holochain 0.7 development shell:</p>
-            <pre>nix develop "github:holochain/holonix?ref=main-0.7"</pre>
-            <p>Inside the Holochain shell, activate the project environment and verify that both commands report version 0.7.2:</p>
+            <p>Expect client <strong>0.21.0</strong>. If you already have both Holochain 0.7.2 tools, skip this download. Otherwise install the <a href="https://github.com/holochain/holochain/releases/tag/holochain-0.7.2">official Linux binaries</a> into the project environment. The checks must both print <strong>OK</strong>.</p>
+            <pre>(
+  set -e
+  target="$PWD/.venv/bin"
+  cd "$(mktemp -d)"
+  release=https://github.com/holochain/holochain/releases/download/holochain-0.7.2
+  curl -fsSL --retry 3 "$release/hc-x86_64-unknown-linux-gnu" -o hc
+  curl -fsSL --retry 3 "$release/holochain-x86_64-unknown-linux-gnu" -o holochain
+  echo '52af35d1d68ebe40b15af8ae998b0a2dc50bd3bb488451b609d48587a68171bb  hc' | sha256sum -c -
+  echo '7db9c857fe06beae6eb81491bfbbd2f09aa1c8d540f86b8fe78d2bfc29acc3c2  holochain' | sha256sum -c -
+  chmod 755 hc holochain
+  mv -n hc holochain "$target/"
+)</pre>
             <pre>. .venv/bin/activate
-holochain --version
-hc --version</pre>
-            <p>For an optional <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md">owner-authorized device rehearsal</a>, check the local tools, synchronization hApp, free space and an unused path. This command creates no files and joins no network.</p>
-            <pre>python scripts/physical_preflight.py --expect linux-x86_64 --destination work/physical-rehearsal</pre>
-            <p>Use this Holochain shell in Terminal 1. The conductor, dashboard, and peer service must run in three separate Terminals. Activate the Python environment in Terminals 2 and 3 with <code>. .venv/bin/activate</code>.</p>
+hc --version
+holochain --version</pre>
+            <p>Both tools must report <strong>0.7.2</strong>. If a different version appears, check your shell’s executable paths. Existing <a href="https://developer.holochain.org/get-started/">Holochain development shells</a> can also supply the matching tools.</p>
           </article>
-          <article class="step"><span class="step-number">02 · GET THE SHARED BASE</span><h3>Use the same checkpoint</h3><p>Every update must start from the same checkpoint. In Terminal 2, open the repository folder (the folder containing README.md) and download the shared seed checkpoint. It is a small research fixture, not a capable chatbot.</p><pre>mkdir -p artifacts
-curl -L https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot/velveteen-seed-checkpoint.tar.gz | tar -xz</pre><aside class="callout" id="checkpoint-sync"><strong>Checkpoint synchronization preview</strong><p>Join as a consumer or checkpoint provider using the synchronization hApp and a verified public trust policy from the validators. Your local dashboard can wait for an approved checkpoint, show download progress, and recover model state from reachable providers. An existing pilot can stay online while you set up the preview in a separate checkout.</p><p><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#resilient-checkpoint-synchronization-preview">Synchronization setup, restart and recovery commands</a></p><p>On a network configured for registered contributors, your peer can train from the latest verified checkpoint and submit signed updates automatically. Both validators evaluate each update before inclusion. <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#automatic-integration-of-registered-contributors">Set up autonomous contributions and read the dashboard results</a>.</p></aside>
-        <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot">View release details and checksums →</a></div></article>
-          <article class="step"><span class="step-number">03 · CONNECT YOUR LOCAL APP</span><h3>Keep credentials on your machine</h3><p>For a first installation, run this from the repository folder in the Terminal 1 Holochain shell from step 01. For an existing installation, use the restart instructions below. The local conductor creates and stores its Holochain agent key. The command below installs the hApp included in the repository and starts a conductor with the pilot network settings. The bootstrap URL is used for Holochain network discovery; Velveteen does not upload model files to it. Holochain's relay service may forward encrypted peer traffic if a direct connection cannot be made. Keep Terminal 1 open while participating.</p><pre>mkdir -p artifacts/peer-node/conductors
+          <article class="step" id="conductor">
+            <span class="step-number">06 · TERMINAL 1 · NEW CONDUCTOR</span>
+            <h3>Start the pilot network</h3>
+            <p>First installation only. If you have a saved sandbox or <code>.hc</code> file, use <a href="#restart">restart instructions</a>. Check the packaged transfer hApp before creating your sandbox.</p>
+            <pre>echo '09d49f70a66ae6ce7bc0845693950b565d099b0398868374b75eb18ee1525d7c  holochain/happ/velveteen_network.happ' | sha256sum -c -</pre>
+            <p>After <strong>OK</strong>, run the following command and save your sandbox passphrase privately. Keep this terminal open.</p>
+            <pre>mkdir -p artifacts/peer-node/conductors
 hc sandbox --force-admin-ports=8888 generate \
   --app-id velveteen_network \
   --network-seed velveteen-network-v1 \
-  --root artifacts/peer-node/conductors \
+  --root "$PWD/artifacts/peer-node/conductors" \
   --directories local \
   --run=8889 \
   --in-process-lair \
-  holochain/happ/velveteen_network.happ \
+  "$PWD/holochain/happ/velveteen_network.happ" \
   network --bootstrap https://dev-test-bootstrap2.holochain.org/ \
-  quic https://use1-1.relay.n0.iroh-canary.iroh.link./</pre><p>First-time setup only. Once the conductor is ready, open Terminal 2 in the repository and issue its app token:</p><pre>. .venv/bin/activate
-velveteen peer issue-token \
-  --admin-url ws://127.0.0.1:8888 \
-  --app-id velveteen_network \
-  --app-port 8889 \
-  --output artifacts/holochain.token</pre></article>
-          <article class="step wide">
-            <h3>Start again after stopping or rebooting</h3>
-            <p>To stop, press Ctrl+C in Terminal 3 (peer service), Terminal 2 (dashboard), then Terminal 1 (conductor). Wait for the conductor to exit. If startup reports an occupied port, check which process owns it with <code>lsof -nP -iTCP:8888 -iTCP:8889 -sTCP:LISTEN</code>. Stop a previous conductor from its original terminal or send TERM to its confirmed PID. If another program owns a port, resolve that conflict before retrying.</p>
-            <p>In Terminal 1, return to your existing repository folder and enter the Holochain 0.7.2 shell from step 01. Run:</p>
-            <pre>hc sandbox --force-admin-ports=8888 run --all</pre>
-            <p>Enter your existing sandbox passphrase if prompted. The <code>.hc</code> file points to the saved conductor, including its Holochain key and source chains. Holochain 0.7.2 restores the persisted app interface on port 8889. If your installation lists more than one sandbox, run <code>hc sandbox list</code> and use <code>run</code> with the saved Velveteen sandbox index in place of <code>run --all</code>.</p>
-            <p>In Terminal 2, reactivate the virtual environment. Holochain 0.7.2 keeps app tokens in memory, so issue a new token after the conductor restarts. Use the same command if the token expires while the conductor is running or if the app interface is missing. When restarting only the dashboard or peer service, reuse the existing valid token. Use the same app ID and token path as your original installation. Keep your existing Ed25519 key file and pass it to the dashboard and peer service as before.</p>
+  quic https://use1-1.relay.n0.iroh-canary.iroh.link./</pre>
+            <p>The pilot uses the same hApp, network seed and discovery settings on every device. Holochain handles all participant communication. Its relay can forward encrypted traffic when a direct connection fails.</p>
+          </article>
+          <article class="step" id="connected">
+            <span class="step-number">07 · TERMINAL 2 · DASHBOARD</span>
+            <h3>Connect your existing key</h3>
+            <p>Wait for <strong>Conductor launched</strong> in Terminal 1. The first <code>Conductor ready</code> can appear during setup. In Terminal 2, confirm the app list shows <code>velveteen_network enabled</code> before continuing.</p>
             <pre>. .venv/bin/activate
-velveteen peer issue-token \
+node holochain/client/check-apps.mjs 8888</pre>
+            <p>Issue the first private token. If the file exists, see <a href="#restart">token renewal</a>.</p>
+            <pre>velveteen peer issue-token \
   --admin-url ws://127.0.0.1:8888 \
-  --app-id velveteen_network \
-  --app-port 8889 \
-  --output artifacts/holochain.token \
-  --replace</pre>
-            <p>This atomically replaces the local token file with mode 600 permissions and restores the app interface if needed. If you renewed the token while either service was running, restart both so they reload it. With an existing dataset and checkpoint, resume at step 05 in Terminal 2, then step 06 in Terminal 3.</p>
-          </article>
-          <article class="step wide">
-            <span class="step-number">04 · PREPARE YOUR DATA</span>
-            <h3>Choose a dataset and save it locally</h3>
-            <p>In Terminal 2, prepare the bundled CC0 dataset. Each partition must contain at least the checkpoint context length plus one token after tokenization. For the pilot checkpoint, that means at least 65 training tokens and 65 validation tokens. Short example sentences can pass preparation and still be too short for training.</p>
-            <p><strong>Use the bundled CC0 dataset</strong></p>
-            <pre>velveteen prepare-dataset \
-  data/examples/seed.txt \
-  data/processed/my-data \
-  --source "Velveteen original seed fixture" \
-  --license "CC0-1.0"</pre>
-          </article>
-          <article class="step"><span class="step-number">05 · OPEN THE LOCAL DASHBOARD</span><h3>Connect your Holochain identity</h3><p>In Terminal 2, start the dashboard from the repository folder after preparing your dataset. Leave the dashboard running. On an existing installation, use your original dataset, identity, and token paths if they differ from the examples.</p><pre>. .venv/bin/activate</pre><pre>velveteen serve --run artifacts/seed-run \
-  --contribute-dataset data/processed/my-data \
+  --app-id velveteen_network --app-port 8889 \
+  --output artifacts/holochain.token</pre>
+            <p>On first connection, run the next command once to bind your existing signing key to this conductor. It publishes a signed public profile through Holochain. Wait for it to finish before launching either service.</p>
+            <pre>velveteen peer join \
   --identity artifacts/agents/my-agent.ed25519 \
   --admin-url ws://127.0.0.1:8888 \
   --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token</pre>
-            <p>If Holochain is unavailable, confirm that Terminal 1 is running the saved sandbox. From another terminal in the project, check its installed app IDs and status without changing anything.</p>
-            <pre>node holochain/client/check-apps.mjs 8888</pre>
-            <p>Use the enabled ID for your pilot in both the token command and <code>velveteen serve --app-id</code>. Use the matching token file, app port and original identity. If the default app is disabled, verify the correct ID before renewing a token. Do not generate another sandbox to reconnect.</p>
-            <p>Open <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a> in your browser.</p>
-            <p>Click <strong>Create identity &amp; connect</strong> on your first connection. Velveteen saves the private signing key locally and publishes its signed public profile through Holochain. If you already have a local identity and need to connect, click <strong>Connect Holochain</strong>. If the button says <strong>Disconnect Holochain</strong>, you are already connected. Leave it alone and continue to step 06.</p>
-            <p>With the command above, start the conductor in Terminal 1 before connecting. Starting or stopping it from the dashboard requires the optional managed conductor setup described in the README.</p>
+            <p id="start-connected"><strong>Launch the dashboard.</strong> Keep the local learning settings from step 04 and add the conductor options.</p>
+            <pre>. .venv/bin/activate
+velveteen serve --run artifacts/seed-run --port 8000 \
+  --identity artifacts/agents/my-agent.ed25519 \
+  --contribute-dataset data/processed/my-data \
+  --evaluation-dataset data/processed/wizard-holdout-v1 \
+  --evolution-dir artifacts/local-evolution \
+  --admin-url ws://127.0.0.1:8888 \
+  --app-url ws://127.0.0.1:8889 \
+  --app-token-file artifacts/holochain.token \
+  --shared-dir artifacts/peer-shared</pre>
+            <p>Open or refresh <a href="http://127.0.0.1:8000/">the dashboard</a>. Wait for <strong>Holochain connected</strong> before starting the peer. If your public profile has expired, use <strong>Connect Holochain</strong> with the same key.</p>
           </article>
-          <article class="step wide"><span class="step-number">06 · JOIN TRANSFERS AND TRAIN</span><h3>Keep the peer service online</h3><p>After the dashboard shows that Holochain is connected, open Terminal 3 in the repository. Use the same identity and token paths as in Terminal 2. Activate the project environment and start the peer service below; leave this command running alongside the conductor in Terminal 1 and dashboard in Terminal 2. It listens for Holochain transfer signals, requests compatible contributions from discovered peers, and serves signed bundles saved on this computer. The pilot's open mode accepts any discovered peer with a valid Holochain-bound profile; open membership does not prevent Sybil abuse.</p><pre>. .venv/bin/activate</pre><pre>velveteen peer run \
+          <article class="step" id="peer">
+            <span class="step-number">08 · TERMINAL 3 · PEER</span>
+            <h3>Exchange cumulative updates</h3>
+            <p>Keep this process running to serve and receive updates. The shared directory and token must match Terminal 2 on this computer.</p>
+            <pre>. .venv/bin/activate
+velveteen peer run --open-network --evolution \
   --admin-url ws://127.0.0.1:8888 \
   --app-url ws://127.0.0.1:8889 \
   --app-token-file artifacts/holochain.token \
   --identity artifacts/agents/my-agent.ed25519 \
   --base-run artifacts/seed-run \
   --shared-dir artifacts/peer-shared \
-  --incoming-dir artifacts/peer-incoming \
-  --open-network</pre><p>Return to the dashboard, check the sharing consent box, and press <strong>Train Velveteen now</strong>. The dashboard trains in rounds and publishes each signed model update as it is ready. A countdown shows when the next round starts or when your computer will recheck resources. Training adapts to device load and Holochain publication time. The dashboard and peer service preserve signed updates and archive older ones locally. After a software update, restart both services with the same settings and refresh the browser. <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#training-intervals-and-storage">Read about training intervals and storage</a>. Click <strong>Stop training now</strong> to end the session. A round still training is discarded, and any publication already underway can finish. Your dataset stays on your computer. Holochain publishes provenance and hashes to the DHT; online peers request the signed bundle and transfer it through Holochain remote calls. Received files are assembled and validated on local disk. The source and receiver peer services must both be online. If a node is offline, a peer that already has a verified local copy can serve it when online.</p></article>
+  --incoming-dir artifacts/peer-incoming</pre>
+            <p><strong>Nodes connected</strong> includes this machine when the service is online. One node is enough. If zero persists, check the app, ports and peer terminal.</p>
+            <p>On the dashboard, review the sharing disclosure before selecting <strong>Train Velveteen now</strong>. Signed model updates and public training metadata can reveal information about your dataset. Chat transcripts stay local.</p>
+            <p>Each computer trains independently and tests incoming models and the combined weights before using them. Updates can be rejected. No vote is required. Chat can keep improving while peers are offline.</p>
+          </article>
         </div>
-        <aside class="callout"><strong>What gets shared</strong><p>Your computer trains locally. Holochain transfers signed Safetensors updates directly between online conductors. The DHT carries public metadata about dataset provenance, the checkpoint and training metrics. There is no shared file hub. An update can still reveal information about its training data. In the standard setup above, published updates remain separate for review.</p></aside>
-        <p><strong>When does chat learn?</strong> Use <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#learn-on-one-computer-and-add-peers">local learning with optional Holochain exchange</a> to start with one computer. Choose a separate evaluation dataset and a private history directory. Add <code>--evaluation-dataset</code> and <code>--evolution-dir</code> with those paths to the dashboard command in step 05. For peer exchange add <code>--evolution</code> to the open peer command in step 06. Keep the same seed, identity and directories on restart.</p>
-        <p>Once you opt in, the next message uses each locally measured improvement. A reply already in progress keeps its starting model. Other computers can train at the same time. Each device tests incoming models and the combined weights for itself. No vote or second computer is required. Stop training before restarting. Training starts idle.</p>
-        <p>The transfer-only commands above publish updates for review. Existing signed networks can still use their <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#automatic-chat-updates-on-the-original-pilot">original approval and recovery procedure</a>.</p>
-        <p>To help train the shared model automatically, follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#automatic-integration-of-registered-contributors">registered contributor setup</a>. It uses a separate synchronization hApp and a verified network policy. A contributor trains without voting. A checkpoint replica can share approved weights without training. Both validators must independently evaluate the updates and approve the same model.</p>
-        <p>On the dashboard, <strong>Published</strong> means an update has been announced. <strong>Accepted</strong> means a validator has approved the individual update. Look for its ID in the approved generation history to confirm it was <strong>incorporated</strong>. With autonomous learning enabled, your peer downloads the approved model and starts the next round.</p>
-        <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#autonomous-two-node-learning-pilot">two-validator pilot</a> is also available for networks where only the two validators train.</p>
-        <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md">Full setup and API documentation →</a><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SECURITY.md">Security and trust model →</a></div>
+      </section>
+      <section id="restart">
+        <h2 class="section-title">Restart or upgrade safely</h2>
+        <div class="steps">
+          <article class="step">
+            <h3>Keep your model and identity</h3>
+            <p>Choose <strong>Stop training now</strong> and wait for <strong>Training stopped</strong>. Finish any reply and save anything you need from the browser. Press Ctrl+C in Terminal 3, then 2, then 1 for services you started manually. For managed installations, use your existing service manager.</p>
+            <p>Keep <code>.hc</code>, the conductor, signing key and journal, seed, prepared datasets, entire evolution directory and shared bundles together. Never repeat first-time generation over saved files. To resume locally, run only the <a href="#local">step 04 dashboard</a> with your original paths. Training starts idle.</p>
+            <p>To update a clean <code>main</code> checkout, first back up your local files, then use <code>git pull --ff-only</code> and repeat the dependency installs in your existing environment. Preserve local changes. If upgrading a transfer-only installation, reuse your key and training set, prepare only the separate evaluation set in step 03 and use the <a href="#start-connected">connected dashboard</a> and <a href="#peer">peer</a> commands with your existing settings. Reuse an active profile and valid token. Keep older published updates for your records.</p>
+            <p>Previously enrolled networks retain their own rules. Follow their <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#automatic-chat-updates-on-the-original-pilot">original recovery guide</a>. For an independent branch, use a fresh evolution directory and the same new <code>--network-status-file</code> path on both services. Keep the old registry intact.</p>
+          </article>
+          <article class="step">
+            <h3>Reconnect a saved conductor</h3>
+            <p>In Terminal 1, use the same checkout and Holochain tools. With one saved sandbox, run the following and enter its existing passphrase when prompted.</p>
+            <pre>. .venv/bin/activate
+hc sandbox --force-admin-ports=8888 run --all</pre>
+            <p>For multiple sandboxes, run <code>hc sandbox list</code> first and replace <code>--all</code> with the saved Velveteen index. If a port is busy, check its owner before restarting. Keep admin and app interfaces on loopback.</p>
+            <p>Wait for <strong>Conductor launched</strong>, then check the saved app in Terminal 2. If the expected app is missing or disabled, check the sandbox and port before proceeding.</p>
+            <pre>. .venv/bin/activate
+node holochain/client/check-apps.mjs 8888</pre>
+            <p>Renew the token after a conductor restart or expiry. Substitute the exact enabled Velveteen app ID, ports and token path from your installation. When restarting just the dashboard or peer, reuse the valid token.</p>
+            <pre>velveteen peer issue-token \
+  --admin-url ws://127.0.0.1:8888 \
+  --app-id velveteen_network --app-port 8889 \
+  --output artifacts/holochain.token --replace</pre>
+            <p>Relaunch the <a href="#start-connected">step 07 dashboard command</a> and <a href="#peer">step 08 peer</a> so both load the renewed token. Use the same datasets, key, seed and history on every restart. <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#learn-on-one-computer-and-add-peers">See storage and rollback instructions</a>.</p>
+          </article>
+        </div>
+        <div class="links"><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md">Full setup and local API →</a><a class="text-link" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SECURITY.md">Security and trust model →</a></div>
       </section>
       <section id="education">
         <h2 class="section-title">Continuous education</h2>
-        <p>Existing schema 3 participants use their reserved ID. On a network upgraded to schema 4, follow <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/DYNAMIC_ENROLLMENT.md">dynamic enrollment</a> to join with a new identity. Complete step 01 on your platform, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md">educational setup and restart guide</a>. Steps 02–06 above are for the original transfer pilot.</p>
+        <p>Existing schema 3 participants use their reserved ID. On a network upgraded to schema 4, follow <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/DYNAMIC_ENROLLMENT.md">dynamic enrollment</a> to join with a new identity. Complete steps 01 and <a href="#holochain-tools">05</a>, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/CONTINUOUS_EDUCATION.md">educational setup and restart guide</a>. Skip the other pilot steps.</p>
         <div class="steps">
           <article class="step"><span class="step-number">01 · CHECK THE INSTALLATION</span><h3>Verify your tools</h3>
-            <p>Use Python 3.12, Git, curl, Node.js 20+ with npm, the locked CPU dependencies, and both Holochain 0.7.2 commands. Use a native arm64 terminal on Apple Silicon. Start with one or two CPU threads on a 16 GB laptop. Allow several GB of free storage for the conductor, training and verified checkpoints.</p>
+            <p>Use Python 3.12, Git, curl, Node.js 22+ with npm, the locked CPU dependencies, and both Holochain 0.7.2 commands. Use a native arm64 terminal on Apple Silicon. Start with one or two CPU threads on a 16 GB laptop. Allow several GB of free storage for the conductor, training and verified checkpoints.</p>
             <pre>. .venv/bin/activate
 python -m pip check
 python -c 'import torch; print(torch.__version__)'
@@ -388,12 +485,15 @@ python scripts/enroll.py --help</pre>
       </section>
       <section id="research">
         <h2 class="section-title">Private protocol trials</h2>
+        <p id="checkpoint-sync">Existing synchronized networks should use their <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/README.md#resilient-checkpoint-synchronization-preview">checkpoint synchronization guide</a>. Their policies apply only within those networks.</p>
+        <p>For an <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md">authorized device rehearsal</a>, check the synchronization hApp and tools after steps 01 and 05. This read-only command uses an unused path and joins no network.</p>
+        <pre>python scripts/physical_preflight.py --expect linux-x86_64 --destination work/physical-rehearsal</pre>
         <p>These opt-in experiments leave the pilot and educational services unchanged. Use disposable identities, a new network seed and isolated local storage. Never use a live validator key for a trial.</p>
         <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PARALLEL_TRAINING.md">schema 5 training trial</a> uses the synchronization hApp on one host. Both original validators must sign the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PROTOCOL_TRANSITIONS.md">committee transition</a>. Groups train against one approved model, reviewers check counted sums, and a final quorum certifies the successor. This trial has a bounded collection window and no production migration.</p>
         <p>The <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/SHARDED_DISCOVERY.md">paged discovery and admission trial</a> uses its own <code>velveteen_sharded_v1.happ</code> and versioned DNA. Keep its credentials and registry separate. See the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/GROWTH_REPORT.md">evidence and limits</a> and the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md">independent-device procedure</a>. Validation on participant-owned computers remains open.</p>
         <article class="step wide" id="open-training">
           <h3>Join an open training trial after V1</h3>
-          <p>Complete step 01, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/OPEN_TRAINING.md">open training guide</a>. The current host runs a private Holochain network on one computer. Wait for its first certified generation. Use a fresh sharded cell on that network, the original trusted policy digest and <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training">three verified local readers</a>.</p>
+          <p>Complete steps 01 and 05, then follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/OPEN_TRAINING.md">open training guide</a>. The current host runs a private Holochain network on one computer. Wait for its first certified generation. Use a fresh sharded cell on that network, the original trusted policy digest and <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md#prepare-offline-readers-for-open-training">three verified local readers</a>.</p>
           <p>Follow the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/PHYSICAL_NETWORK_TESTING.md#join-an-open-training-trial">cell and token instructions</a> before running this example in the activated environment. Leave <code>work/open-learner</code> unused for the first launch.</p>
           <pre>python scripts/ci/join_open.py --root work/open-learner \
   --admin-port 28630 --app-port 28631 --token work/open-cell/app.token \
@@ -404,7 +504,7 @@ python scripts/enroll.py --help</pre>
       </section>
       <section id="language-lab">
         <h2 class="section-title">Language development lab</h2>
-        <p>This optional study runs beside the participant pilot. It uses separate local corpus, checkpoint and report paths. It does not replace the installed pilot model, update a network identity, change a Holochain sandbox, or alter the two-validator policy.</p>
+        <p>This optional study runs beside the participant pilot. It uses separate local corpus, checkpoint and report paths. It does not replace the installed pilot model, update a network identity, change a Holochain sandbox or change your learning history.</p>
         <p>From the existing repository and activated Python environment, inspect the reviewed catalog and prepare a small English training source plus a separate holdout. Downloads are size-limited, resumable and checked against pinned SHA-256 values.</p>
         <pre>velveteen dataset sources
 mkdir -p work/language-development/raw
@@ -415,11 +515,11 @@ velveteen dataset prepare pg-alice-11 \
 velveteen dataset download pg-wizard-55 --output work/language-development/raw/wizard.txt
 velveteen dataset prepare pg-wizard-55 \
   --input work/language-development/raw/wizard.txt \
-  --output data/processed/wizard-holdout-v1</pre>
+  --output work/language-development/wizard-holdout-v1</pre>
         <p>Run the genuine from-scratch experiment with separate output paths. It evaluates random initialization, general language pretraining and assistant-only conversation training.</p>
         <pre>python scripts/language/run_initial_experiment.py \
   --pretraining-dataset data/processed/alice-v1 \
-  --heldout-dataset data/processed/wizard-holdout-v1 \
+  --heldout-dataset work/language-development/wizard-holdout-v1 \
   --conversation-input data/language/english_conversations_v1.jsonl \
   --conversation-dataset work/language-development/conversations-v1 \
   --evaluation-cases data/evaluation/language_en_v1.jsonl \
@@ -427,10 +527,11 @@ velveteen dataset prepare pg-wizard-55 \
   --pretraining-run work/language-development/pretraining-v1 \
   --conversation-run work/language-development/sft-v1 \
   --output work/language-development/progress/experiment-v1.json</pre>
-        <p>The prepared books, experiment checkpoints, local ledgers and reports remain on this computer. To inspect the reproducible report through the local API, start the server with the report directory and open <a href="http://127.0.0.1:8000/api/language-progress">the evaluation snapshots</a>. Reading the report leaves the active checkpoint unchanged.</p>
-        <pre>velveteen serve --run artifacts/seed-run \
-  --language-progress-dir evidence/language-acquisition-v1</pre>
-        <p>The first study is an early language-model experiment. It lowered held-out word-prediction loss but did not answer its basic questions or retain a name across turns. It is not a fluent chatbot and has not been submitted to the Holochain validators. See the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/LANGUAGE_DEVELOPMENT.md">measurements, data provenance and remaining work</a>.</p>
+        <p>The prepared books, experiment checkpoints, local ledgers and reports remain on this computer. To inspect the reproducible report through the local API, start a separate server on a free port and open <a href="http://127.0.0.1:8032/api/language-progress">the evaluation snapshots</a>. Reading the report leaves the active checkpoint unchanged.</p>
+        <pre>velveteen serve --run artifacts/seed-run --port 8032 \
+  --network-status-file work/language-development/status.json \
+  --language-progress-dir work/language-development/progress</pre>
+        <p>The first study is an early language-model experiment. It lowered held-out word-prediction loss but did not answer its basic questions or retain a name across turns. It is not a fluent chatbot. See the <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/LANGUAGE_DEVELOPMENT.md">measurements, data provenance and remaining work</a>.</p>
       </section>
     </main>
     <footer><span>Velveteen Network · open research preview</span><span>Holochain coordinates metadata and carries signed model updates between peers.</span></footer>

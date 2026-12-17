@@ -78,7 +78,7 @@ def preflight(args):
         "native_target": host is not None and args.expect in (None, host),
         "python_3_12": sys.version_info[:2] == (3, 12),
         "locked_runtime": locked_dependencies(sys.platform),
-        "node_20_or_newer": bool(node and int(node[1]) >= 20),
+        "node_22_or_newer": bool(node and int(node[1]) >= 22),
         "local_client_0_21_0": client_ok,
         "hc_0_7_2": "holochain_cli 0.7.2" in command("hc", "--version").splitlines(),
         "conductor_0_7_2": "holochain 0.7.2" in command("holochain", "--version").splitlines(),

@@ -30,7 +30,7 @@ The [four-participant trial](LANGUAGE_DEVELOPMENT.md#approved-network-trial) sho
 
 Choose the policy already in force. Legacy schema 3 has two validators and two to eight reserved participants. **For an upgraded schema 4 network**, follow [dynamic enrollment](DYNAMIC_ENROLLMENT.md) before enabling training. It uses Holochain to discover the authorized policy, request admission and obtain a lease. Existing models and services are never automatically converted. Both routes require trusted network settings and a reachable checkpoint provider.
 
-1. Complete step 01 of the [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos) guide. Reuse an up-to-date installation. Use Python 3.12 with the platform lock, Git, curl, Node.js 20+, npm and Holochain CLI and conductor 0.7.2. The pinned client is 0.21.0. No GPU is required.
+1. Complete step 01 and the Holochain tools section of the [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/#install-linux) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#install-macos) guide. Reuse an up-to-date installation. Use Python 3.12 with the platform lock, Git, curl, Node.js 22+, npm and Holochain CLI and conductor 0.7.2. The pinned client is 0.21.0. No GPU is required.
 2. Keep several GB free for weights, temporary deltas, cache and conductor data. Use the same software revision on all participants. Start each terminal in the project root. Only the conductor terminal moves into the separate sandbox directory. Choose unused ports if these are occupied.
 3. Check that the packaged synchronization hApp SHA-256 equals `18923af484a9383026045c89eae788a895cecaf845d492b732b35d9373050662`. On Linux run `sha256sum holochain/happ/velveteen_sync.happ`. On macOS run `shasum -a 256 holochain/happ/velveteen_sync.happ`. Use a separate sandbox, registry, token and identity with the correct educational network seed. Keep existing services, checkpoint paths and signing journals intact.
 
@@ -39,6 +39,7 @@ Choose the policy already in force. Legacy schema 3 has two validators and two t
 In Terminal 1, use the Holochain shell. Set `NETWORK_SEED` to the installation's trusted educational network seed. Do not generate a second sandbox when returning.
 
 ```sh
+. .venv/bin/activate
 project="$PWD"
 mkdir -p artifacts/education/sandbox/conductors
 cd artifacts/education/sandbox
@@ -50,7 +51,7 @@ hc sandbox --force-admin-ports=8906 generate \
   quic https://use1-1.relay.n0.iroh-canary.iroh.link./
 ```
 
-In Terminal 2, verify the enabled app. Use the exact same ID and ports throughout. Issue the first local token, enroll and prepare the two original development holdouts. Only create a key for a new identity. If the validators already reserved your ID, use its original key in place of the creation line.
+Wait for **Conductor launched**. In Terminal 2, verify the enabled app. Use the exact same ID and ports throughout. Issue the first local token, enroll and prepare the two original development holdouts. Only create a key for a new identity. If the validators already reserved your ID, use its original key in place of the creation line.
 
 ```sh
 . .venv/bin/activate
@@ -125,6 +126,7 @@ Return to [daily use](#daily-use). Each validator also needs to consent and star
 After a reboot, start the saved conductor in Terminal 1 using the same Holochain environment. Use the saved sandbox passphrase if asked. This example assumes a dedicated directory containing only the educational sandbox.
 
 ```sh
+. .venv/bin/activate
 cd artifacts/education/sandbox
 hc sandbox --force-admin-ports=8906 run --all
 ```
