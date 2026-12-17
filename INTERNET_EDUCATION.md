@@ -1,6 +1,26 @@
 # Controlled internet education
 
-## Parallel worker policy
+## Train Velveteen in the desktop app
+
+Starting with v0.1.1-alpha, the [desktop app](desktop/README.md) can learn on one computer. Chat works without internet. Opening the app, loading a model and chatting never request a book. To begin a session, review the consent box and choose **Train Velveteen now**. The first session needs internet access to obtain a book. The PGLAF mirror at `gutenberg.pglaf.org` can observe the IP address, requested book and time. It receives no chat text, keys or checkpoints.
+
+Velveteen requests Alice, McGuffey and Aesop in rotation, one book per training round. Missing books are downloaded on demand. A session starting from a cached book first checks the mirror with a single HTTPS HEAD request. Velveteen verifies the local split again before training and can use it during an outage. Once all three books are available, rounds continue on these verified copies. Velveteen never crawls arbitrary websites or switches back to the bundled CC0 fixture.
+
+The dashboard shows the current book, round and any download problem. Each completed attempt advances the reading position, including attempts that fail evaluation. **Generation** counts changes selected for chat. A round only changes the model if it improves the separate Wizard evaluation. Open **Verified generation history** for the source of each accepted reading update. **Stop training now**, closing the app or changing connection mode ends the session. Restarting requires fresh consent and resumes at the saved position.
+
+Holochain is optional for local learning and is the only way participants exchange updates. A connected training session can publish a signed cumulative update with dataset information. Earlier local learning can be included. Reader text stays local. A command-line operator can opt into this same mode by adding `--internet-education` to an existing `velveteen serve` command with `--evolution-dir` and separate evaluation data. This leaves the pinned sample in place for earlier history.
+
+### Download recovery
+
+The [reader rotation](src/velveteen/internet_learning.py) uses a dedicated 8 MiB cache, a 512 KiB limit per book and a 256 KiB/s transfer limit. It skips failed books and retries with delays from 10 seconds up to five minutes. With no valid book, training waits. A changed edition cannot pass by returning a successful HTTP response.
+
+If a cached copy repeatedly fails verification, stop training and quit the app. In the [desktop workspace](desktop/README.md#keep-your-workspace-safe), move just the `evolution/readers` folder aside. Keep `reading.json`, the identity, model files and signed history in place. Start a new session to download the reviewed copies again. If the mirror itself changed, wait for a reviewed catalog update. Never change a digest to accept unknown content.
+
+## Separate experimental protocols
+
+The assignment, consent and quorum rules below apply to earlier network experiments. They do not govern desktop model selection.
+
+### Parallel worker policy
 
 The [experimental scheduler](PARALLEL_TRAINING.md) assigns exact windows on the same approved Alice, McGuffey and Aesop splits. Each worker verifies the local split identity, reader, offsets, tokenizer and training dimensions. Its signature binds the assignment and lease to the parent. Expired work can move to an eligible reserve using a certified handover. A repeated range is replay, and the curriculum cursor advances only over an accepted contiguous prefix.
 

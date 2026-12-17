@@ -17,14 +17,14 @@
     </header>
     <main id="top">
       <section class="hero" id="desktop">
-        <p class="eyebrow">DESKTOP · v0.1.0-alpha · LINUX X86_64</p>
+        <p class="eyebrow">DESKTOP · v0.1.1-alpha · LINUX X86_64</p>
         <h1>Velveteen Network<br><em>for Linux.</em></h1>
-        <p class="lead">Chat and train on one computer, even offline. The model and runtime come with the app. Connect to Holochain when you want to exchange signed updates with other computers.</p>
+        <p class="lead">Chat offline with the built-in model. With your consent, Velveteen downloads reviewed books and trains on your CPU. Sharing updates through Holochain is optional.</p>
         <div class="actions">
-          <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
-          <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
+          <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
+          <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
         </div>
-        <p class="quick"><a href="macos.html#desktop">Mac download</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-alpha">Release notes</a></p>
+        <p class="quick"><a href="macos.html#desktop">Mac download</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.1-alpha">Release notes</a></p>
         <div class="art" aria-hidden="true"><img src="velveteen.png" alt=""></div>
         <div class="objective">
           <h2>The main objective is decentralized, continuous machine learning.</h2>
@@ -32,8 +32,10 @@
         </div>
         <div class="notice">
           <p><strong>Install on Linux.</strong> Choose the file for your distribution, open it with your software installer and select <strong>Install</strong>. Approve the system prompt, then launch <strong>Velveteen Network</strong> from Applications. Your installer may need internet access for system libraries. Use a recent x86_64 desktop with glibc 2.34 or later and several GB of free space.</p>
-          <p><strong>First launch.</strong> The app creates its own private workspace. It leaves existing command-line installations alone. Training starts off. To learn, review the consent box and choose <strong>Train Velveteen now</strong>. Chat uses improvements that pass local checks. The small alpha model can produce incoherent replies.</p>
-          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. If you then start training, shared updates can include earlier offline learning. Switching modes closes the conversation and stops training. Your saved model and history are kept. Each launch starts offline.</p>
+          <p><strong>Upgrading?</strong> Quit the previous app and install the new package over it. Keep your workspace to retain your identity, model and history.</p>
+          <p><strong>Start learning.</strong> Each launch starts with training and peer sharing off. Select the consent box and choose <strong>Train Velveteen now</strong>. Each training session checks PGLAF’s Project Gutenberg mirror over HTTPS, even with cached books. The mirror can see your IP address, which books you request and when.</p>
+          <p><strong>What it reads.</strong> Velveteen rotates through <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md">Alice, McGuffey and Aesop</a>, downloading missing books as needed. It reuses verified cached copies and retries unavailable books. It never falls back to the CC0 sample. Chat uses improvements that pass local checks. Replies may still be incoherent.</p>
+          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. Updates shared during training can include earlier offline learning. Choose <strong>Disconnect Holochain</strong> to stop sharing. Switching modes closes the conversation and stops training.</p>
         </div>
       </section>
       <section id="join">

@@ -17,13 +17,13 @@
     </header>
     <main id="top">
       <section class="hero" id="desktop">
-        <p class="eyebrow">DESKTOP · v0.1.0-alpha · APPLE SILICON</p>
+        <p class="eyebrow">DESKTOP · v0.1.1-alpha · APPLE SILICON</p>
         <h1>Velveteen Network<br><em>for Mac.</em></h1>
-        <p class="lead">Chat and train on one computer, even offline. The model and runtime come with the app. Connect to Holochain when you want to exchange signed updates with other computers.</p>
+        <p class="lead">Chat offline with the built-in model. With your consent, Velveteen downloads reviewed books and trains on your CPU. Sharing updates through Holochain is optional.</p>
         <div class="actions">
-          <a class="button download" aria-describedby="gatekeeper" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-macos-arm64.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download for Mac<small>Apple Silicon · macOS 14+ · .dmg</small></span></a>
+          <a class="button download" aria-describedby="gatekeeper" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-macos-arm64.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download for Mac<small>Apple Silicon · macOS 14+ · .dmg</small></span></a>
         </div>
-        <p class="quick"><a href="index.html#desktop">Linux downloads</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-alpha">Release notes</a></p>
+        <p class="quick"><a href="index.html#desktop">Linux downloads</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.1-alpha">Release notes</a></p>
         <div class="art" aria-hidden="true"><img src="velveteen.png" alt=""></div>
         <div class="objective">
           <h2>The main objective is decentralized, continuous machine learning.</h2>
@@ -32,8 +32,10 @@
         <div class="notice">
           <p class="gatekeeper" id="gatekeeper"><strong>Before you download.</strong> This alpha is ad-hoc signed and has no Apple notarization. Gatekeeper may block first launch. Check the source and <a href="https://support.apple.com/en-us/102445">Apple’s guidance for opening downloaded apps</a> before deciding whether to proceed.</p>
           <p><strong>Install on Apple Silicon.</strong> Open the disk image, drag <strong>Velveteen Network</strong> into <strong>Applications</strong>, then launch it from there. Allow several GB of free space.</p>
-          <p><strong>First launch.</strong> The app creates its own private workspace. It leaves existing command-line installations alone. Training starts off. To learn, review the consent box and choose <strong>Train Velveteen now</strong>. Chat uses improvements that pass local checks. The small alpha model can produce incoherent replies.</p>
-          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. If you then start training, shared updates can include earlier offline learning. Switching modes closes the conversation and stops training. Your saved model and history are kept. Each launch starts offline.</p>
+          <p><strong>Upgrading?</strong> Quit the previous app and replace it in Applications. Keep your workspace to retain your identity, model and history.</p>
+          <p><strong>Start learning.</strong> Each launch starts with training and peer sharing off. Select the consent box and choose <strong>Train Velveteen now</strong>. Each training session checks PGLAF’s Project Gutenberg mirror over HTTPS, even with cached books. The mirror can see your IP address, which books you request and when.</p>
+          <p><strong>What it reads.</strong> Velveteen rotates through <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md">Alice, McGuffey and Aesop</a>, downloading missing books as needed. It reuses verified cached copies and retries unavailable books. It never falls back to the CC0 sample. Chat uses improvements that pass local checks. Replies may still be incoherent.</p>
+          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. Updates shared during training can include earlier offline learning. Choose <strong>Disconnect Holochain</strong> to stop sharing. Switching modes closes the conversation and stops training.</p>
         </div>
       </section>
       <section id="join">

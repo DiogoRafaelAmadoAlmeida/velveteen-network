@@ -1,18 +1,22 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.0-alpha
+## Get Velveteen Network v0.1.1-alpha
 
-Open the desktop app and start a local chat. The installer includes the small research model, training sample, evaluation data and Holochain tools. No external browser or command line is required. The model is experimental and its replies can be incoherent.
+Chat offline with the built-in research model. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/Velveteen-Network-0.1.0-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
-The app opens offline with training off. It keeps a separate workspace for your identity, model and history. Existing command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-alpha/SHA256SUMS).
+**Local training.** Each launch starts with training and peer sharing off. Select the consent box and choose **Train Velveteen now** to start a session. Each session checks PGLAF’s Project Gutenberg mirror over HTTPS. Velveteen downloads missing books as it rotates through [Alice, McGuffey and Aesop](INTERNET_EDUCATION.md). The mirror can see your IP address, requested books and request times. Training runs on your CPU and reuses verified cached books. If none are available, Velveteen waits and retries. It never falls back to the CC0 sample.
+
+**Optional sharing.** Choose **Connect to Holochain** to publish a signed profile. Updates shared during training can include earlier local learning. **Disconnect Holochain** stops peer exchange. Starting training again still checks the mirror. Your chats stay private.
+
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.1-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/SHA256SUMS).
 
 ## About the project
 
@@ -175,7 +179,7 @@ Start with the verified pilot seed from step 02 of the [Linux](https://diogorafa
     velveteen dataset download pg-wizard-55 --output work/pilot-evaluation/wizard.txt
     velveteen dataset prepare pg-wizard-55 --input work/pilot-evaluation/wizard.txt --output data/processed/wizard-holdout-v1
 
-The bundled sample is training data. The [reviewed book](data/language/README.md) provides separate evaluation text. The initial download contacts a Project Gutenberg mirror. Keep evaluation paragraphs, private chats and reserved exam material out of training. Start the dashboard in the activated environment.
+The following command uses the bundled sample for offline training. The [reviewed book](data/language/README.md) provides separate evaluation text. The initial download contacts a Project Gutenberg mirror. Keep evaluation paragraphs, private chats and reserved exam material out of training. Start the dashboard in the activated environment.
 
     velveteen serve --run artifacts/seed-run --port 8000 \
       --identity artifacts/agents/my-agent.ed25519 \
@@ -184,6 +188,8 @@ The bundled sample is training data. The [reviewed book](data/language/README.md
       --evolution-dir artifacts/local-evolution
 
 Open [the dashboard](http://127.0.0.1:8000), review the consent box and choose **Train Velveteen now**. Without conductor arguments this works offline and shares nothing. Ten CPU steps per session and two threads are the defaults. Each session continues from the selected checkpoint. The next message uses the latest model that improved on the first evaluation split without losing ground on any additional `--evaluation-dataset` splits. A reply already in progress keeps its starting weights. A failed check leaves chat on its previous model. The history shows local training, peer merges and rollbacks.
+
+**Use the desktop reading mode in the browser.** Append `--internet-education` to the `velveteen serve` command with `--evolution-dir`. Keep your existing dataset and evaluation paths. Each confirmed training session then contacts the [approved book mirror](INTERNET_EDUCATION.md) and trains on the reviewed readers. This works with or without a Holochain connection. Include the flag again on future launches to keep using this mode.
 
 **Add Holochain exchange.** Keep the same key, seed, data and evolution directory. Stop the local dashboard. Follow steps 05–07 of the [platform guide](#first-install-and-restart) to start the original hApp and issue a private token. On first connection, complete the step 07 profile command once before launching either service.
 
