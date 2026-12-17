@@ -131,6 +131,8 @@ class Runtime:
         self.cli = [sys.executable, "-P", "-s", "-u", "-m", "velveteen"]
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("PYTHON", "NODE_", "HC_"))}
+        self.env.pop("SSL_CERT_DIR", None)
+        self.env["SSL_CERT_FILE"] = str(PAYLOAD / "python/certifi.pem")
         self.env.update(PYTHONPATH=str(PAYLOAD / "src"), PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
                         PATH=f"{PAYLOAD / 'bin'}:/usr/bin:/bin", OMP_NUM_THREADS="2",
                         OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2")

@@ -71,6 +71,7 @@ def test_desktop_rejects_reader_runtime_without_trust_roots(tmp_path, capfd):
     python = tmp_path / "python/bin/python3.12"
     python.parent.mkdir(parents=True)
     python.symlink_to(sys.executable)
+    (tmp_path / "python/certifi.pem").touch()
     adapter = tmp_path / "src/velveteen/language_data.py"
     adapter.parent.mkdir(parents=True)
     (adapter.parent / "__init__.py").touch()

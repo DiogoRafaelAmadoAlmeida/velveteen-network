@@ -137,6 +137,11 @@ def python_runtime(stage: Path, tmp: Path, target: dict, cache: Path | None):
     # shebangs, pip, pytest and caches out of the shipped installation.
     python = stage / "python/bin/python3.12"
     packages = stage / "python/lib/python3.12/site-packages"
+    # The standalone interpreter's compiled-in CA path varies by platform.
+    # Retain the Mozilla trust bundle from this checksum-pinned archive.
+    certifi = packages / "pip/_vendor/certifi"
+    shutil.copyfile(certifi / "cacert.pem", stage / "python/certifi.pem")
+    shutil.copyfile(certifi / "LICENSE", stage / "licenses/certifi.txt")
     deps = tmp / "wheels"
     subprocess.run([python, "-IBm", "pip", "--isolated", "--disable-pip-version-check", "install",
                     "--only-binary=:all:", "--no-compile", "--target", deps,
@@ -186,8 +191,8 @@ def check_runtime(stage: Path):
 from pathlib import Path
 import os, ssl, sys
 sys.path.insert(0, str(Path('src').resolve()))
-# Check the native trust store without relying on a build-runner override.
-os.environ.pop("SSL_CERT_FILE", None)
+# Use the same CA file as the installed supervisor, independent of the builder.
+os.environ["SSL_CERT_FILE"] = str(Path("python/certifi.pem").resolve(strict=True))
 os.environ.pop("SSL_CERT_DIR", None)
 from velveteen.language_data import MIRROR_HOST, _PublicMirror
 context = _PublicMirror(MIRROR_HOST)._context

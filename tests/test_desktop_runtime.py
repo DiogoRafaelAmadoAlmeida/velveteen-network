@@ -28,6 +28,8 @@ def supervisor(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "PAYLOAD", payload)
     monkeypatch.setenv("NODE_OPTIONS", "do-not-inherit")
     monkeypatch.setenv("PYTHONPATH", "/other/checkout")
+    monkeypatch.setenv("SSL_CERT_FILE", "/other/roots")
+    monkeypatch.setenv("SSL_CERT_DIR", "/other/trust")
     monkeypatch.setattr(runtime, "available_port", lambda port=0: port or 12457)
     original_umask = os.umask(0o077)
     try:
@@ -68,6 +70,8 @@ def test_local_start_uses_packaged_datasets_and_waits_for_verified_health(superv
     assert "--internet-education" in args
     assert not supervisor.network.exists() and not (supervisor.data / ".hc").exists()
     assert "NODE_OPTIONS" not in supervisor.env and supervisor.env["PYTHONPATH"] == str(runtime.PAYLOAD / "src")
+    assert supervisor.env["SSL_CERT_FILE"] == str(runtime.PAYLOAD / "python/certifi.pem")
+    assert "SSL_CERT_DIR" not in supervisor.env
     assert re.fullmatch(options["marker"], b"Velveteen dashboard: http://127.0.0.1:12457")
 
 

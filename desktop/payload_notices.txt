@@ -4,8 +4,15 @@ The Velveteen software and original transfer hApp are distributed under the MIT
 license in Velveteen.txt. The unmodified step-20 checkpoint is from
 https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0-pilot
 
-Training uses the Velveteen original seed fixture (CC0-1.0). See
-seed.provenance.json and datasets/train/manifest.json in the payload.
+The original Velveteen seed fixture (CC0-1.0) is retained for checkpoint
+compatibility. See seed.provenance.json and datasets/train/manifest.json.
+After confirmation, Train Velveteen retrieves Alice's Adventures in Wonderland,
+McGuffey's Second Eclectic Reader and Three Hundred Aesop's Fables from a Project Gutenberg
+mirror. These books are public domain in the US. Check local rights before
+use. Source records, revisions and split digests accompany the local copies.
+https://www.gutenberg.org/ebooks/11
+https://www.gutenberg.org/ebooks/14668
+https://www.gutenberg.org/ebooks/21
 Evaluation uses the validation split of the original 1900 English text of
 The Wonderful Wizard of Oz by L. Frank Baum (1856–1919). The text is public
 domain in the United States. Check local rights before reuse. This edition
@@ -28,3 +35,5 @@ See python/lib/python3.12/LICENSE.txt, the accompanying python-build-standalone
 notices here and https://github.com/astral-sh/python-build-standalone/tree/20261026
 for the build inputs. Python package licenses and metadata are retained in
 python/lib/python3.12/site-packages in the corresponding .dist-info directories.
+The Mozilla CA bundle in python/certifi.pem comes from the copy of certifi
+in the pinned interpreter's pip distribution. See certifi.txt for the license.
