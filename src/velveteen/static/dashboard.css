@@ -403,6 +403,11 @@ h1 {
 .join-action-row, .join-help { border-color: rgba(31,38,72,.1); }
 .connect-button { color: #4a4b8c; }
 .share-consent, .contribution-status { color: #626b83; }
+.contribution-status [role="timer"] {
+  color: #265776;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .share-consent input { accent-color: #27bba9; }
 .training-button, .send-button {
   border: 0;

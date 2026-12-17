@@ -223,6 +223,7 @@ class HolochainClient:
         role_name: str = "velveteen",
         checkpoint_sync: bool = False,
         discovery_session: bool = False,
+        contribution_session: bool = False,
     ) -> None:
         self.admin_url = admin_url
         self.app_url = app_url
@@ -236,6 +237,7 @@ class HolochainClient:
         # The keyed profile grant is read-only. Keep its signer and socket
         # separate from both discovery writes and the synchronization session.
         self.profile_session = _PeerSession() if discovery_session else None
+        self.contribution_session = _PeerSession() if contribution_session else None
         self.discovery_snapshots = {}
         self.education_app_id = None
         self.transfer_rate = None
@@ -283,6 +285,11 @@ class HolochainClient:
             # Never widen or replace a signing grant of an existing installation.
             config["signing_credentials_file"] = str(self.signing_credentials_path.with_suffix(".profiles-v1.token"))
         request = {"operation": operation, **payload}
+        if self.contribution_session and operation in {
+            "local-agent", "list-peer-profiles", "list-datasets", "publish-dataset",
+            "list-contributions", "publish-contribution",
+        }:
+            return self.contribution_session.request({**config, "operation": "contribution-session-v1"}, request)
         if self.profile_session and operation == "profiles-by-id":
             return self.profile_session.request({**config, "operation": "profiles-by-id"}, request)
         if self.discovery_session and operation in {"discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"}:
@@ -293,6 +300,8 @@ class HolochainClient:
         return call_holochain({**config, **request})
 
     def close(self):
+        if self.contribution_session:
+            self.contribution_session.close()
         if self.session:
             self.session.close()
         if self.discovery_session:

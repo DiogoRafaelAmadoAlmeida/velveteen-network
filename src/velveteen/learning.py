@@ -159,7 +159,8 @@ class Learning:
                 self.failures = 0
             except InterruptedError as exc:
                 if str(exc) in {"thermal limit", "memory limit"}:
-                    self._status("cooldown", message=f"Cooling down after reaching the {exc}")
+                    self._status("cooldown", message=f"Cooling down after reaching the {exc}",
+                                 next_round_at=time.time() + self.cooldown)
                 else:
                     self._status("paused" if self.registry.path.with_suffix(".paused").exists() else "interrupted")
                 self.retry_after = time.monotonic() + (0 if self._cancel().is_set() else self.cooldown)

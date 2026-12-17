@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import secrets
 import time
 from contextlib import contextmanager
@@ -161,7 +162,16 @@ class LearningControl:
                              providers=len(sync.get("available_providers") or []),
                              last_sync=sync.get("last_successful_sync"), sync_bytes=sync.get("transferred_bytes"),
                              disk_bytes=sync.get("storage_bytes"))
+        now = time.time()
+        countdown = {}
+        deadline = worker.get("next_round_at")
+        # Only the effective phase of this live session can advertise a
+        # deadline. Older workers and waits for other participants have none.
+        if phase == "cooldown" and type(deadline) in (int, float) and 0 < deadline <= 2**53 - 1:
+            countdown["remaining_seconds"] = max(0, math.ceil(deadline - now))
+            if isinstance(worker.get("message"), str) and worker["message"].strip():
+                countdown["wait_reason"] = worker["message"]
         return {"id": pref.get("id"), "status": "running" if enabled or busy else "cancelled",
                 "enabled": enabled, "phase": phase, "message": message, "worker_online": online,
-                "duration": int(max(0, time.time()-pref["since"])) if enabled else 0,
-                "stats": stats, "managed": True}
+                "duration": int(max(0, now-pref["since"])) if enabled else 0,
+                "stats": stats, "managed": True, **countdown}

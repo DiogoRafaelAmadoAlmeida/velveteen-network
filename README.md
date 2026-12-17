@@ -126,10 +126,23 @@ The JSON API is served from the same origin:
 - `POST /api/generate` accepts `{"prompt":"..."}` and returns generated `text`.
 - `GET /api/peer` reports whether the configured local Holochain app has a joined peer profile.
 - `POST /api/peer/join` creates or loads the configured local signing key and publishes its Holochain-bound peer profile after an explicit dashboard action.
-- `GET /api/training` reports contribution setup and local training status.
+- `GET /api/training` reports contribution setup, local training status and, during a timed wait, the remaining seconds. The standalone dashboard also reports storage usage and the reason for the wait.
 - `POST /api/training` starts local training only when sent `{"confirm_share":true}`.
+- `POST /api/training/stop` takes the current `job_id` and interrupts a timed wait immediately.
 
 Generation options such as `max_new_tokens`, `temperature`, `top_k`, `top_p`, and `seed` are optional on both POST endpoints. Request sizes and token counts are bounded. The server does not enable CORS or listen on a network interface.
+
+### Training intervals and storage
+
+After updating the software, restart the dashboard and peer service with the same settings, identity, shared directory and conductor. Refresh the browser. The standalone dashboard starts with training off. After you consent and select **Train Velveteen now**, the worker continues across browser refreshes until you stop it or it encounters an error.
+
+- **Next training round** counts down from a two-second minimum rest, adjusted for round duration, publication latency, temperature, CPU load, available memory and storage. Training and publication take additional time. Slow or busy devices can wait longer.
+- **Next resource check** means the machine needs to cool down or recover memory or disk space. The worker checks again automatically. **Stop training now** interrupts either wait. A Holochain operation already dispatched can finish.
+- **Shared** shows the active peer store. **History** shows dashboard output. New confirmed standalone updates can share one immutable tensor allocation across both locations, so adding the numbers would double-count some data. Never edit these files in place. Older updates remain available by signed ID through the updated Holochain peer. Preserve both directories together when backing up.
+
+The active store allows 512 MiB and 2,000 bundles. The local dashboard history allows 2 GiB and 2,000 bundles. The worker keeps at least 512 MiB of free space in reserve and budgets for temporary training files. At a limit it pauses and retries, preserving signed history. If dashboard history fills up, stop the worker and back up older archived dashboard outputs to separate storage. Verify the backup before moving any originals. Keep the peer's shared directory, including its hidden history, intact. Hard links share one allocation, so keep an independent backup.
+
+The standalone transfer pilot trains from its selected parent. Publishing more updates does not automatically advance the approved model. Registered learners keep their own cooldowns, signed assignments, validation and activation rules. A wait for another participant or for approval has no promised completion time.
 
 ## Collaborative training prototype
 

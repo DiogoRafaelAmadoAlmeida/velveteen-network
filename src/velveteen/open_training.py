@@ -666,7 +666,7 @@ def learn(ch, learner, *, observed=lambda *args: None):
             observed(row, active, record)
             if ch.control.is_set():
                 break
-            learner._status("cooldown")
+            learner._status("cooldown", next_round_at=time.time() + learner.cooldown)
             until = time.monotonic() + learner.cooldown
             while not ch.control.is_set() and time.monotonic() < until:
                 time.sleep(.25)

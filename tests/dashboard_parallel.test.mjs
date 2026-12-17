@@ -9,6 +9,13 @@ function dashboard() {
   function element() {
     return {
       value: "", children: [], classList: { toggle() {}, add() {}, remove() {} },
+      get textContent() { return this.children.map(node => typeof node === "string" ? node : node.textContent).join(""); },
+      set textContent(text) { this.children = [String(text ?? "")]; },
+      get firstElementChild() { return this.children.find(node => typeof node !== "string") ?? null; },
+      get lastChild() {
+        const node = this.children.at(-1);
+        return typeof node === "string" ? { textContent: node } : node;
+      },
       append(...nodes) { this.children.push(...nodes); },
       replaceChildren(...nodes) { this.children = nodes; },
       addEventListener() {},
@@ -147,4 +154,101 @@ test("verified and missing receipts never turn an earlier assignment into curren
     assert.match(details(), /No verified inclusion or exclusion/);
     assert.doesNotMatch(details(), /Verified inclusion in V/);
   }
+});
+
+function trainingPanel() {
+  const { api, get } = dashboard();
+  const data = { configured: true, enabled: true, peer: { status: "connected", agent_id: "this-machine" } };
+  const status = get("#contribution-status");
+  return { api, get, data, status, show(job) {
+    api.renderContributionStatus({ ...data, job: { status: "running", ...job } });
+    return status.textContent;
+  } };
+}
+
+test("active polls show the selected interval, reason, storage and zero without a second clock", async () => {
+  const { api, data, get, status } = trainingPanel();
+  const job = { status: "running", phase: "between_rounds", message: "Waiting to start the next training round.",
+    remaining_seconds: 6, interval_seconds: 10, wait_reason: "Resources available", rounds_shared: 2,
+    aggregation: { message: "Candidate checkpoint saved for review." },
+    storage: { used_bytes: 12582912, limit_bytes: 268435456, archived: 2,
+      history_bytes: 25165824, history_limit_bytes: 536870912 } };
+  const delays = [];
+  api.window.setTimeout = (_, delay) => delays.push(delay);
+  api.fetch = async () => ({ ok: true, json: async () => ({ ...data, job }) });
+  await api.loadContributionStatus();
+  assert.match(status.textContent, /Next training round in 6s · 10s interval · Resources available/);
+  assert.match(status.textContent, /2 signed updates published\. Candidate checkpoint saved for review\./);
+  assert.match(status.textContent, /Shared 12 \/ 256 MiB · history 24 \/ 512 MiB · 2 archived/);
+  assert.equal(get("span:first-child").textContent, "Stop training now");
+  assert.equal(get("#training-button").disabled, false);
+  const timer = status.firstElementChild;
+  assert.equal(timer.role, "timer");
+  job.remaining_seconds = 0;
+  await api.loadContributionStatus();
+  assert.equal(status.firstElementChild, timer);
+  assert.match(status.textContent, /Next training round in 0s/);
+  assert.deepEqual(delays, [1000, 1000]);
+});
+
+test("resource pressure counts down to a recheck only, then clears on Stop", () => {
+  const { show, get, status } = trainingPanel();
+  const job = { phase: "resource_wait", message: "Waiting for resources.", wait_reason: "Low disk space <b>here</b>",
+    interval_seconds: 40, remaining_seconds: 13, rounds_shared: 1 };
+  assert.match(show(job), /Next resource check in 13s · Low disk space <b>here<\/b>/);
+  assert.match(status.textContent, /1 signed update published\./);
+  assert.doesNotMatch(status.textContent, /next training|40s interval/i);
+  assert.equal(status.children.filter(node => typeof node !== "string").length, 1);
+  assert.equal(get("#training-button").disabled, false);
+  assert.equal(show({ ...job, phase: "stopping", message: "Stopping local training…" }),
+    "Stopping local training… 1 signed update published.");
+  assert.equal(get("#training-button").disabled, true);
+  assert.equal(show({ ...job, status: "cancelled", message: "Training stopped." }),
+    "Training stopped. 1 signed update published.");
+  assert.equal(get("span:first-child").textContent, "Train Velveteen now");
+});
+
+test("managed cooldown uses its own clock and falls back when missing or stopped", () => {
+  const { show } = trainingPanel();
+  const job = { managed: true, enabled: true, worker_online: true, phase: "cooldown", duration: 30,
+    message: "Cooling down", remaining_seconds: 5, storage: { used_bytes: 0, limit_bytes: 1048576, retired: 1 } };
+  assert.equal(show(job), "Cooldown ends in 5s");
+  assert.equal(show({ ...job, remaining_seconds: 0 }), "Cooldown ends in 0s");
+  assert.equal(show({ ...job, remaining_seconds: undefined }), "Cooling down");
+  assert.equal(show({ ...job, phase: "training", message: "Training locally" }), "Training locally");
+  assert.equal(show({ ...job, status: "cancelled", enabled: false }),
+    "Training stopped. Select the consent box to start or resume.");
+});
+
+test("older or malformed job fields keep the original message and never invent a wait", () => {
+  const { show } = trainingPanel();
+  const job = { phase: "between_rounds", message: "Waiting for the next round.", rounds_shared: 0 };
+  for (const remaining_seconds of [undefined, null, -1, 1.25, "5", Infinity]) {
+    assert.equal(show({ ...job, remaining_seconds, storage: { used_bytes: -2, limit_bytes: 0 } }),
+      "Waiting for the next round. 0 signed updates published.");
+  }
+  assert.equal(show({ ...job, phase: "training", message: "Training round 1.", remaining_seconds: 4,
+    storage: { used_bytes: 0, limit_bytes: 1048576, retired: 0 } }),
+    "Training round 1. 0 signed updates published. Shared 0 / 1 MiB.");
+});
+
+test("Stop wins over a delayed countdown poll from the previous session", async () => {
+  const { api, status, show } = trainingPanel();
+  const job = { id: "original", status: "running", phase: "between_rounds", remaining_seconds: 18,
+    interval_seconds: 20, wait_reason: "Cooling after a warm round", rounds_shared: 4 };
+  assert.match(show(job), /18s · 20s interval · Cooling/);
+  let deliver;
+  const late = new Promise(resolve => { deliver = resolve; });
+  api.fetch = async (url, options) => {
+    if (url === "/api/training") return late;
+    assert.equal(url, "/api/training/stop");
+    assert.equal(JSON.parse(options.body).job_id, job.id);
+    return { ok: true, json: async () => ({ ...job, phase: "stopping", message: "Stopping local training…" }) };
+  };
+  const poll = api.loadContributionStatus();
+  await api.changeTraining();
+  deliver({ ok: true, json: async () => ({ job }) });
+  await poll;
+  assert.equal(status.textContent, "Stopping local training… 4 signed updates published.");
+  assert.equal(status.firstElementChild, null);
 });

@@ -41,7 +41,6 @@ MAX_GENERATED_TOKENS = 128
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 DEFAULT_NETWORK_STATUS_FILE = Path("artifacts/peer-node/network-status.json")
 MAX_CONNECTED_NODES = 10_001
-TRAINING_ROUND_INTERVAL = 60
 
 
 class RequestError(Exception):
@@ -254,13 +253,14 @@ class ContributionService:
         self.model_registry = model_registry
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
+        self._round_deadline: float | None = None
         self._cancel_training = threading.Event()
         self._join_job: dict[str, Any] = {"status": "idle"}
         self._peer_status: dict[str, Any] | None = None
         self._peer_status_at = 0.0
         self._checking_peer = False
 
-    def _client(self) -> Any:
+    def _client(self, *, contribution_session: bool = False) -> Any:
         from .holochain_bridge import HolochainClient
 
         return HolochainClient(
@@ -268,6 +268,7 @@ class ContributionService:
             app_url=self.app_url,
             token_file=self.token_file,
             role_name=self.role_name,
+            contribution_session=contribution_session,
         )
 
     def _connect_client(self) -> Any:
@@ -405,6 +406,8 @@ class ContributionService:
     def status(self) -> dict[str, Any]:
         with self._lock:
             job = dict(self._job)
+            if self._round_deadline is not None and job.get("phase") in {"between_rounds", "resource_wait"}:
+                job["remaining_seconds"] = max(0, math.ceil(self._round_deadline - time.monotonic()))
             join_job = dict(self._join_job)
         control = self.learner
         if control:
@@ -412,7 +415,7 @@ class ContributionService:
         return {
             "configured": True,
             "enabled": job["worker_online"] if control else self.dataset_dir is not None,
-            "peer": self._managed_peer_status() if control else self.peer_status(),
+            "peer": self._managed_peer_status() if control or job["status"] in {"queued", "running"} else self.peer_status(),
             "join": join_job,
             "job": job,
         }
@@ -555,12 +558,21 @@ class ContributionService:
             if self._job.get("id") != job_id or self._job.get("status") not in {"queued", "running"}:
                 raise RequestError(409, "training_not_stoppable", "This training session is no longer active.")
             self._cancel_training.set()
+            self._clear_wait()
             self._job.update(phase="stopping", message="Stopping local training…")
             return dict(self._job)
+
+    def _clear_wait(self) -> None:
+        # Caller holds the job lock. Monotonic deadlines never cross the API.
+        self._round_deadline = None
+        self._job.pop("interval_seconds", None)
+        self._job.pop("wait_reason", None)
 
     def _set_job(self, job_id: str, **values: Any) -> None:
         with self._lock:
             if self._job.get("id") == job_id:
+                if values.get("status") in {"cancelled", "failed"}:
+                    self._clear_wait()
                 self._job.update(values)
 
     def _aggregate_after_training(self, bundle_dir: Path, bundle: dict[str, Any], base_run: Path) -> dict[str, Any]:
@@ -625,27 +637,55 @@ class ContributionService:
             self._set_job(job_id, status="failed", message="Another learner already owns this registry.")
 
     def _run_local(self, job_id: str, cancel: threading.Event) -> None:
+        client = None
         try:
             from .federation import create_contribution
-            from .peer_transport import peer_registration_status, publish_contribution_bundle
+            from .pacing import AdaptivePacer
+            from .peer_transport import PeerBundleStore, peer_registration_status, publish_contribution_bundle
+            from .pilot_storage import PilotStorage
 
-            client = self._client()
+            client = self._client(contribution_session=True)
             registration = peer_registration_status(identity_path=self.identity_path, holochain=client)
             if registration.get("status") != "connected":
                 raise RuntimeError("Connect this local Holochain identity before training a shared contribution.")
 
+            with self._lock:
+                self._peer_status, self._peer_status_at = registration, time.monotonic()
+            storage = PilotStorage(self.output_dir, self.shared_dir, registration["agent_id"],
+                                   standalone=self.model_registry is None and self.aggregation_dataset is None)
+            pacer = AdaptivePacer()
+            store = None
+            last_publication = None
             round_number = 0
             while not cancel.is_set():
-                round_number += 1
                 base_run = self.base_run
                 if self.model_registry:
                     active = self.model_registry.read()["active"]
                     base_run = Path(active["run"])
-                    checkpoint_id = read_checkpoint_metadata(base_run)[1]["checkpoint_id"]
-                    if active["run"] != str(base_run.resolve()) or active["checkpoint_id"] != checkpoint_id:
-                        raise ValueError("the active model changed before training began; retry the training session")
+                checkpoint, metadata = read_checkpoint_metadata(base_run)
+                if self.model_registry and (active["run"] != str(base_run.resolve())
+                                            or active["checkpoint_id"] != metadata["checkpoint_id"]):
+                    raise ValueError("the active model changed before training began; retry the training session")
+                capacity = storage.prepare((checkpoint / "model.safetensors").stat().st_size)
+                self._set_job(job_id, storage=capacity.storage)
+                pace = pacer.decision(storage_fraction=1.0 if capacity.blocked else capacity.fraction)
+                if pace.blocked or last_publication is not None:
+                    # Check the active parent and resource limits again just before
+                    # training. Time spent aggregating already counts toward rest.
+                    start = time.monotonic() if pace.blocked else last_publication
+                    deadline = start + pace.delay
+                    last_publication = None
+                    phase = "resource_wait" if pace.blocked else "between_rounds"
+                    reason = capacity.blocked or pace.reason
+                    if deadline > time.monotonic() and self._advance_round(
+                        cancel, phase, reason, deadline=deadline, interval=pace.delay,
+                    ):
+                        cancel.wait(max(0, deadline - time.monotonic()))
+                    continue
+                round_number += 1
                 if not self._advance_round(cancel, "training", f"Training round {round_number} on this machine."):
                     break
+                started = time.monotonic()
                 bundle_dir = self.output_dir / f"{job_id}-{round_number}"
                 bundle = create_contribution(
                     base_run=base_run,
@@ -660,20 +700,27 @@ class ContributionService:
                 )
                 if not self._advance_round(cancel, "sharing", f"Publishing the signed update from round {round_number}."):
                     break
+                sharing = time.monotonic()
+                if store is None:
+                    store = PeerBundleStore(self.shared_dir)
+                existing = os.path.lexists(self.shared_dir / bundle["contribution_id"][7:])
                 published = publish_contribution_bundle(
                     bundle_dir=bundle_dir,
                     base_run=base_run,
                     identity_path=self.identity_path,
                     share_dir=self.shared_dir,
-                    holochain=client, cancel=cancel,
+                    holochain=client, cancel=cancel, store=store,
                 )
-                next_round = time.monotonic() + TRAINING_ROUND_INTERVAL
+                last_publication = time.monotonic()
+                pacer.observe(sharing - started, last_publication - sharing)
                 self._set_job(
                     job_id,
                     rounds_shared=round_number,
                     contribution_id=published["contribution_id"],
                     training_metrics=bundle.get("metrics"),
                 )
+                if not existing and not published.get("already_published"):
+                    storage.confirmed(bundle_dir, published["contribution_id"])
                 if self.aggregation_dataset is not None and self._advance_round(
                     cancel, "aggregating", "Checking signed updates for a candidate checkpoint.",
                 ):
@@ -687,8 +734,6 @@ class ContributionService:
                             cancel.wait(5)
                     except (OSError, ValueError, RuntimeError) as exc:
                         self._set_job(job_id, aggregation={"status": "failed", "message": f"Candidate not saved: {exc}"[:400]})
-                if self._advance_round(cancel, "between_rounds", "Waiting to start the next training round."):
-                    cancel.wait(max(0, next_round - time.monotonic()))
         except InterruptedError as exc:
             if not cancel.is_set():
                 self._set_job(job_id, status="failed", phase="failed", message=str(exc)[:400])
@@ -696,12 +741,20 @@ class ContributionService:
         except Exception as exc:
             self._set_job(job_id, status="failed", phase="failed", message=str(exc)[:400])
             return
+        finally:
+            if client is not None:
+                client.close()
         self._set_job(job_id, status="cancelled", phase="cancelled", message="Training stopped.")
 
-    def _advance_round(self, cancel: threading.Event, phase: str, message: str) -> bool:
+    def _advance_round(self, cancel: threading.Event, phase: str, message: str, *,
+                       deadline: float | None = None, interval: float = 0) -> bool:
         with self._lock:
             if cancel.is_set():
                 return False
+            self._clear_wait()
+            if deadline is not None:
+                self._round_deadline = deadline
+                self._job.update(interval_seconds=interval, wait_reason=message)
             self._job.update(status="running", phase=phase, message=message)
             return True
 

@@ -1,8 +1,23 @@
 # Progress
 
-Updated: 2026-12-16
+Updated: 2026-12-17
 
 ## Session handoff
+
+### Standalone dashboard pacing
+
+This change builds on `f5ae709` on `main`. See [training intervals and storage](README.md#training-intervals-and-storage) and [the implementation boundaries](ARCHITECTURE.md#local-pacing-and-lossless-storage-management). It changes the transfer pilot's local work schedule. The sharded training milestone below keeps its own activation and validation rules.
+
+- The loop in `server.py` now samples local resources before each round and reuses a bounded Holochain bridge and verified working-set index. A successful publication starts an adaptive rest. Aggregation time counts toward the rest. Stop interrupts the timer. Dashboard polls display remaining time, resource rechecks and storage. Managed workers only advertise cooldown deadlines that they know.
+- `pilot_storage.py` deduplicates confirmed tensors on supporting filesystems. It rotates only verified, marked standalone publications into a bounded local archive when a compatible peer holds the history lease. A sender pins paths through its final Holochain acknowledgment. Unconfirmed data, historical originals and validation inputs are protected. A full history causes an interruptible resource wait. Archiving signed content cannot reclaim its last physical allocation.
+- An early isolated one-thread check used a 7,552-parameter CPU fixture, four steps and a scripted conductor. Its original gap was 60.186 seconds and four adaptive gaps had a median of 2.137 seconds. This measured scheduling and real local computation with simulated publication. Under concurrent test load, a separate native run had a median of 27.099 seconds across four gaps after connection reuse. The one-minute load average could remain elevated even with free CPU time. Linux now measures idle ticks across each round as well.
+- Final controlled comparison on one Linux laptop used the original transfer hApp in a fresh sandbox, a private native Kitsune bootstrap and relay, one disposable identity, synthetic paragraphs (96 training and 24 validation), a randomly initialized 1,291,200-parameter model, ten steps, two CPU threads and 2,560 input tokens per update. The previous server from `f5ae709` and the revised server used the same parent and conductor, in that order. Polling every 50 ms measured entry into the post-publication wait. One fixed gap took 67.052 s. The four adaptive gaps were 4.141, 4.088, 6.308 and 13.040 s (median 5.225 s). The first three rests were 2.26, 2.23 and 2.21 s. Elevated load extended the fourth to 10.32 s. The timer cleared on Stop, cancellation was observed in 0.0102 s and there was no further publication during an 8.5 s observation. Rechecking all seven Holochain records, signed manifests, tensor hashes and the unchanged parent succeeded. The private test processes shut down. This is a local publication measurement. No independent participant, approval throughput or change in model quality was measured.
+- Each new 5,169,776-byte update used one tensor allocation across the two paths instead of two. In a separate offline pressure test, a simulated 20 MiB working-set budget and reader lease moved four of the five real signed bundles to the archive. Transfer locking delayed rotation, and all five verified after reopening the store. A private browser fixture showed a decreasing timer and working Stop button. No live pilot session was started or resumed.
+- The active pilot reported one connected node and training stopped after six publications. The running services still require an authorized restart to load these changes. Keep the existing identity, local conductor and paths. The original signed updates remain untouched. Re-run the focused checks with `python -m pytest tests/test_pacing.py tests/test_pilot_training.py tests/test_pilot_archive.py tests/test_managed_countdown.py` and `node --test tests/dashboard_parallel.test.mjs`. Next, exercise archival backfill across independently operated, authorized native peers. The experimental protocol work continues below.
+
+Linux verification passed 332 Python tests with one platform skip in 97.48 seconds, ten dashboard tests, four Holochain client tests and five historical evidence checks. Both signed parallel trial summaries matched the original pins and metrics. The latest macOS and two-machine transfer results below predate this change. For this change use the controlled local results above and the Pages deployment, without a public-relay training drill.
+
+### Open-prefix training
 
 The open-prefix continuation on `main` builds on `7c51078` and the opt-in activation commit `aacf773`. Keep the pilot, installed bundles, data, identity and consent unchanged. The sharded laboratory uses a separate DNA, founder signatures, fresh keys and a distinct registry.
 

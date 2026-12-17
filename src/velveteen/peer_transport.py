@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import json
 import math
@@ -10,6 +11,7 @@ import stat
 import tempfile
 import threading
 import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -189,6 +191,26 @@ def _profile_map(records: list[dict[str, Any]], *, now: int | None = None) -> di
     return result
 
 
+@contextmanager
+def shared_lease(root: Path, *, exclusive: bool = False):
+    """Pin peer paths across processes. Rotation defers while any sender is using them."""
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(descriptor, (fcntl.LOCK_EX | fcntl.LOCK_NB) if exclusive else fcntl.LOCK_SH)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def history_reader_online(history: Path) -> bool:
+    """Only an upgraded local peer holds this lease for its whole lifetime."""
+    try:
+        with shared_lease(history, exclusive=True):
+            return False
+    except BlockingIOError:
+        return True
+
+
 class PeerBundleStore:
     def __init__(self, shared_dir: str | Path) -> None:
         self.root = Path(shared_dir).expanduser()
@@ -222,10 +244,9 @@ class PeerBundleStore:
         else:
             self.refresh()
             with self._lock:
-                current = list(self._bundles.values())
-            if len(current) >= MAX_SHARED_BUNDLES:
+                current_count, current_bytes = self._shared_count, self._shared_bytes
+            if current_count >= MAX_SHARED_BUNDLES:
                 raise ValueError(f"peer shared directory is limited to {MAX_SHARED_BUNDLES} bundles")
-            current_bytes = sum(self._stat_signature(path)[-1] for path in current)
             incoming_bytes = (source / "manifest.json").stat().st_size + (source / "update.safetensors").stat().st_size
             if current_bytes + incoming_bytes > MAX_SHARED_BYTES:
                 raise ValueError(f"peer shared updates exceed the {MAX_SHARED_BYTES}-byte storage limit")
@@ -247,7 +268,9 @@ class PeerBundleStore:
 
     @staticmethod
     def _stat_signature(path: Path) -> tuple[int, ...]:
-        directory = path.stat()
+        directory = path.lstat()
+        if not stat.S_ISDIR(directory.st_mode):
+            raise ValueError("shared bundle path must be a real directory")
         manifest = (path / "manifest.json").lstat()
         update = (path / "update.safetensors").lstat()
         if (not stat.S_ISREG(manifest.st_mode) or not stat.S_ISREG(update.st_mode)
@@ -256,8 +279,9 @@ class PeerBundleStore:
             raise ValueError("shared bundle files have invalid types or sizes")
         return (
             directory.st_dev, directory.st_ino, directory.st_mtime_ns,
-            manifest.st_ino, manifest.st_mtime_ns, manifest.st_size,
-            update.st_ino, update.st_mtime_ns, update.st_size,
+            manifest.st_ino, manifest.st_mtime_ns, manifest.st_ctime_ns, manifest.st_size,
+            update.st_ino, update.st_mtime_ns, update.st_ctime_ns, update.st_size,
+            manifest.st_size + update.st_size,
         )
 
     def refresh(self) -> None:
@@ -299,6 +323,8 @@ class PeerBundleStore:
         with self._lock:
             self._bundles = found
             self._bundle_stats = found_stats
+            self._shared_count = len(bundle_entries)
+            self._shared_bytes = total_bytes
 
     def list(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -319,15 +345,36 @@ class PeerBundleStore:
         return result
 
     def get(self, contribution_id: str) -> Path | None:
+        if not _is_sha256_id(contribution_id) or self.root.is_symlink():
+            return None
         with self._lock:
             bundle = self._bundles.get(contribution_id)
-        if bundle is None and _is_sha256_id(contribution_id) and (self.root / contribution_id[7:]).is_dir():
-            # The training process can register a bundle between two peer polls.
-            # Run the same size, signature and integrity checks as a normal refresh.
+            signature = self._bundle_stats.get(contribution_id)
+        if bundle is not None:
+            try:
+                if self._stat_signature(bundle) == signature:
+                    return bundle
+            except (OSError, ValueError):
+                pass
+        if bundle is not None or (self.root / contribution_id[7:]).is_dir():
+            # A different process may have registered or rotated the bundle between polls.
             self.refresh()
             with self._lock:
                 bundle = self._bundles.get(contribution_id)
-        return bundle
+            if bundle is not None:
+                return bundle
+
+        # Older DHT records remain discoverable. Verify one exact retained copy on
+        # demand, without adding history to the active index or its size budget.
+        history = self.root / ".pilot-history"
+        archived = history / contribution_id[7:]
+        if history.is_symlink() or not history.is_dir():
+            return None
+        try:
+            manifest = _bundle_manifest(archived, verify_delta=True)
+        except (OSError, ValueError):
+            return None
+        return archived if manifest["contribution_id"] == contribution_id else None
 
 
 def _peer_profile(*, identity_path: str | Path, holochain_agent_pubkey: str) -> dict[str, Any]:
@@ -473,6 +520,7 @@ def publish_contribution_bundle(
     max_update_norm: float = 10.0,
     network_parent_id: str | None = None,
     cancel=None,
+    store: PeerBundleStore | None = None,
 ) -> dict[str, Any]:
     manifest = _bundle_manifest(Path(bundle_dir), verify_delta=True)
     base_metadata, tokenizer, base_state = _load_base_state(base_run)
@@ -502,7 +550,10 @@ def publish_contribution_bundle(
         raise ValueError("register this Ed25519 key in the Holochain peer profile before publishing contributions")
     if cancel is not None and cancel.is_set():
         raise InterruptedError("publication stopped")
-    store = PeerBundleStore(share_dir)
+    if store is None:
+        store = PeerBundleStore(share_dir)
+    elif store.root != Path(share_dir).expanduser():
+        raise ValueError("publication store does not match the configured shared directory")
     store.register(bundle_dir)
 
     if cancel is not None and cancel.is_set():
@@ -783,48 +834,18 @@ class PeerTransferInbox:
             print(f"Could not authenticate Holochain transfer request: {exc}", flush=True)
             return
         transfer_key = (source_agent, contribution_id)
-        try:
-            bundle = self.store.get(contribution_id)
-        except (ValueError, OSError) as exc:
-            print(f"Cannot read requested contribution: {exc}", flush=True)
-            return
         with self._lock:
-            if bundle is None or transfer_key in self._serving_transfers or not self._serve_slots.acquire(blocking=False):
+            if transfer_key in self._serving_transfers or not self._serve_slots.acquire(blocking=False):
                 return
             self._serving_transfers.add(transfer_key)
 
         def serve() -> None:
             try:
-                result = self.holochain.push_contribution_transfer(
-                    remote_agent_pubkey=source_agent,
-                    bundle_dir=bundle,
-                    contribution_id=contribution_id,
-                )
-                print(json.dumps({"status": "p2p_transfer_sent", **result}, ensure_ascii=False), flush=True)
-                for attempt in range(TRANSFER_ACK_RETRY_COUNT + 1):
-                    if self._wait_for_transfer_ack(
-                        source_agent,
-                        contribution_id,
-                        TRANSFER_ACK_WAIT_SECONDS,
-                    ):
-                        break
-                    if attempt == TRANSFER_ACK_RETRY_COUNT:
-                        print(json.dumps({
-                            "status": "p2p_transfer_ack_unconfirmed",
-                            "from_agent": source_agent,
-                            "contribution_id": contribution_id,
-                        }), flush=True)
-                        break
-                    retry = self.holochain.retry_contribution_transfer_ack(
-                        remote_agent_pubkey=source_agent,
-                        bundle_dir=bundle,
-                        contribution_id=contribution_id,
-                    )
-                    print(json.dumps({
-                        "status": "p2p_transfer_ack_retry",
-                        "attempt": attempt + 1,
-                        **retry,
-                    }, ensure_ascii=False), flush=True)
+                # The bridge reopens the manifest for each acknowledgement retry.
+                with shared_lease(self.store.root):
+                    bundle = self.store.get(contribution_id)
+                    if bundle is not None:
+                        self._send_bundle(source_agent, contribution_id, bundle)
             except Exception as exc:
                 print(f"Holochain transfer to {source_agent} failed: {exc}", flush=True)
             finally:
@@ -835,6 +856,34 @@ class PeerTransferInbox:
                 self._serve_slots.release()
 
         threading.Thread(target=serve, name="velveteen-p2p-send", daemon=True).start()
+
+    def _send_bundle(self, source_agent: str, contribution_id: str, bundle: Path) -> None:
+        result = self.holochain.push_contribution_transfer(
+            remote_agent_pubkey=source_agent,
+            bundle_dir=bundle,
+            contribution_id=contribution_id,
+        )
+        print(json.dumps({"status": "p2p_transfer_sent", **result}, ensure_ascii=False), flush=True)
+        for attempt in range(TRANSFER_ACK_RETRY_COUNT + 1):
+            if self._wait_for_transfer_ack(source_agent, contribution_id, TRANSFER_ACK_WAIT_SECONDS):
+                break
+            if attempt == TRANSFER_ACK_RETRY_COUNT:
+                print(json.dumps({
+                    "status": "p2p_transfer_ack_unconfirmed",
+                    "from_agent": source_agent,
+                    "contribution_id": contribution_id,
+                }), flush=True)
+                break
+            retry = self.holochain.retry_contribution_transfer_ack(
+                remote_agent_pubkey=source_agent,
+                bundle_dir=bundle,
+                contribution_id=contribution_id,
+            )
+            print(json.dumps({
+                "status": "p2p_transfer_ack_retry",
+                "attempt": attempt + 1,
+                **retry,
+            }, ensure_ascii=False), flush=True)
 
     def _handle_transfer(self, event: dict[str, Any]) -> None:
         source_agent = event.get("from_agent")
@@ -1240,7 +1289,12 @@ def run_peer_node(
                 return
             time.sleep(min(1, max(0, deadline - time.monotonic())))
 
+    leases = ExitStack()
     try:
+        if inbox is not None and registry is None and learning is None:
+            history = inbox.store.root / ".pilot-history"
+            history.mkdir(exist_ok=True, mode=0o700)
+            leases.enter_context(shared_lease(history))
         while True:
             try:
                 if signal_process.poll() is not None:
@@ -1344,6 +1398,7 @@ def run_peer_node(
         print("Stopping Velveteen Holochain peer service", flush=True)
     finally:
         stop_reader.set()
+        leases.close()
         for worker in provider_workers:
             worker.join(timeout=2)
         signal_process.terminate()

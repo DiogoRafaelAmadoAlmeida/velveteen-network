@@ -211,6 +211,11 @@ async function main() {
     let allowed;
     if (input.operation === "profiles-by-id") {
       allowed = new Set(["profiles-by-id"]);
+    } else if (input.operation === "contribution-session-v1") {
+      // Reuse the local app connection and existing pilot credentials only for
+      // this contribution loop. Each read, author check and write still runs.
+      allowed = new Set(["local-agent", "list-peer-profiles", "list-datasets",
+        "publish-dataset", "list-contributions", "publish-contribution"]);
     } else if (input.operation === "discovery-page-v1") {
       allowed = new Set(["discovery-page-v1", "discovery-publish-v1", "keyed-profile-v1"]);
     } else {
@@ -234,6 +239,9 @@ async function main() {
 }
 
 async function dispatch(cellId, input) {
+  if (input.operation === "local-agent") {
+    return { agent_pub_key: hashToBase64(appClient.myPubKey) };
+  }
   if (input.operation === "discovery-page-v1") {
     const { address, prefix, known = [] } = input;
     if (!Array.isArray(known) || known.length > 16) throw new Error("Too many prior link hashes");

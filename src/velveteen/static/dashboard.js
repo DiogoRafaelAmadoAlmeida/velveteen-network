@@ -332,6 +332,52 @@ function renderTrainingDetails(job) {
   }
 }
 
+function pilotStorage(storage) {
+  if (!storage || !Number.isSafeInteger(storage.used_bytes) || storage.used_bytes < 0 ||
+      !Number.isSafeInteger(storage.limit_bytes) || storage.limit_bytes <= 0) return "";
+  const mib = bytes => (bytes / 1048576).toLocaleString(undefined, {maximumFractionDigits: 1});
+  const parts = ["Shared " + mib(storage.used_bytes) + " / " + mib(storage.limit_bytes) + " MiB"];
+  if (Number.isSafeInteger(storage.history_bytes) && storage.history_bytes >= 0 &&
+      Number.isSafeInteger(storage.history_limit_bytes) && storage.history_limit_bytes > 0) {
+    parts.push("history " + mib(storage.history_bytes) + " / " + mib(storage.history_limit_bytes) + " MiB");
+  }
+  if (Number.isSafeInteger(storage.archived) && storage.archived > 0) {
+    parts.push(storage.archived.toLocaleString() + " archived");
+  }
+  return parts.join(" · ") + ".";
+}
+
+function renderJobStatus(job, extra = "") {
+  const status = elements.contributionStatus;
+  const seconds = job.remaining_seconds;
+  const label = job.phase === "between_rounds" ? "Next training round in"
+    : job.phase === "resource_wait" ? "Next resource check in"
+    : job.managed && job.phase === "cooldown" ? "Cooldown ends in" : null;
+  if (!label || job.status !== "running" || job.enabled === false ||
+      !Number.isSafeInteger(seconds) || seconds < 0) {
+    status.textContent = [job.message, extra].filter(Boolean).join(" ");
+    return;
+  }
+  const notes = [];
+  if (job.phase === "between_rounds" && Number.isFinite(job.interval_seconds) && job.interval_seconds > 0) {
+    notes.push(job.interval_seconds.toLocaleString(undefined, {maximumFractionDigits: 1}) + "s interval");
+  }
+  if (typeof job.wait_reason === "string" && job.wait_reason.trim()) notes.push(job.wait_reason.trim());
+  else if (job.phase === "resource_wait" && job.message) notes.push(job.message);
+  if (extra) notes.push(extra);
+  const tail = notes.length ? " · " + notes.join(" · ") : "";
+  // Use only the server's monotonic estimate. Keep the polite status text
+  // stable so a screen reader needn't repeat the whole message every second.
+  let timer = status.firstElementChild;
+  if (!timer || status.lastChild.textContent !== tail) {
+    timer = document.createElement("strong");
+    timer.role = "timer";
+    timer.ariaLive = "off";
+    status.replaceChildren(timer, tail);
+  }
+  timer.textContent = label + " " + seconds + "s";
+}
+
 function renderContributionStatus(data) {
   if (data.job?.stats?.protocol === 5 && state.contribution?.job?.enabled && !data.job.enabled) {
     elements.shareConsent.checked = false;
@@ -368,9 +414,10 @@ function renderContributionStatus(data) {
   }
 
   if (job.managed && (active || !job.worker_online || state.peerConnected)) {
-    elements.contributionStatus.textContent = !active && !job.worker_online
+    if (active) renderJobStatus(job);
+    else elements.contributionStatus.textContent = !job.worker_online
       ? "The peer service is offline. Training is stopped."
-      : !active ? "Training stopped. Select the consent box to start or resume." : job.message;
+      : "Training stopped. Select the consent box to start or resume.";
   } else if (!state.connectionConfigured) {
     elements.contributionStatus.textContent = "Start the dashboard with your local Holochain app settings to connect this machine.";
   } else if (joining) {
@@ -390,8 +437,7 @@ function renderContributionStatus(data) {
   } else if (active || job.status === "cancelled" || job.status === "failed") {
     const shared = job.rounds_shared === 1 ? "1 signed update published."
       : `${job.rounds_shared || 0} signed updates published.`;
-    const candidate = job.aggregation?.message;
-    elements.contributionStatus.textContent = `${job.message} ${shared}${candidate ? ` ${candidate}` : ""}`;
+    renderJobStatus(job, [shared, job.aggregation?.message, pilotStorage(job.storage)].filter(Boolean).join(" "));
   } else {
     elements.contributionStatus.textContent = "Connected. Select the consent box to enable local training and sharing.";
   }
