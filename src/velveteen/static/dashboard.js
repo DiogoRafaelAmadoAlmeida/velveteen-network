@@ -26,6 +26,7 @@ const elements = {
   modelStatus: document.querySelector("#model-status"),
   modelStep: document.querySelector("#model-step"),
   modelDetail: document.querySelector("#model-detail"),
+  pilotModel: document.querySelector("#pilot-model"),
   footerModel: document.querySelector("#footer-model"),
   apiBase: document.querySelector("#api-base-url"),
   connectedNodes: document.querySelector("#connected-nodes"),
@@ -146,13 +147,52 @@ function renderHistory() {
   for (const message of state.messages) createMessage(message.role, message.content);
 }
 
+function renderPilotModel(health) {
+  const row = elements.pilotModel;
+  if (!row) return;
+  const pilot = health?.pilot;
+  if (!pilot) {
+    row.hidden = true;
+    row.title = "";
+    row.replaceChildren();
+    return;
+  }
+  // Publication counts and peer samples cannot establish model approval.
+  const { generation, model_id, checkpoint_id, status } = pilot;
+  const matches = Number.isSafeInteger(generation) && generation >= 0 && generation === health.generation &&
+    typeof model_id === "string" && model_id && model_id === health.network_model_id &&
+    typeof checkpoint_id === "string" && checkpoint_id && checkpoint_id === health.checkpoint_id;
+  const label = !matches ? "Chat model" : generation === 0 ? "Seed model" : "Generation " + generation;
+  let detail = "Verification status unavailable";
+  if (matches) {
+    if (status === "waiting_for_policy" && generation === 0) detail = "Waiting for two trusted validators and an evaluation policy";
+    if (status === "seed" && generation === 0) detail = "Waiting for the first approved generation";
+    if (status === "approved" && generation > 0) detail = "Approved by both validators";
+    if (status === "rolled_back") detail = "Rolled back to the last verified model";
+    if (status === "blocked") detail = "Update blocked. Using the last verified model.";
+  }
+  row.classList.toggle("approved", matches && status === "approved" && generation > 0);
+  row.classList.toggle("caution", !matches || status === "blocked" || status === "rolled_back");
+  row.title = matches ? "Model " + model_id + "\nCheckpoint " + checkpoint_id : "";
+  if (row.textContent !== label + " · " + detail) {
+    const name = document.createElement("strong");
+    name.textContent = label;
+    row.replaceChildren(name, " · " + detail);
+  }
+  row.hidden = false;
+}
+
 async function loadHealth() {
+  let delay = 30_000;
   try {
     const response = await fetch("/api/health", { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("The local model did not respond.");
     const health = await response.json();
+    if (health.pilot) delay = 10_000;
+    renderPilotModel(health);
     updateNetworkStatus(health.network);
     state.contextLength = health.model.context_length;
+    elements.modelDot.classList.remove("error");
     elements.modelDot.classList.add("ready");
     elements.modelStatus.textContent = "Ready on this machine";
     elements.modelStep.textContent = health.generation == null
@@ -164,15 +204,18 @@ async function loadHealth() {
     const { port } = window.location;
     elements.apiBase.textContent = `http://127.0.0.1${port ? `:${port}` : ""}`;
   } catch (error) {
+    renderPilotModel(null);
+    elements.modelDot.classList.remove("ready");
     elements.modelDot.classList.add("error");
     elements.modelStatus.textContent = "Model unavailable";
     elements.modelStep.textContent = "Start the local server";
+    elements.modelStep.title = "";
     elements.modelDetail.textContent = "Run velveteen serve with a trained checkpoint.";
     elements.footerModel.textContent = "Waiting for local model status";
     updateNetworkStatus({ status: "offline", connected_nodes: 0 });
-    showStatus(error.message || "Could not connect to the local model.", true);
+    if (!state.busy) showStatus(error.message || "Could not connect to the local model.", true);
   } finally {
-    window.setTimeout(loadHealth, 30_000);
+    window.setTimeout(loadHealth, delay);
   }
 }
 

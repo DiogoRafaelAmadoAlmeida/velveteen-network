@@ -31,6 +31,7 @@ from .conversation import encode_chat_prompt
 from .generations import ActiveModelRegistry
 from .model import VelveteenLM
 from .parallel_registry import ParallelRegistry
+from .pilot_head import PilotHead
 from .tokenizer import ByteBPETokenizer
 
 MAX_BODY_BYTES = 32 * 1024
@@ -393,6 +394,13 @@ class ContributionService:
 
     def _learning_request(self, control, enabled, job_id=None):
         from .identity import load_identity, public_key_bytes
+        if enabled and isinstance(self.model_registry, PilotHead):
+            try:
+                status = self.model_registry.read()["pilot_status"]
+                if status not in {"seed", "approved"}:
+                    raise ValueError
+            except (OSError, ValueError):
+                raise RequestError(409, "pilot_blocked", "Restore the verified pilot generation before training.")
         if enabled and self.peer_status(refresh=True)["status"] != "connected":
             raise RequestError(409, "not_enrolled", "Connect this enrolled Holochain identity first.")
         try:
@@ -524,6 +532,12 @@ class ContributionService:
     def start(self) -> dict[str, Any]:
         if control := self.learner:
             return self._learning_request(control, True)
+        if isinstance(self.model_registry, PilotHead):
+            try:
+                if self.model_registry.read()["pilot_status"] != "waiting_for_policy":
+                    raise ValueError
+            except (OSError, ValueError):
+                raise RequestError(409, "pilot_blocked", "Check the pilot enrollment and verified generation.")
         if isinstance(self.model_registry, ParallelRegistry):
             raise RequestError(409, "use_learner", "Start the registered committee learner to enable training.")
         if self.dataset_dir is None:
@@ -651,8 +665,9 @@ class ContributionService:
 
             with self._lock:
                 self._peer_status, self._peer_status_at = registration, time.monotonic()
+            standalone = self.model_registry is None or isinstance(self.model_registry, PilotHead)
             storage = PilotStorage(self.output_dir, self.shared_dir, registration["agent_id"],
-                                   standalone=self.model_registry is None and self.aggregation_dataset is None)
+                                   standalone=standalone and self.aggregation_dataset is None)
             pacer = AdaptivePacer()
             store = None
             last_publication = None
@@ -660,7 +675,10 @@ class ContributionService:
             while not cancel.is_set():
                 base_run = self.base_run
                 if self.model_registry:
-                    active = self.model_registry.read()["active"]
+                    state = self.model_registry.read()
+                    if isinstance(self.model_registry, PilotHead) and state["pilot_status"] != "waiting_for_policy":
+                        raise ValueError("use the enrolled pilot learner for this generation")
+                    active = state["active"]
                     base_run = Path(active["run"])
                 checkpoint, metadata = read_checkpoint_metadata(base_run)
                 if self.model_registry and (active["run"] != str(base_run.resolve())
@@ -700,6 +718,8 @@ class ContributionService:
                 )
                 if not self._advance_round(cancel, "sharing", f"Publishing the signed update from round {round_number}."):
                     break
+                if isinstance(self.model_registry, PilotHead) and self.model_registry.read() != state:
+                    raise ValueError("the verified pilot parent changed during training")
                 sharing = time.monotonic()
                 if store is None:
                     store = PeerBundleStore(self.shared_dir)
@@ -776,6 +796,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
         curriculum_participant_id: str | None = None,
     ) -> None:
         self._runtime = runtime
+        self._pilot_active = None
         self._runtime_lock = threading.Lock()
         self._proof_lock = threading.Lock()
         self._checked_revision = None
@@ -810,8 +831,31 @@ class LocalHTTPServer(ThreadingHTTPServer):
                 self._checked_revision = revision
             return self._checked_state
 
+    def pilot_snapshot(self):
+        """Return one immutable model reference and the proof status for that same reply."""
+        with self._runtime_lock:
+            try:
+                state = self.registry_state()
+                active = state["active"]
+                if self._runtime is None or self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
+                    candidate = ModelRuntime.load(Path(active["run"]))
+                    if candidate.metadata["checkpoint_id"] != active["checkpoint_id"]:
+                        raise ValueError("the selected checkpoint changed while loading")
+                    self._runtime = candidate
+                self._pilot_active = active
+                status = state["pilot_status"]
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+                if self._pilot_active is None:
+                    raise ValueError("No verified pilot model is available.") from error
+                active = self._pilot_active
+                status = "blocked"
+            return self._runtime, {"status": status, **{k: active[k] for k in (
+                "generation", "model_id", "checkpoint_id")}}
+
     @property
     def runtime(self) -> ModelRuntime:
+        if isinstance(self.model_registry, PilotHead):
+            return self.pilot_snapshot()[0]
         if self.model_registry is None:
             if self._runtime is None:
                 raise ValueError("No verified model is installed.")
@@ -1246,14 +1290,19 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/health":
+            pilot = None
             try:
-                runtime = self.runtime
+                if isinstance(self.server.model_registry, PilotHead):
+                    runtime, pilot = self.server.pilot_snapshot()
+                else:
+                    runtime = self.runtime
             except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
                 self._send_error_json(503, "active_model_unavailable", str(exc)[:300])
                 return
-            active = self.server.registry_state()["active"] if self.server.model_registry else None
+            active = pilot or (self.server.registry_state()["active"] if self.server.model_registry else None)
             self._send_json(200, {
                 "status": "ready",
+                **({"pilot": pilot} if pilot else {}),
                 "checkpoint_id": runtime.metadata.get("checkpoint_id"),
                 "generation": active["generation"] if active and active["checkpoint_id"] == runtime.metadata["checkpoint_id"] else None,
                 "network_model_id": active["model_id"] if active and active["checkpoint_id"] == runtime.metadata["checkpoint_id"] else None,
@@ -1284,6 +1333,9 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             proof = None
             try:
                 state = self.server.registry_state()
+                if isinstance(registry, PilotHead) and state["pilot_status"] == "waiting_for_policy":
+                    self._send_json(200, {"configured": False, "pilot_status": "waiting_for_policy"})
+                    return
                 if committee:
                     proof = "verified" if state["active"]["generation"] else "seed"
             except (OSError, ValueError, KeyError, TypeError):
@@ -1492,7 +1544,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 registry = self.server.model_registry
                 if registry is None:
                     raise RequestError(409, "learning_unconfigured", "Configure an active model registry first.")
-                if isinstance(registry, ParallelRegistry) or registry.path.with_suffix(".learner.json").is_file():
+                if isinstance(registry, (ParallelRegistry, PilotHead)) or registry.path.with_suffix(".learner.json").is_file():
                     raise RequestError(409, "use_learner", "Use the training button and sharing consent.")
                 paused = body.get("paused")
                 if not isinstance(paused, bool):
@@ -1623,7 +1675,15 @@ def serve(
             raise ValueError("automatic aggregation requires full SHA-256 agent IDs")
     registry = ActiveModelRegistry(active_registry) if active_registry else None
     if registry is None:
+        from .pilot import configured_head
+        registry = configured_head(network_status_file, run_dir)
+        if registry is not None and aggregation_dataset is not None:
+            raise ValueError("approved chat cannot use the standalone candidate aggregator")
+    if registry is None:
         runtime = ModelRuntime.load(run_dir)
+    elif isinstance(registry, PilotHead):
+        # Never pass an unverified registry or an automatic recovery target to load_active.
+        runtime = None
     else:
         try:
             runtime = ModelRuntime.load_active(registry, registry.read()["active"])
@@ -1661,6 +1721,11 @@ def serve(
         curriculum_ledger, curriculum_participant_id,
     )
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
+    if isinstance(registry, PilotHead):
+        try:
+            runtime = server.runtime
+        except ValueError:
+            pass
     print("Local API: http://127.0.0.1:{}/api".format(port), flush=True)
     if runtime:
         print(f"Checkpoint: {runtime.metadata.get('checkpoint_id')} (step {runtime.metadata.get('step')})", flush=True)

@@ -23,6 +23,20 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="velveteen", description="Train and inspect the local Velveteen prototype")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    pilot = commands.add_parser("pilot", help="prepare or enroll the original transfer pilot for approved chat")
+    pilot.add_argument("--network-status-file", type=Path, default=Path("artifacts/peer-node/network-status.json"))
+    pilot.add_argument("--seed-run", type=Path, default=Path("artifacts/seed-run"))
+    pilot_actions = pilot.add_subparsers(dest="pilot_action", required=True)
+    pilot_actions.add_parser("prepare", help="pin the current seed without enabling training or trust")
+    enroll = pilot_actions.add_parser("enroll", help="authorize this validator under a trusted schema 2 policy")
+    enroll.add_argument("--policy", type=Path, required=True)
+    enroll.add_argument("--policy-pin", required=True, help="independently authenticated canonical policy SHA-256")
+    enroll.add_argument("--identity", type=Path, required=True)
+    enroll.add_argument("--training-dataset", type=Path, required=True)
+    enroll.add_argument("--evaluation-dataset", type=Path, action="append", required=True)
+    enroll.add_argument("--steps", type=int, default=10)
+    enroll.add_argument("--threads", type=int, default=2)
+
     generation = commands.add_parser("generation", help="inspect and manage the local pilot generation registry")
     generation.add_argument("--registry", type=Path, required=True)
     actions = generation.add_subparsers(dest="generation_action", required=True)
@@ -465,6 +479,15 @@ def _generate(args: argparse.Namespace) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "pilot":
+        from .pilot import prepare, enroll
+        if args.pilot_action == "prepare":
+            result = prepare(args.network_status_file, args.seed_run)
+        else:
+            result = enroll(args.network_status_file, args.seed_run, args.policy, args.policy_pin,
+                            args.identity, args.training_dataset, args.evaluation_dataset, args.steps, args.threads)
+        print(json.dumps(result))
+        return 0
     if args.command == "generation":
         from .generations import ActiveModelRegistry
 
@@ -699,6 +722,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.peer_command == "run":
             from .peer_transport import run_peer_node
+            from .pilot import pilot_root
 
             client = HolochainClient(
                 admin_url=args.admin_url,
@@ -706,6 +730,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 token_file=args.app_token_file,
                 role_name=args.role,
                 checkpoint_sync=args.sync_policy is not None,
+                contribution_session=(args.active_registry is None and pilot_root(args.network_status_file).is_dir()),
             )
             synchronization = None
             if args.sync_policy:

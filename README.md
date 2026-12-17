@@ -30,7 +30,7 @@ The [parallel research report](PARALLEL_REPORT.md) records 16 Holochain conducto
 
 | Goal | Start here | How approval works |
 | --- | --- | --- |
-| Join the original transfer pilot | Follow all six steps for [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join). Reuse your sandbox and identity on restart. | The original app transfers individually signed updates for review. |
+| Join the original transfer pilot | Follow all six steps for [Linux x86_64](https://diogorafaelamadoalmeida.github.io/velveteen-network/#join) or [native Apple Silicon](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html#join). Reuse your sandbox and identity on restart. | The default app transfers signed updates for review. [Automatic chat updates](#automatic-chat-updates-on-the-original-pilot) require two authorized validators. |
 | Train on an existing educational network | Complete step 01, then use [educational setup](CONTINUOUS_EDUCATION.md) with `velveteen_sync.happ` in a separate sandbox. Schema 3 requires a reserved ID. On schema 4 follow [new participant enrollment](DYNAMIC_ENROLLMENT.md#new-participant). | Both original validators must approve each generation. A contribution grant gives no voting rights. |
 | Rehearse parallel learning privately | The [schema 5 trial](PARALLEL_TRAINING.md) uses the synchronization hApp, a fresh network seed, disposable keys and isolated registries on one host. | Both original validators sign a [committee charter](PROTOCOL_TRANSITIONS.md). Work panels validate groups, intermediate panels check counted sums, and a final quorum certifies activation. |
 | Test paged admission privately | [Sharded discovery](SHARDED_DISCOVERY.md) uses the separate `velveteen_sharded_v1.happ` and versioned DNA. | The signed policy sets the registrar threshold. The discovery drill tests admission and lookup separately from training. |
@@ -143,6 +143,26 @@ After updating the software, restart the dashboard and peer service with the sam
 The active store allows 512 MiB and 2,000 bundles. The local dashboard history allows 2 GiB and 2,000 bundles. The worker keeps at least 512 MiB of free space in reserve and budgets for temporary training files. At a limit it pauses and retries, preserving signed history. If dashboard history fills up, stop the worker and back up older archived dashboard outputs to separate storage. Verify the backup before moving any originals. Keep the peer's shared directory, including its hidden history, intact. Hard links share one allocation, so keep an independent backup.
 
 The standalone transfer pilot trains from its selected parent. Publishing more updates does not automatically advance the approved model. Registered learners keep their own cooldowns, signed assignments, validation and activation rules. A wait for another participant or for approval has no promised completion time.
+
+### Automatic chat updates on the original pilot
+
+Chat uses the most recent **locally verified generation**. A message in progress finishes on the model it started with. The next message checks the selected generation again. The chat header refreshes within about ten seconds. `GET /api/health` includes the exact generation, network model ID, local checkpoint ID and pilot status. A published contribution alone never changes the model.
+
+On Linux or macOS, stop training and wait for any active reply to finish. From the existing checkout and virtual environment, prepare the original transfer pilot once. Use the same seed run and network status file as both services. The defaults are shown here.
+
+    velveteen pilot --seed-run artifacts/seed-run --network-status-file artifacts/peer-node/network-status.json prepare
+
+Restart the dashboard and peer with their original arguments and refresh the browser after saving any conversation you want to keep. Leave the conductor, identity, network seed and hApp in place. The private sibling directory `network-status.approved` holds the trust settings, verified history and recovery state. Keep it together with the original identity, its signing journal, model directories and peer storage. Preparation records the seed only. Training stays opt-in. The original standalone publisher remains available while waiting for validators. Its signed updates retain their original checkpoint IDs and remain separate from approved rounds.
+
+**Only for an authorized validator.** Both independently operated validators need the same approved schema 2 policy for this exact seed, their own bound Holochain identities and matching independent holdouts. Use locally provisioned settings with a previously authenticated fingerprint of the canonical policy export. Never infer trust from discovery, use a test fingerprint, send keys, or share policy or vote files between participants. If these prerequisites are unavailable, leave the pilot waiting. The training dataset must be distinct from the evaluation material. Repeat `--evaluation-dataset` in policy order for additional regression checks.
+
+    velveteen pilot --seed-run artifacts/seed-run --network-status-file artifacts/peer-node/network-status.json enroll \
+      --policy "$LOCAL_POLICY" --policy-pin "$TRUSTED_POLICY_SHA256" --identity "$EXISTING_IDENTITY" \
+      --training-dataset "$TRAINING_DATA" --evaluation-dataset "$INDEPENDENT_HOLDOUT"
+
+The running pilot detects enrollment on its next poll. It starts with training off. After both operators opt in through **Train Velveteen now**, the peer trains one update per parent, evaluates eligible signed contributions and reconstructs the candidate locally. Each validator must approve the same parent, weights and contributor set. Both evaluate each selected update and the aggregate against every pinned holdout. The next round builds on the approved model. Inventory collection, transfer, validation and the other operator's availability can all take time. **Stop training now** persists across restarts. Already signed decisions can still finish an approval.
+
+If verification fails, the running chat keeps its last verified model. A cold start without a verified selection refuses inference. Restore the original matching artifacts and history. For an intentional local rollback, run `velveteen generation --registry artifacts/peer-node/network-status.approved/active.json rollback --model-id "$EARLIER_MODEL_ID"` with training stopped. This retains later decisions and blocks further training from the old parent. See [the approval and recovery rules](ARCHITECTURE.md#approved-chat-on-the-transfer-pilot).
 
 ## Collaborative training prototype
 

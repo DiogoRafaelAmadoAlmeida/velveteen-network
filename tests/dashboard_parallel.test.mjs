@@ -397,3 +397,92 @@ test("long local conversations trim oldest pairs without losing displayed messag
   assert.equal(history[0].content, "2".repeat(1900));
   assert.equal(get("#messages").children.length, 10);
 });
+
+function pilotHealth(status, generation) {
+  const pilot = { status, generation, model_id: "model-" + generation, checkpoint_id: "checkpoint-" + generation };
+  return { pilot, generation, network_model_id: pilot.model_id, checkpoint_id: pilot.checkpoint_id, step: 17,
+    network: { status: "local", connected_nodes: 1 }, model: { context_length: 128, parameters: 1000 } };
+}
+
+test("chat model follows the current pilot checkpoint independently of publication and connectivity", async () => {
+  const { api, get } = dashboard();
+  api.window.location = { port: "8000" };
+  const delays = [];
+  api.window.setTimeout = (callback, delay) => delays.push([callback, delay]);
+  const row = get("#pilot-model");
+  for (const [status, generation, expected] of [
+    ["waiting_for_policy", 0, "Seed model · Waiting for two trusted validators and an evaluation policy"],
+    ["seed", 0, "Seed model · Waiting for the first approved generation"],
+    ["approved", 2, "Generation 2 · Approved by both validators"],
+    ["rolled_back", 1, "Generation 1 · Rolled back to the last verified model"],
+    ["blocked", 1, "Generation 1 · Update blocked. Using the last verified model."],
+    ["blocked", 0, "Seed model · Update blocked. Using the last verified model."],
+  ]) {
+    api.fetch = async url => {
+      assert.equal(url, "/api/health");
+      return jsonReply(pilotHealth(status, generation));
+    };
+    await api.loadHealth();
+    assert.equal(row.hidden, false);
+    assert.equal(row.textContent, expected);
+    assert.ok(row.title.includes("checkpoint-" + generation));
+    assert.deepEqual(delays.pop(), [api.loadHealth, 10_000]);
+    api.renderContributionStatus({ configured: true, enabled: true, peer: { status: "connected", agent_id: "me" },
+      job: { status: "running", phase: "sharing", rounds_shared: 99, message: "Publishing an update." } });
+    assert.equal(row.textContent, expected);
+    assert.equal(get("#connected-nodes").textContent, "1");
+  }
+});
+
+test("inconsistent, absent or failed pilot health cannot leave a stale approval on screen", async () => {
+  const { api, get } = dashboard();
+  api.window.location = { port: "8000" };
+  const row = get("#pilot-model");
+  const delays = [];
+  api.window.setTimeout = (_, delay) => delays.push(delay);
+  const poll = async health => {
+    api.fetch = async () => jsonReply(health, health ? 200 : 503);
+    await api.loadHealth();
+  };
+  const valid = pilotHealth("approved", 2);
+  await poll(valid);
+  assert.match(row.textContent, /Approved by both/);
+  const content = row.firstElementChild;
+  await poll(valid);
+  assert.equal(row.firstElementChild, content);
+  for (const bad of [{ checkpoint_id: "other" }, { generation: 1 }, { network_model_id: "other" },
+    { pilot: { ...valid.pilot, status: "unknown" } }, pilotHealth("approved", 0)]) {
+    await poll({ ...valid, ...bad });
+    assert.doesNotMatch(row.textContent, /Approved by both/);
+  }
+  await poll(valid);
+  await poll(null);
+  assert.equal(row.hidden, true);
+  assert.equal(row.title, "");
+  const other = pilotHealth("approved", 4);
+  delete other.pilot;
+  await poll(other);
+  assert.equal(row.hidden, true);
+  assert.equal(get("#model-step").textContent, "Generation 4 · step 17");
+  assert.equal(delays.at(-1), 30_000);
+});
+
+test("pilot health refresh never clears an in-flight reply or replaces its status", async () => {
+  const { api, get, status } = chatPanel();
+  api.window.location = { port: "8000" };
+  let reply;
+  api.next = () => new Promise(done => { reply = done; });
+  const conversation = api.sendMessage("A local question");
+  const pending = get("#messages").lastChild;
+  const before = status();
+  for (const health of [pilotHealth("approved", 3), null]) {
+    api.fetch = async () => jsonReply(health, health ? 200 : 503);
+    await api.loadHealth();
+    assert.equal(get("#messages").lastChild, pending);
+    assert.equal(get("#stop-generation").hidden, false);
+    assert.equal(status(), before);
+  }
+  reply(streamReply("Still here"));
+  await conversation;
+  assert.match(get("#messages").textContent, /Still here/);
+});

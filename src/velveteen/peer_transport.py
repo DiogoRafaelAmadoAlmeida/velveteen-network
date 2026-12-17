@@ -1190,6 +1190,17 @@ def run_peer_node(
     own_agent_id = agent_id_from_public_key(public_key_bytes(identity))
     own_holochain_agent = holochain.local_agent_pubkey()
     base_checkpoint_id = None
+    pilot = None
+    if registry is None and learning is None and base_run is not None:
+        from .pilot import configured_head, PilotPeer
+        head = configured_head(network_status_file, base_run)
+        if head:
+            pilot = PilotPeer(head, identity_path, own_agent_id)
+            state = head.read()
+            base_run = Path(state["active"]["run"])
+            if state["pilot_status"] != "waiting_for_policy":
+                network_parent_id = state["active"]["model_id"]
+                max_update_norm = head.policy.rounds.max_update_norm
     if base_run is not None and synchronization is None:
         _, base_metadata = read_checkpoint_metadata(base_run)
         base_checkpoint_id = base_metadata.get("checkpoint_id")
@@ -1246,6 +1257,8 @@ def run_peer_node(
                 continue
             if not isinstance(event, dict):
                 continue
+            if pilot and pilot.votes and pilot.votes.handle(event):
+                continue
             if event.get("event") == "checkpoint" and synchronization is not None:
                 synchronization.handle(event)
             elif event.get("event") in {"transfer", "request", "ack"} and inbox is not None:
@@ -1277,11 +1290,13 @@ def run_peer_node(
     failures = 0
 
     def wait_for_poll() -> None:
-        if synchronization is None:
+        if synchronization is None and pilot is None:
             time.sleep(poll_interval)
             return
-        marker = synchronization.registry.path.with_suffix(".sync-request")
+        marker = pilot.control.request if pilot else synchronization.registry.path.with_suffix(".sync-request")
         interval = max(poll_interval, min(300, 15 * 2 ** min(failures, 5))) if failures else poll_interval
+        if pilot and pilot.worker and not pilot.control.is_set() and not failures:
+            interval = min(interval, 15)
         deadline = time.monotonic() + interval
         while time.monotonic() < deadline:
             if marker.exists():
@@ -1301,6 +1316,7 @@ def run_peer_node(
                     print("Holochain transfer listener exited; reconnecting.", flush=True)
                     signal_process, reader = start_signal_listener()
                 discovered = _profile_map(holochain.list_peer_profiles())
+                pilot_profiles = discovered.copy() if pilot else None
                 discovered[own_agent_id] = own_profile
                 if own_profile["expires_at_unix_seconds"] <= int(time.time()) + PROFILE_LIFETIME_SECONDS // 2:
                     refreshed = _peer_profile(identity_path=identity_path, holochain_agent_pubkey=own_holochain_agent)
@@ -1330,10 +1346,14 @@ def run_peer_node(
                                               connected_nodes=1 + len(connected), poll_interval=poll_interval, **observed)
                         wait_for_poll()
                         continue
+                elif pilot:
+                    active = pilot.refresh(holochain, pilot_profiles, leases)
+                    if active:
+                        max_update_norm = pilot.worker.policy.rounds.max_update_norm
                 else:
                     active = registry.read()["active"] if registry is not None else None
                 if active and (active["checkpoint_id"] != base_checkpoint_id or inbox is None
-                               or ((learning or synchronization) and inbox.network_parent_id != active["model_id"])):
+                               or ((learning or synchronization or pilot) and inbox.network_parent_id != active["model_id"])):
                     next_base = Path(active["run"])
                     if read_checkpoint_metadata(next_base)[1]["checkpoint_id"] != active["checkpoint_id"]:
                         raise ValueError("peer checkpoint does not match the active registry")
@@ -1341,7 +1361,7 @@ def run_peer_node(
                         base_run=next_base, identity_path=identity_path, output_dir=incoming_dir,
                         shared_dir=shared_dir, holochain=holochain, trusted_agent_ids=trusted_agent_ids,
                         open_network=open_network, max_update_norm=max_update_norm,
-                        network_parent_id=active["model_id"] if learning or synchronization else None,
+                        network_parent_id=active["model_id"] if learning or synchronization or pilot else None,
                     )
                     base_run = next_base
                     base_checkpoint_id = active["checkpoint_id"]
@@ -1357,7 +1377,8 @@ def run_peer_node(
                     connected_nodes=1 + len(connected),
                     poll_interval=poll_interval,
                     connected_validators=(len((connected | {own_agent_id}) & synchronization.policy.members)
-                                          if synchronization else None),
+                                          if synchronization else len((connected | {own_agent_id}) & pilot.worker.policy.members)
+                                          if pilot and pilot.worker else None),
                     connected_contributors=(len((connected | {own_agent_id}) & submitting)
                                             if submitting is not None else None),
                     **observed,
@@ -1381,6 +1402,8 @@ def run_peer_node(
                     if sync_result["requested"] or sync_result["rejected"] or sync_result["limited"]:
                         print(json.dumps({"status": "peer_sync", **sync_result}, ensure_ascii=False), flush=True)
 
+                if pilot:
+                    pilot.tick(holochain, inbox, incoming_dir, active)
                 if learning is not None:
                     learning.connected_validators = (len((connected | {own_agent_id}) & synchronization.policy.members)
                                                      if synchronization else None)
@@ -1388,7 +1411,7 @@ def run_peer_node(
                     learning.tick(holochain, inbox.store.root, Path(incoming_dir))
                 failures = 0
             except Exception as exc:
-                if learning and getattr(learning, "education", None):
+                if pilot or learning and getattr(learning, "education", None):
                     failures += 1
                 if synchronization is not None:
                     synchronization.status_error(exc)

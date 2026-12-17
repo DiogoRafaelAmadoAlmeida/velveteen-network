@@ -353,6 +353,27 @@ async function dispatch(cellId, input) {
     );
     return records.map(normalizeContributionRecord);
   }
+  if (input.operation === "pilot-vote-v1") {
+    // SHA-256 of the UTF-8 protocol name. The original hApp authenticates
+    // the remote caller of this single, reserved transfer signal.
+    const target = "sha256:e95ad61724083bd9a89dae0f9b01b694ede08248f47229b46bb244451a82258c";
+    if (input.contribution_id !== target || typeof input.frame_json !== "string"
+        || Buffer.byteLength(input.frame_json) > 32768) {
+      throw new Error("Invalid pilot approval frame.");
+    }
+    const frame = JSON.parse(input.frame_json);
+    if (frame?.domain !== "velveteen-pilot-votes-v1" ||
+        !["request", "response"].includes(frame.kind) || !/^[0-9a-f]{32}$/.test(frame.request)) {
+      throw new Error("Invalid pilot approval request.");
+    }
+    return await callZome(cellId, "send_contribution_transfer_signal", {
+      remote_agent: decodeHashFromBase64(input.remote_agent_pubkey),
+      signal: {
+        type: "chunk", contribution_id: target, chunk_index: 0, total_chunks: 1,
+        bytes: toRustByteVector(Buffer.from(input.frame_json, "utf8")),
+      },
+    });
+  }
   if (input.operation === "push-contribution-transfer") {
     const manifestInfo = lstatSync(input.manifest_path);
     if (!manifestInfo.isFile() || manifestInfo.isSymbolicLink()

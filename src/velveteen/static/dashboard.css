@@ -426,6 +426,18 @@ h1 {
   box-shadow: var(--shadow);
 }
 .conversation-head { border-bottom-color: rgba(31,38,72,.09); }
+#pilot-model {
+  margin: 0;
+  padding: 9px clamp(14px, 3vw, 20px);
+  border-bottom: 1px solid rgba(31,38,72,.09);
+  background: #f7f8fc;
+  color: #515c78;
+  font-size: 12px;
+  line-height: 1.5;
+}
+#pilot-model strong { color: #343857; font-variant-numeric: tabular-nums; }
+#pilot-model.approved { color: #176963; background: #f0faf8; }
+#pilot-model.caution { color: #835112; background: #fff8ec; }
 .conversation-kicker, .api-base { color: #838ca4; }
 .network-badge { border-color: rgba(31,38,72,.13); color: #65708b; }
 .network-badge strong { color: #343857; }
