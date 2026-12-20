@@ -1,18 +1,20 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.3-alpha
+## Get Velveteen Network v0.1.4-alpha
 
-Chat offline with the built-in research model. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
+Chat offline with the built-in research model or [run one model across computers](#run-one-model-across-computers). The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.4-alpha/Velveteen-Network-0.1.4-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.4-alpha/Velveteen-Network-0.1.4-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.4-alpha/Velveteen-Network-0.1.4-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
-**Local training.** Each launch starts with training and peer sharing off. For each session, select the consent box and choose **Train Velveteen now**. Velveteen automatically finds new English books in the machine-readable catalog on PGLAF’s Project Gutenberg mirror over HTTPS. It rechecks the catalog daily while training. The mirror can see your IP address, requested books and request times. Your private chats stay out of training. Choose **Stop training now** or close the app to end the session.
+### Learn on your own computer
+
+**Local training.** Each launch starts with training and peer sharing off. For each session, select the consent box and choose **Train Velveteen now**. Velveteen automatically finds new English books in the machine-readable catalog on PGLAF’s Project Gutenberg mirror over HTTPS. It rechecks the catalog daily while training. The mirror can see your IP address, requested books and request times. Local chats stay on your computer and out of training. Choose **Stop training now** or close the app to end the session.
 
 **Which books qualify?** Velveteen [screens each book’s metadata](INTERNET_EDUCATION.md) for language and U.S. public domain status, skips duplicates and saves each download’s SHA-256 hash locally for verification. Check your local rights before downloading. Historical texts can contain bias.
 
@@ -24,9 +26,21 @@ Chat offline with the built-in research model. The desktop app includes the runt
 
 **Your own updates.** The app can publish your new experts and model updates only if you consent to train while connected. Signed updates can include earlier offline learning and reveal information about training data. **Disconnect Holochain** stops peer exchange. Copies may remain on other computers.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.3-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/SHA256SUMS).
+### Run one model across computers
+
+Velveteen uses **model sharding** to split one decoder’s weights across computers. Choose **Distributed model** to contribute memory and run part of the model. This opt-in mode uses a separate identity and workspace. All participant communication goes through Holochain. The [distributed model guide](MODEL_PARALLEL.md) explains layer placement, learning and recovery.
+
+- **Start a model** loads the packaged checkpoint. You can start alone. Other computers can join with the session ID. Keep the starter online. Only the starter chooses **Train Velveteen** to discover books and train this model.
+- **Join session** lets you contribute CPU time, memory and storage and chat with the same model. Match the full session ID to the starter’s identity before you confirm. Each computer can choose which session to start or join.
+- **Growth** depends on capacity. Each computer above the previous peak can add one trainable layer. New layers preserve predictions at first. Training can change them. A session needs a reachable copy of every layer to continue.
+
+**Distributed chat is shared.** Confirming participation publishes a signed public profile. Your computer converts your prompt into numbers. The starter receives those numbers when you join a session. Other computers process intermediate values and gradients that can reveal information about prompts or training text. Use only non-sensitive text and join people you trust. Your computer can work for others while your own training is off. Choose **Return to local mode** to disconnect. Other computers may retain copies.
+
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.4-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.4-alpha/SHA256SUMS).
 
 ## About the project
+
+The main objective is decentralized, continuous machine learning. In the optional [distributed workspace](MODEL_PARALLEL.md), Velveteen uses **model sharding**. Each participating computer can hold and run different layers of one language model. As more memory becomes available, Velveteen can add trainable layers while retaining the existing weights.
 
 Velveteen is an open research project for building a small decentralized language model from random initialization and studying how independently operated devices can evolve compatible model branches. A Holochain hApp coordinates provenance and peer identity, and Holochain remote calls transfer signed update bundles directly between online conductors. Velveteen trained the bundled seed from scratch. It uses no third-party pretrained weights, hosted model API, Ollama or llama.cpp.
 
@@ -62,6 +76,7 @@ The [parallel research report](PARALLEL_REPORT.md) records 16 Holochain conducto
 | --- | --- | --- |
 | Learn alone or with other computers | [Start local learning](#learn-on-one-computer-and-add-peers). Use the same seed and tokenizer for optional Holochain exchange. | Each computer automatically adopts improvements it measures locally. |
 | Share locally evaluated models | Add [Holochain sharing](https://diogorafaelamadoalmeida.github.io/velveteen-network/#sharing) to the same local lineage. | The original transfer hApp delivers signed updates. Each device tests the model and blend independently. |
+| Run one model across computers | Choose [Distributed model](MODEL_PARALLEL.md) and start or join a session through its separate Holochain network. | Each reply uses the session’s model. Participants run assigned layers and can keep spare copies. The starter receives numerical representations of participants’ prompts. |
 | Resume an existing two-signature pilot | Use its [original approval procedure](#automatic-chat-updates-on-the-original-pilot) with the original policy, registry and key. | Both authorized signers are required on that lineage. |
 | Train on an existing educational network | Complete steps 01 and 05, then use [educational setup](CONTINUOUS_EDUCATION.md) with `velveteen_sync.happ` in a separate sandbox. Schema 3 requires a reserved ID. On schema 4 follow [new participant enrollment](DYNAMIC_ENROLLMENT.md#new-participant). | Both original validators must approve each generation. A contribution grant gives no voting rights. |
 | Rehearse parallel learning privately | The [schema 5 trial](PARALLEL_TRAINING.md) uses the synchronization hApp, a fresh network seed, disposable keys and isolated registries on one host. | Both original validators sign a [committee charter](PROTOCOL_TRANSITIONS.md). Work panels validate groups, intermediate panels check counted sums, and a final quorum certifies activation. |
@@ -199,7 +214,7 @@ Open [the dashboard](http://127.0.0.1:8000), review the consent box and choose *
 
 **Use the desktop reading mode in the browser.** Append `--internet-education --discover-books` to the `velveteen serve` command with `--evolution-dir`. Keep your existing dataset and evaluation paths. Confirm each session in the dashboard to enable [automatic book discovery](INTERNET_EDUCATION.md). For the original three books, Alice, McGuffey and Aesop, use `--internet-education` alone with `--evolution-dir`. Both reading modes work with or without Holochain. Include your chosen flags again on future launches.
 
-**Enable experts in the browser.** Desktop enables `--experts` by default in both modes. For a source installation, add `--experts` to `velveteen serve` with `--evolution-dir` to train and use local experts. To share them, also add `--experts` to `velveteen peer run --open-network --evolution` below. The peer automatically caches and serves verified expert files even while dashboard training is off. Stop the peer to end these transfers. Keep the same flags on restart.
+**Enable experts in the browser.** Desktop enables `--experts` by default for local learning and update sharing. For a source installation, add `--experts` to `velveteen serve` with `--evolution-dir` to train and use local experts. To share them, also add `--experts` to `velveteen peer run --open-network --evolution` below. The peer automatically caches and serves verified expert files even while dashboard training is off. Stop the peer to end these transfers. Keep the same flags on restart.
 
 **Add Holochain exchange.** Keep the same key, seed, data and evolution directory. Stop the local dashboard. Follow steps 05–07 of the [platform guide](#first-install-and-restart) to start the original hApp and issue a private token. On first connection, complete the step 07 profile command once before launching either service.
 

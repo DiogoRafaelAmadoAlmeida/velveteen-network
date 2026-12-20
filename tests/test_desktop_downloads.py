@@ -22,6 +22,11 @@ def test_desktop_links_and_consent(page, suffixes):
     hero = raw.split('id="desktop">', 1)[1].split("</section>", 1)[0]
     prefix = APP["productName"].replace(" ", "-") + "-" + VERSION
     assert f"v{VERSION} ·" in hero
+    mission = hero.split('<div class="objective">', 1)[1].split("</div>", 1)[0]
+    assert "model sharding" in mission and "stores and runs part of the same model" in mission
+    assert "combined memory" in mission and "new layers" in mission
+    assert '<a href="#distributed">model sharding</a>' in hero
+    assert "model sharding" in raw.split('<meta name="description"', 1)[1].split(">", 1)[0]
     heading = "<h2>The main objective is decentralized, continuous machine learning.</h2>"
     assert hero.index('class="actions"') < hero.index(heading) < hero.index('class="notice"')
     assert ("Imagine a language model where thousands of ordinary computers contribute processing power "
@@ -97,3 +102,36 @@ def test_expert_guides_distinguish_connected_replication_from_training_consent(p
     assert "keep copies available" in intro and "Faster learning and better replies are not guaranteed" in intro
     assert guide.count("--experts") >= 2 and "velveteen peer run --open-network --evolution" in guide
     assert "--internet-education --discover-books" in guide and "--evolution-dir" in guide
+
+
+def test_distributed_model_guides_explain_roles_growth_and_privacy_consistently():
+    sections = []
+    for name in ("index", "macos"):
+        page = (ROOT / f"docs/{name}.html").read_text()
+        hero, rest = page.split('<section id="distributed">')
+        section = rest.split("</section>", 1)[0]
+        sections.append(section)
+        assert 'href="#distributed"' in hero and "Local by default" in hero
+        assert "In local mode and when sharing updates, chats stay private" in hero
+        assert "Distributed model" in section and "separate identity and workspace" in section
+        assert "All communication between participants goes through Holochain" in section
+        assert "signed public profile" in section and "even when your own training is off" in section
+        assert "Return to local mode" in section and "copies on other computers can remain" in section
+        assert "Start a model" in section and "packaged checkpoint" in section
+        assert "session ID" in section and "Join session" in section and "chat with the same model" in section
+        assert "Only the starter" in section and "Train Velveteen" in section and "discover books" in section
+        assert "starter receives those numbers" in section and "intermediate values and gradients" in section
+        assert "memory, storage and CPU time" in section and "reachable copy of each layer" in section
+        assert "previous peak" in section and "one trainable layer per additional computer" in section
+        assert "enough capacity" in section and "initially preserves the model’s predictions" in section
+    assert sections[0] == sections[1]
+
+
+@pytest.mark.parametrize("name", ["README.md", "desktop/README.md"])
+def test_distributed_model_readmes_separate_local_and_remote_chat(name):
+    guide = (ROOT / name).read_text()
+    assert "MODEL_PARALLEL.md" in guide and "Distributed model" in guide
+    assert "Start a model" in guide and "Join session" in guide and "session ID" in guide
+    assert "starter receives" in guide and "intermediate values and gradients" in guide
+    assert "previous peak" in guide and "one trainable layer" in guide and "preserve predictions" in guide
+    assert "Return to local mode" in guide and "your own training is off" in guide

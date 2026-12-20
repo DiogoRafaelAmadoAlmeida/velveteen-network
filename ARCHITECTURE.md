@@ -10,6 +10,14 @@ Do not add direct peer HTTP, HTTPS, WebSocket, TCP, gRPC, a centralized service,
 
 The rule covers experimental versions, tests involving actual peers and governance decisions. Static transport checks, loopback-only conductor URL validation and scoped signing grants guard this boundary. A deployment review must also inspect zome capabilities, process boundaries, native traffic and host permissions. A passing source scan alone cannot establish what ran on a remote computer.
 
+## Model sharding and progressive growth
+
+[Distributed model](MODEL_PARALLEL.md) is a separate opt-in desktop workspace. Each session has one starter and a changing set of peers. The starter holds the tokenizer, the tied embedding and output stage, a signed model manifest and the current journal pointer. Each decoder block has a primary host and may have standby copies. A single computer may hold every stage. With enough peers a model can exceed every individual weight budget. Inference and reverse-mode SGD execute on the assigned hosts. The starter coordinates one session and must stay online. There is no network-wide leader or validator committee.
+
+The desktop installs the hash-pinned synchronization hApp under a separate network seed and identity. The [wire protocol](src/velveteen/parallel_wire.py) binds signed messages to Holochain profiles and recipient process nonces, bounds chunk assembly and suppresses duplicate execution. The [session manager](src/velveteen/parallel_pool.py) checks renewed participation before assigning work. Reopening an old manifest cannot renew a remote lease. The DHT carries profile information. Tensors travel via Holochain signals. Activations and gradients can identify text, so the local-chat privacy promise does not apply here.
+
+[Placement](src/velveteen/model_parallel.py) uses declared weight capacity, with separate accounting for replicas and working memory. An increase in the peak number of eligible computers can append residual blocks initialized to the identity function. Existing shard hashes remain unchanged as depth increases. A successful growth operation signs the new architecture and assignments without incrementing the accepted training count. A subsequent training attempt runs a full held-out comparison, then either commits all the new layer hashes together or keeps the previous revision. Rebalancing and rollback use matching, verified historical shards. If no copy can be recovered, computation pauses.
+
 ## Local learning and asynchronous exchange
 
 In the [independent learner](README.md#learn-on-one-computer-and-add-peers), the only authority over chat is the local computer. Each opt-in worker owns its local lineage under a process lock. It starts at the exact seed and resumes the local AdamW state and sampler. Each identity offsets the initial sampling stream. A rejected attempt resamples. The worker checks Stop during training, evaluation and before selection. Closing the dashboard process ends consent. No external enrollment or minimum population is required.
@@ -18,7 +26,7 @@ In the [independent learner](README.md#learn-on-one-computer-and-add-peers), the
 
 ### Sparse experts and offline recovery
 
-[Mixture of Experts](EXPERTS.md) adds an optional sparse residual layer to the complete local decoder. The desktop enables it in both modes. Each learner can select experts without a coordinator. A signed journal associates each routed selection with a specific model and checkpoint. The local service checks every member again on a new decoder and serves one immutable version per reply. A failed shard verification falls back to the verified base model.
+[Mixture of Experts](EXPERTS.md) adds an optional sparse residual layer to the complete local decoder. The desktop enables it in local and expert-sharing modes. Each learner can select experts without a coordinator. A signed journal associates each routed selection with a specific model and checkpoint. The local service checks every member again on a new decoder and serves one immutable version per reply. A failed shard verification falls back to the verified base model.
 
 Holochain carries the signed offer and every transfer. Connected peers can cache and serve original signed files while idle. Only a consented training session can publish new local experts or install a peer expert for chat. The replica cache is separate from signed selections and dense updates. Discovery still reads the full hApp index before rotating through bounded local windows.
 

@@ -2,6 +2,8 @@
 
 One computer can train and chat by itself. A second computer can train a different expert, keep a copy of the first computer’s expert, or both. A third computer can fetch the original signed file from that copy when its author is offline. Each computer tests a candidate against its own current model before using it. Computers can disagree about which experts are useful.
 
+This guide covers local learning and optional expert sharing. For one decoder whose layers run on multiple computers, see [Distributed model](MODEL_PARALLEL.md). That mode has a separate identity, workspace and privacy disclosure. Its session starter receives numerical representations that can reveal participants’ prompts.
+
 ## Start on one computer
 
 1. Open the [desktop app](desktop/README.md). An existing workspace keeps its identity, decoder, training history and books. New workspaces start with the bundled decoder. Training starts off.
