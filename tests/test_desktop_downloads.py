@@ -46,23 +46,26 @@ def test_desktop_links_and_consent(page, suffixes):
     assert 'href="#join"' in hero and 'id="join"' in raw
     assert 'src="velveteen.png"' in hero and (ROOT / "docs/velveteen.png").is_file()
     assert 'href="onboarding.css"' in raw and (ROOT / "docs/onboarding.css").is_file()
-    assert hero.index("Online chat") < hero.index("Private local chat")
-    assert "Each launch starts with training and peer sharing off" in hero
-    assert "Use public text only" in hero and "review what you’ll share" in hero
-    assert hero.index("consent box") < hero.index("Train Velveteen now")
-    assert "Stop training now" in hero and "close the app" in hero
+    assert "Online chat" in hero and "review what you’ll share" in hero
+    assert "Join Velveteen Network" in hero and "Quit" in hero and "At each launch" in hero
+    assert "Use public text only" in hero and "reveal your prompts" in hero
+    assert "Chat messages stay out of training" in hero and "signed profile" in hero
+    assert "The reader starts off" in hero and "Train</strong> and confirm" in hero
+    assert "Stop training" in hero and "Disconnect and quit" in hero and "close the app" in hero
+    assert "still help others train" in hero and "Earlier local training workspaces stay on disk" in hero
     assert "Project Gutenberg mirror over HTTPS" in hero
     assert "IP address" in hero and "which books you request and when" in hero
-    assert "chats stay private and out of training" in hero
     assert "INTERNET_EDUCATION.md" in hero and "new English books" in hero
     assert "machine-readable catalog" in hero and "daily while training" in hero
     assert "metadata" in hero and "U.S. public domain" in hero and "local rights" in hero
     assert "bias" in hero and "skips duplicates" in hero and "SHA-256" in hero
-    assert "passages from one book" in hero and "only part" in hero
-    assert "2 GiB" in hero and "4 or 8 GiB" in hero and "Saved models are kept" in hero
+    assert "passage from one book" in hero and "only part" in hero
+    assert "as soon as any upload and required checks finish" in hero
+    assert "Training can still pause" in hero and "memory, storage" in hero
     assert "rotates through" not in hero
     assert "verified cached copies" in hero and "retries" in hero and "never falls back to the CC0 sample" in hero
-    assert "Connect to Holochain" in hero and "earlier offline learning" in hero and "Disconnect Holochain" in hero
+    assert "separate browser dashboard and legacy training workflows" in raw
+    assert "Optional browser features" in raw
     assert "Upgrading?" in hero and "Keep your workspace" in hero
     if page == "macos":
         assert 'aria-describedby="gatekeeper"' in hero and 'id="gatekeeper"' in hero
@@ -82,13 +85,28 @@ def test_desktop_readmes_link_current_release_and_describe_reader_privacy():
         assert "new English books" in guide and "catalog" in guide and "daily" in guide
         assert "U.S. public domain" in guide and "local rights" in guide and "bias" in guide
         assert "one book" in guide and "verified cached books" in guide
-        assert "Stop training now" in guide and "close the app" in guide
-        assert "Disconnect Holochain" in guide and "Work offline" not in guide
+        assert "Stop training" in guide and "close the app" in guide
+        assert "Join Velveteen Network" in guide and "Disconnect and quit" in guide
+        assert "as soon as any upload and required checks finish" in guide
         assert "Upgrading" in guide and "workspace" in guide
     assert f"{DOWNLOAD}SHA256SUMS" in (ROOT / "README.md").read_text()
 
 
+def test_online_chat_selects_the_latest_verified_generation():
+    for path in ("README.md", "MODEL_PARALLEL.md", "desktop/README.md"):
+        guide = (ROOT / path).read_text()
+        assert f"v{VERSION}" in guide and "**Network generation**" in guide and "**Local generation**" in guide
+        assert "latest fully verified generation available" in guide
+        assert "same generation" in guide and "lower loss" in guide and "more layers" in guide and "revision ID" in guide
+        assert "cannot yet reach or verify all" in guide
+
+
 def test_desktop_and_browser_guides_distinguish_discovery_from_the_original_readers():
+    readers = (ROOT / "INTERNET_EDUCATION.md").read_text()
+    desktop, legacy = readers.split("### Legacy browser learning")
+    assert "Join Velveteen Network" in desktop and "Disconnect and quit" in desktop
+    assert "Train** and confirm" in desktop and "Stop training**" in desktop
+    assert "Train Velveteen now" in legacy and "Stop training now" in legacy
     for path in ("README.md", "desktop/README.md"):
         guide = (ROOT / path).read_text()
         paragraph, = [p for p in guide.split("\n\n") if "--discover-books" in p]
@@ -110,19 +128,25 @@ def test_distributed_model_guides_explain_automatic_sharing_growth_and_privacy()
         hero, rest = page.split('<section id="distributed">')
         section = rest.split("</section>", 1)[0]
         sections.append(section)
-        assert "Mixture of Experts" not in hero and "EXPERTS.md" in hero
-        assert "automatically stores and shares copies" in hero and "even when training is off" in hero
-        assert "only if you consent to train while connected" in hero
-        assert "In local mode and when sharing updates, chats stay private" in hero
-        assert "Online chat · Distributed model" in section and "Open online chat" in section
-        assert "separate identity and workspace" in section and "previous distributed workspace" in section
+        assert "Join Velveteen Network" in section and "Disconnect and quit" in section
+        assert "previous distributed workspace" in section and "earlier local training history" in section
+        assert "never publishes your earlier local checkpoints automatically" in section
+        for obsolete in ("Private local chat", "Open online chat", "Return to local mode", "Connect to Holochain",
+                         "Train Velveteen now", "Mixture of Experts", "optional distributed mode"):
+            assert obsolete not in hero + section
         assert "All communication between participants goes through Holochain" in section
         assert "signed public profile" in section and "automatically finds other computers" in section
-        assert "Return to local mode" in section and "copies on other computers can remain" in section
+        assert "copies on other computers can remain" in section
         assert "Use public text only" in section and "intermediate values and gradients" in section
         assert "Before each reply" in section and "signed updates" in section and "fixed set of test passages" in section
-        assert "lowest verified loss" in section and "never blends competing versions" in section
-        assert "Local fallback" in section and "packaged checkpoint" in section
+        assert "latest fully verified generation available" in section
+        assert "same generation" in section and "lower loss on those passages" in section
+        assert "more layers" in section and "revision ID" in section and "never blends competing versions" in section
+        assert "Network generation" in section and "signed history" in section and "training off" in section
+        assert "Local generation" in section and "cannot yet reach or verify all the weights" in section
+        assert "Disconnected computers can see different values" in section
+        assert "no other computers are online" in section and "saved shared layers" in section
+        assert "packaged checkpoint" in section and "reconnect automatically" in section
         assert "Any participant" in section and "Only then does this computer download books" in section
         assert "Stop training" in section and "still compute for others" in section
         assert "last reader" in section and "new online lessons pause" in section
@@ -135,11 +159,16 @@ def test_distributed_model_guides_explain_automatic_sharing_growth_and_privacy()
 
 
 @pytest.mark.parametrize("name", ["README.md", "desktop/README.md"])
-def test_distributed_model_readmes_separate_local_and_remote_chat(name):
+def test_desktop_readmes_describe_one_shared_chat_and_separate_book_consent(name):
     guide = (ROOT / name).read_text()
-    assert "MODEL_PARALLEL.md" in guide and "Distributed model" in guide
-    assert "Online chat" in guide and "Private local chat" in guide and "fallback" in guide.lower()
-    assert "Train" in guide and "Stop training" in guide and "Return to local mode" in guide
+    guide = guide.split("## About the project")[0].split("## Legacy browser workflows")[0]
+    assert "MODEL_PARALLEL.md" in guide and "Join Velveteen Network" in guide and "Quit" in guide
+    assert "Online chat" in guide and "Use public text only" in guide
+    assert "no other computers are online" in guide and "saved shared layers" in guide
+    assert "Earlier local training workspaces stay on disk" in guide and "reconnect automatically" in guide
+    assert "Train" in guide and "Stop training" in guide and "Disconnect and quit" in guide
     assert "gradients" in guide and "Holochain" in guide and "reader" in guide
     assert "peak" in guide and "trainable layer" in guide and "predictions" in guide
-    assert not any(obsolete in guide for obsolete in ("Start a model", "Join session", "session ID"))
+    for obsolete in ("Start a model", "Join session", "session ID", "Private local chat", "Return to local mode",
+                     "Open online chat", "Connect to Holochain", "Train Velveteen now"):
+        assert obsolete not in guide
