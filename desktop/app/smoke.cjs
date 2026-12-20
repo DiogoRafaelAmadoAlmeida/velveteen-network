@@ -25,7 +25,10 @@ async function verifyPage() {
       health.checkpoint_id !== "sha256:4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1") {
     throw new Error("Unexpected initial profile or seed");
   }
-  await waitFor(() => get("desktop-mode") && get("peer-state").textContent === "Peer sharing off", "Missing desktop controls");
+  // Verify the opt-in entry point without publishing a profile or joining a network.
+  await waitFor(() => get("desktop-mode") && get("peer-state").textContent === "Peer sharing off" &&
+    get("desktop-parallel")?.textContent === "Distributed model" && !get("desktop-parallel").disabled &&
+    get("desktop-parallel").getClientRects().length, "Missing desktop controls");
   if (window.require || window.process || window.ipcRenderer || get("share-consent").checked ||
       !get("training-button").disabled || getComputedStyle(document.querySelector(".join-action-row")).display !== "none") {
     throw new Error("Check sandbox, consent or desktop interface");

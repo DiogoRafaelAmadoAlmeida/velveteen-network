@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Velveteen Network · Distributed model</title>
+  <link rel="stylesheet" href="/parallel.css">
+  <script defer src="/parallel.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">v</span>velveteen <small>NETWORK</small></div>
+    <button id="desktop-back" hidden>← Return to local mode</button>
+  </header>
+  <main>
+    <section class="intro">
+      <div><p class="label">HOLOCHAIN &nbsp; / &nbsp; DESKTOP ALPHA</p>
+        <h1>Distributed model</h1>
+        <p id="subtitle">Looking for sessions on Holochain…</p>
+      </div>
+      <div class="id"><span>This computer</span><strong id="identity">Connecting…</strong>
+        <button id="leave" hidden>Change session</button>
+      </div>
+    </section>
+    <aside><b>Use public text only.</b> Participants exchange model weights, activations and gradients.
+      These can reveal your prompts and training text. Join only computers you trust.</aside>
+    <p id="warning" role="alert" hidden></p>
+    <p id="busy" role="status" hidden></p>
+    <div id="allowance" hidden>
+      <label for="memory">Weight memory on this computer</label>
+      <select id="memory">
+        <option value="64">64 MiB</option><option value="128">128 MiB</option>
+        <option value="256">256 MiB</option><option value="512">512 MiB</option>
+        <option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option>
+      </select>
+      <span class="fine" id="allowance-detail"></span>
+    </div>
+    <div id="lobby" class="grid" hidden>
+      <section class="panel">
+        <svg class="art" viewBox="0 0 310 94" aria-hidden="true">
+          <g fill="none" stroke="#cbc4f7" stroke-width="2">
+            <path d="M22 48 H288 M22 48 C87 48 78 14 150 14 S228 48 288 48 M22 48 C87 48 78 82 150 82 S228 48 288 48"/>
+          </g>
+          <g fill="#6853c5"><circle cx="22" cy="48" r="7"/><circle cx="288" cy="48" r="7"/>
+            <rect x="71" y="28" width="56" height="40" rx="9"/><rect x="133" y="28" width="44" height="40" rx="9" fill="#9d90ed"/>
+            <rect x="183" y="28" width="56" height="40" rx="9" fill="#238679"/></g>
+          <path d="M84 42h30 M84 49h30 M84 56h17 M145 42h20 M145 49h20 M145 56h10 M196 42h30 M196 49h30 M196 56h17" stroke="white" opacity=".8" stroke-width="2"/>
+        </svg>
+        <h2 id="start-title">Start a model</h2>
+        <p id="start-detail">Begin with the bundled checkpoint. You can chat and train on this computer alone. As others join, Velveteen distributes the layers and adds new ones when memory allows. Anyone on this network can join a hosted session.</p>
+        <button id="start" class="primary">Start a model</button>
+      </section>
+      <section class="panel">
+        <p class="label">AVAILABLE SESSIONS</p>
+        <h2>Join a session</h2>
+        <p>Help run one shared model. Joining lets the session use your processor and storage for inference and training. You can chat here while connected.</p>
+        <div id="offers"></div>
+        <p class="fine">Sessions appear automatically. Compare the full identity with the person you trust.</p>
+      </section>
+    </div>
+    <div id="session" hidden>
+      <section class="panel resources">
+        <div class="row"><h2>Layer placement</h2><span id="generation" class="pill"></span></div>
+        <div class="metrics">
+          <div><span>Computers</span><strong id="computers"></strong></div>
+          <div><span>Decoder layers</span><strong id="layers"></strong></div>
+          <div><span>Unique weights</span><strong id="weights"></strong></div>
+          <div><span>Replicas</span><strong id="replicas"></strong></div>
+          <div><span>Weight capacity</span><strong id="capacity"></strong></div>
+        </div>
+        <div id="map" aria-label="Assignments by computer"></div>
+        <details><summary>How the model grows</summary>
+          <p>Each new peak in participating computers can add a trainable layer if the pool has space. Its initial output preserves the learned predictions. Returning to the same group size does not repeat growth.</p>
+          <p>Each block must fit on one computer. Extra copies improve availability and use memory. A missing layer can pause chat and training until its holder returns. This view shows the last committed placement.</p>
+          <p id="model-id" class="hash"></p>
+          <div id="changes" class="actions">
+            <button id="refresh">Check placement</button><button id="grow">Add one layer</button>
+            <button id="rollback">Restore previous model</button>
+          </div>
+        </details>
+      </section>
+      <div class="grid">
+        <section class="panel">
+          <h2>Chat with Velveteen</h2><p class="fine">Each prompt runs separately on one model revision. Replies may be slow or incoherent.</p>
+          <div id="chat" aria-live="polite"></div>
+          <form id="composer"><label for="prompt">Public prompt</label>
+            <textarea id="prompt" maxlength="2000" rows="3" placeholder="Once upon a time…" required></textarea>
+            <button class="primary" id="send">Send prompt</button>
+          </form>
+        </section>
+        <section class="panel">
+          <p class="label">CONTINUOUS LEARNING</p>
+          <h2 id="learn-title">Train Velveteen</h2>
+          <p id="learn-detail"></p>
+          <div id="progress" role="status"></div>
+          <button id="train" class="primary">Train Velveteen</button>
+          <button id="stop" hidden>Stop training</button>
+        </section>
+      </div>
+    </div>
+    <footer><span id="resources"></span><span>v0.1.4-alpha</span></footer>
+  </main>
+  <dialog id="consent"><form method="dialog">
+    <h2 id="question"></h2><p id="detail"></p>
+    <div class="actions"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary" id="confirm">Continue</button></div>
+  </form></dialog>
+</body>
+</html>

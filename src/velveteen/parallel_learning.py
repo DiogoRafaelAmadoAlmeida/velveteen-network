@@ -1,0 +1,204 @@
+"""Opt-in next-token training for a signed, weight-sharded decoder session."""
+from __future__ import annotations
+
+from array import array
+from collections.abc import Callable
+from contextlib import ExitStack, closing
+from copy import deepcopy
+import json
+from pathlib import Path
+import re
+import secrets
+from threading import Event
+
+import torch
+
+from . import enrollment as en
+from .book_discovery import BookDiscovery
+from .checkpoint_sync import _durable_json
+from .dataset import load_prepared_dataset
+from .evolution import _checked_reader, _check_reader_evidence, _provenance
+from .identity import agent_id_from_public_key, load_identity, public_key_bytes
+from .learning_control import exclusive
+from .model_parallel import Pipeline
+
+DOMAIN = "velveteen-pipeline-evaluation-v1"
+
+
+def _check(cancel):
+    if cancel.is_set():
+        raise InterruptedError("pipeline learning stopped")
+
+
+def _prepared(path):
+    # Reject conversation manifests before opening their private JSONL files.
+    kinds = {None, "language-pretraining", "language-pretraining-stream", "text-shard"}
+    if json.loads((Path(path) / "manifest.json").read_bytes()).get("dataset_kind") not in kinds:
+        raise ValueError("use a prepared public plain-text dataset")
+    data = load_prepared_dataset(path)
+    m = data.manifest
+    if (m.get("dataset_kind") not in kinds or data.train_conversations is not None
+            or data.validation_conversations is not None
+            or any(not isinstance(m.get(k), str) or not m[k].strip()
+                   or re.search(r"\b(private|confidential|chats?|conversations?)\b", m[k], re.I)
+                   for k in ("source", "license"))
+            or not data.train_documents or not data.validation_documents
+            or not set(data.train_documents).isdisjoint(data.validation_documents)):
+        raise ValueError("use a prepared public plain-text dataset with source and license")
+    return data
+
+
+def _tokens(tokenizer, documents, cancel):
+    stream = array("q")
+    for doc in documents:
+        _check(cancel)
+        stream.extend(tokenizer.encode(doc, add_bos=True, add_eos=True))
+    _check(cancel)
+    if len(stream) < 2:
+        raise ValueError("empty token stream")
+    return torch.frombuffer(stream, dtype=torch.long)
+
+
+def _pin(pipeline, evaluation, cancel):
+    """Check history through rollbacks, even if a local discovery cache has been evicted."""
+    history = []
+    tip = pipeline.tip
+    while True:
+        _check(cancel)
+        body = pipeline._event(tip)
+        if body["action"] == "train":
+            evidence = body["evidence"].get("provenance")
+            if not isinstance(evidence, dict) or evidence.get("evaluation") != evaluation:
+                raise ValueError("pipeline history has a different or missing evaluation pin")
+            if "reader" in evidence or "book" in evidence:
+                _check_reader_evidence(evidence, [evaluation])
+                history.append({"body": evidence})
+        if body["previous"] is None:
+            break
+        tip = body["previous"]
+    # Also remember the evaluation set if the first candidate is rejected.
+    path = pipeline.root / "evaluation.json"
+    pin = dict(initial=tip, evaluation=evaluation)
+    if path.is_symlink():
+        raise ValueError("unsafe pipeline evaluation pin")
+    if path.exists():
+        saved = json.loads(path.read_bytes())
+        if saved.get("body") != pin or en.signer(saved["signature"], DOMAIN, pin) != pipeline.owner:
+            raise ValueError("pipeline evaluation pin mismatch")
+    else:
+        _durable_json(path, dict(body=pin, signature=en.sign(pipeline.key, DOMAIN, pin)))
+    return history
+
+
+class _BookHead:
+    """Expose just the local acquisition workspace and verified reading history."""
+    def __init__(self, pipeline, identity, test, history):
+        self.root = self.seed_run = pipeline.root
+        self.identity = identity
+        self.agent = pipeline.owner
+        self.seed = {"architecture": pipeline.config.to_dict()}
+        self.test, self.history = test, history
+
+    def material(self):
+        return None, [self.test]
+
+    def read(self):
+        return {"history": self.history}
+
+
+def _holdout(tokens, context, cancel, report, attempt):
+    phase = "before"
+
+    def windows():
+        nonlocal phase
+        which, phase = phase, "after"
+        total = (tokens.numel() - 2) // context + 1
+        for index, start in enumerate(range(0, tokens.numel() - 1, context)):
+            _check(cancel)
+            if index % 100 == 0:
+                report(dict(status="evaluating", phase=which, window=index + 1, windows=total,
+                            attempt=attempt, completed=attempt - 1))
+                _check(cancel)
+            window = tokens[start:start + context + 1].unsqueeze(0)
+            yield window[:, :-1], window[:, 1:]
+        _check(cancel)
+    return windows
+
+
+def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path | None = None,
+          discover_books: bool = False, steps: int = 1, lr: float = .01,
+          cancel: Event, report: Callable[[dict], None]) -> dict:
+    """Take one sampled SGD step per completed attempt. Zero steps runs until stopped.
+
+    The caller must designate only public, permitted plain text. File format and
+    provenance checks cannot establish the privacy or licensing of arbitrary prose.
+    """
+    if type(discover_books) is not bool or (dataset is not None) == discover_books:
+        raise ValueError("choose exactly one prepared dataset or book discovery")
+    if type(steps) is not int or steps < 0 or type(lr) not in (int, float) or not 0 < lr <= 1:
+        raise ValueError("invalid pipeline training budget or learning rate")
+    if not pipeline.worker.training or pipeline.state is None:
+        raise ValueError("restore a pipeline and opt in to training first")
+    if agent_id_from_public_key(public_key_bytes(load_identity(identity))) != pipeline.owner:
+        raise ValueError("learning identity differs from pipeline owner")
+    _check(cancel)
+    with exclusive(pipeline.root / "training.lock"), ExitStack() as resources:
+        test = _prepared(evaluation)
+        evaluation_id = test.manifest["dataset_id"]
+        validation = _tokens(pipeline.tokenizer, test.validation_documents, cancel)
+        context = pipeline.config.context_length
+        if dataset is not None:
+            data = _prepared(dataset)
+            raw = data.manifest.get("raw_sha256", data.manifest.get("input_sha256"))
+            if (data.manifest["dataset_id"] == evaluation_id
+                    or raw and raw == test.manifest.get("raw_sha256", test.manifest.get("input_sha256"))
+                    or not set(data.train_documents).isdisjoint(test.validation_documents)):
+                raise ValueError("training overlaps evaluation material")
+            if str(data.manifest.get("source_id", "")).startswith("pg-book-"):
+                raise ValueError("use discovery to verify a discovered book receipt")
+            evidence = dict(dataset=data.manifest["dataset_id"], provenance=_provenance(data))
+            tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
+            if tokens.numel() <= context:
+                raise ValueError("training split needs more tokens than the context length")
+        history = _pin(pipeline, evaluation_id, cancel)
+        if discover_books:
+            head = _BookHead(pipeline, identity, test, history)
+            books = resources.enter_context(closing(BookDiscovery(head)))
+        completed = 0
+        while not steps or completed < steps:
+            _check(cancel)
+            if not pipeline.worker.training:
+                raise ValueError("training requires opt-in")
+            if discover_books:
+                reader, wait = books.acquire(cancel, report)
+                _check(cancel)
+                if reader is None:
+                    if cancel.wait(wait):
+                        raise InterruptedError("book discovery stopped")
+                    continue
+                data, evidence = _checked_reader(reader, [test], pipeline.root, pipeline.owner)
+                tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
+            start = secrets.randbelow(tokens.numel() - context)
+            window = tokens[start:start + context + 1].unsqueeze(0)
+            provenance = dict(evidence, evaluation=evaluation_id, start=start)
+            report(dict(status="training", attempt=completed + 1, completed=completed,
+                        title=data.manifest["source"], dataset=evidence["dataset"]))
+            _check(cancel)
+            with pipeline.lock:
+                if pipeline.wire is not None:
+                    pipeline.rebalance()
+                    if any(pipeline.capacities[p]["training"] is not True
+                           for row in pipeline.state["placements"] for p in row):
+                        raise ValueError("a pipeline participant has not consented to training")
+                _check(cancel)
+                holdout = _holdout(validation, context, cancel, report, completed + 1)
+                pipeline.train_step(window[:, :-1], window[:, 1:], lr=lr, holdout=holdout,
+                                    provenance=provenance, cancel=cancel)
+                completed += 1
+                pipeline.last.update(completed=completed, attempt=completed)
+                result = dict(status="completed", title=data.manifest["source"],
+                              generation=pipeline.state["generation"], **deepcopy(pipeline.last))
+            if discover_books:
+                books.complete()
+            report(deepcopy(result))
+        return result

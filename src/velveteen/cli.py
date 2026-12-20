@@ -356,6 +356,8 @@ def _parser() -> argparse.ArgumentParser:
         help="download contributions from all peers with valid Holochain profiles",
     )
     sync_peer.add_argument("--max-update-norm", type=float, default=10.0)
+    from .parallel_cli import add_parser
+    add_parser(commands)
     return parser
 
 
@@ -494,6 +496,12 @@ def _generate(args: argparse.Namespace) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "parallel":
+        from .parallel_cli import execute
+        try:
+            return execute(args, parser)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, OverflowError) as exc:
+            parser.exit(1, f"Could not run distributed model: {exc}\n")
     if args.command == "pilot":
         from .pilot import prepare, enroll
         if args.pilot_action == "prepare":

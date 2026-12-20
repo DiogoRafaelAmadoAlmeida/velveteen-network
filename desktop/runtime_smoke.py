@@ -57,12 +57,63 @@ def ready(events, mode):
     event = events.get(timeout=420)
     assert event["state"] == "ready" and event["mode"] == mode, event.get("message")
     port = int(re.fullmatch(r"http://127\.0\.0\.1:(\d+)/", event["url"])[1])
+    if mode == "parallel":
+        health = runtime.api(port, "/api/health")
+        assert health["status"] == "ready" and health["parallel"] is True
+        assert runtime.api(port, "/api/training")["job"]["status"] == "idle"
+        return port
     status = runtime.api(port, "/api/training")
     assert status["evolution"] and status["internet_education"] and status["book_discovery"]
     assert status["experts"]["capacity"] == 8 and not status["experts"]["damaged"]
     assert status["sharing"] == (mode == "share")
     assert status["job"]["status"] == "idle"
     return port
+
+
+def parallel_trial(child, events, data, preserved, previous_web, previous_app):
+    """The isolated synchronization hApp must not reuse or alter the sharing profile."""
+    original = {file: file.read_bytes() for file in preserved}
+    root = data / "parallel"
+    assert not root.exists()
+    network = root / "holochain"
+    protected = [root / "identity.ed25519", root / ".hc", network / "passphrase",
+                 network / "app.checkpoint-signing.token"]
+    request = {"prompt": "Hello", "max_new_tokens": 2}
+    for attempt in range(2):
+        send(child, "parallel")
+        web = ready(events, "parallel")
+        app_port = int((network / "app.port").read_text())
+        assert listening(app_port)
+        for port in (previous_web, previous_app):
+            assert port in (web, app_port) or not listening(port)
+        assert (root / ".hc").read_text().splitlines() == [str((network / "local").resolve())]
+        if not attempt:
+            assert runtime.api(web, "/api/pool/start", {}, timeout=180)
+        model = runtime.api(web, "/api/pool", timeout=30)["model"]
+        assert model["generation"] == 0 and len(model["placements"]) > 1
+        assert all(len(row) == 1 for row in model["placements"])
+        assert len({row[0] for row in model["placements"]}) == 1
+        reply = runtime.api(web, "/api/chat", request, timeout=60)
+        assert isinstance(reply["text"], str)  # The first generated token can be end-of-sequence.
+        token = network / "app.token"
+        assert all(file.stat().st_mode & 0o077 == 0 for file in [token, *protected])
+        assert all(file.read_bytes() == contents for file, contents in original.items())
+        if not attempt:
+            assert protected[0].read_bytes() != original[data / "identity.ed25519"]
+            assert protected[2].read_bytes() != original[data / "holochain/passphrase"]
+            saved = [file.read_bytes() for file in protected]
+            first_token, first_model = token.read_bytes(), model
+            send(child, "local")
+            previous_web = ready(events, "local")
+            previous_app = app_port
+            assert previous_web == web or not listening(web)
+            assert previous_web == app_port or not listening(app_port)
+        else:
+            assert token.read_bytes() != first_token and [file.read_bytes() for file in protected] == saved
+            assert model["placements"] == first_model["placements"]
+            assert model["model_id"] == first_model["model_id"]
+    print("Private model-parallel initialization, chat, identity isolation and idle restart passed.", flush=True)
+    return web, app_port
 
 
 def trial(payload, data, seed, url):
@@ -169,6 +220,7 @@ def trial(payload, data, seed, url):
                     assert job["reader"]["discovered"] >= 4
                     assert job["status"] == "cancelled"
                     print("Restart, continued discovery and private Holochain model and expert publication passed.", flush=True)
+            web, app_port = parallel_trial(child, events, data, preserved, web, app_port)
         finally:
             if child.poll() is None:
                 send(child, "quit")

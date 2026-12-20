@@ -1998,3 +1998,55 @@ def serve(
         print("\nStopping Velveteen local server.", flush=True)
     finally:
         server.server_close()
+
+
+class ParallelHandler(LocalRequestHandler):
+    """The isolated desktop UI. Only the Holochain wire accepts participant traffic."""
+
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        if not self._host_is_local() or not self._origin_is_local():
+            return self._send_error_json(403, "local_only", "Local desktop only.")
+        path = urlsplit(self.path).path
+        if path == "/api/health":
+            return self._send_json(200, {"status": "ready", "parallel": True})
+        if path == "/api/pool":
+            return self._send_json(200, self.server.pool.status())
+        if path == "/api/training":
+            return self._send_json(200, {"job": self.server.pool.job})
+        assets = {"/": ("parallel.html", "text/html"), "/parallel.css": ("parallel.css", "text/css"),
+                  "/parallel.js": ("parallel.js", "text/javascript")}
+        if path not in assets:
+            return self._send_error_json(404, "not_found", "Unknown page.")
+        name, mime = assets[path]
+        data = (Path(__file__).parent / "static" / name).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        if not self._host_is_local() or not self._origin_is_local():
+            return self._send_error_json(403, "local_only", "Local desktop only.")
+        path = urlsplit(self.path).path
+        if path not in {"/api/pool/start", "/api/pool/join", "/api/pool/refresh", "/api/pool/grow", "/api/pool/leave",
+                        "/api/pool/rollback", "/api/training", "/api/training/stop", "/api/chat"}:
+            return self._send_error_json(404, "not_found", "Unknown desktop action.")
+        try:
+            result = self.server.pool.post(path, self._read_json())
+        except RequestError as exc:
+            self.close_connection = True
+            return self._send_error_json(exc.status, exc.code, exc.message)
+        except (ValueError, RuntimeError, OSError, TypeError, KeyError) as exc:
+            return self._send_error_json(409, "unavailable", str(exc))
+        return self._send_json(200, result)
+
+
+def serve_parallel(pool, port):
+    with ThreadingHTTPServer(("127.0.0.1", port), ParallelHandler) as server:
+        server.pool = pool
+        print(f"Velveteen dashboard: http://127.0.0.1:{server.server_port}", flush=True)
+        server.serve_forever()

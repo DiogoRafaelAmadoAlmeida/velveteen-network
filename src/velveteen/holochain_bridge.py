@@ -271,7 +271,14 @@ class HolochainClient:
                             output_path=self.token_path, app_port=self.education_port, replace=True)
             raise RuntimeError("Local app token renewed. Rechecking network state.") from error
 
-    def _request(self, operation, payload):
+    def send_checkpoint_message(self, remote_agent_pubkey: str, message: dict[str, Any], *, timeout: float) -> None:
+        """Bound each private checkpoint send so a failed route releases the session for a replica."""
+        if self.session is None or not 0 < timeout <= 45:
+            raise ValueError("checkpoint sends require a synchronization session and a bounded deadline")
+        self._request("checkpoint-message", {"remote_agent_pubkey": remote_agent_pubkey, "message": message},
+                      timeout=timeout)
+
+    def _request(self, operation, payload, *, timeout=45):
         config = {
             "admin_url": self.admin_url,
             "app_url": self.app_url,
@@ -296,7 +303,7 @@ class HolochainClient:
             return self.discovery_session.request({**config, "operation": "discovery-page-v1"}, request)
         if self.session and operation in {"generation-page", "list-generation-votes", "list-peer-profiles",
                                          "list-contributions", "checkpoint-message", "publish-generation-vote"}:
-            return self.session.request(config, request)
+            return self.session.request(config, request, timeout=timeout)
         return call_holochain({**config, **request})
 
     def close(self):

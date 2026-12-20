@@ -54,7 +54,8 @@ function showState() {
   if (closing || !window || window.isDestroyed()) return;
   const url = window.webContents.getURL();
   if (url === splash || url === origin + "/") {
-    window.webContents.send("desktop:state", view, icon.resize({ width: 96 }).toDataURL());
+    window.webContents.send("desktop:state", { ...view, version: app.getVersion() },
+      icon.resize({ width: 96 }).toDataURL());
   }
 }
 
@@ -119,7 +120,7 @@ function launch() {
     if (closing || child !== backend) return;
     let update;
     try { update = JSON.parse(line); } catch { return; }
-    if (!["local", "share"].includes(update.mode)) return;
+    if (!["local", "share", "parallel"].includes(update.mode)) return;
     if (update.state === "ready") {
       ready(update).catch(error => {
         if (smoke) console.error(error.message);
@@ -131,18 +132,33 @@ function launch() {
 }
 
 async function switchMode(mode) {
-  if (closing || confirming || view.state !== "ready" || view.mode === mode) return;
+  // The packaged window smoke test is offline with respect to Holochain.
+  if (smoke || closing || confirming || view.state !== "ready" || view.mode === mode) return;
   confirming = true;
   try {
-    const sharing = mode === "share";
+    const distributed = mode === "parallel";
+    const prompt = {
+      parallel: {
+        button: "Join distributed model",
+        message: "Share this computer with other participants?",
+        detail: "Joining publishes a separate signed public profile on Holochain. Other participants can receive model weights, activations and gradients that may reveal your prompts, books or other training data. Join only if you trust the participants. Keep private text out of distributed chat."
+          + "\n\nWhile connected, this computer can run inference and training for others even when your own training is off. Starting your own training enables internet book discovery from Project Gutenberg.",
+      },
+      share: {
+        button: "Connect to Holochain",
+        message: "Join the Velveteen network?",
+        detail: "This publishes a signed public profile. While connected, this computer can store and serve copies of expert shards through Holochain, even when training is off. Training can share signed models and expert shards that reveal earlier local learning. Chat stays on this computer.",
+      },
+      local: {
+        button: view.mode === "parallel" ? "Return to local mode" : "Disconnect Holochain",
+        message: "Disconnect from other participants?",
+        detail: "This stops the desktop peer, its conductor and any work for other participants. Published records stay public and other participants may keep previously shared data. Local training still checks the approved book mirror.",
+      },
+    }[mode];
     const result = await dialog.showMessageBox(window, {
-      type: "question", buttons: [sharing ? "Connect to Holochain" : "Disconnect Holochain", "Cancel"],
-      defaultId: 1, cancelId: 1, title: name,
-      message: sharing ? "Join the Velveteen network?" : "Disconnect from other participants?",
-      detail: (sharing
-        ? "This publishes a signed public profile. While connected, this computer can store and serve copies of expert shards through Holochain, even when training is off. Training can share signed models and expert shards that reveal earlier local learning. Chat stays on this computer."
-        : "The desktop peer and its conductor will stop. Previously shared records stay public. Starting training again still checks the approved book mirror.")
-        + "\n\nThis closes the current conversation and stops training. Your model and learning history are kept. Training stays off until you start it again.",
+      type: distributed ? "warning" : "question", buttons: [prompt.button, "Cancel"],
+      defaultId: 1, cancelId: 1, title: name, message: prompt.message,
+      detail: prompt.detail + "\n\nSwitching closes this conversation and stops your current training. Your saved models and history are kept. Your own training stays off until you start it.",
     });
     if (result.response === 0 && !closing && view.state === "ready") {
       loading({ state: "starting", mode, message: "Saving your workspace…" });
@@ -181,6 +197,7 @@ function start() {
     ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
     { label: "Workspace", submenu: [
       { label: "Connect to Holochain…", click: () => switchMode("share") },
+      { label: "Distributed model…", click: () => switchMode("parallel") },
       { label: "Disconnect Holochain…", click: () => switchMode("local") },
       { type: "separator" }, { role: "quit" },
     ] },
@@ -190,7 +207,9 @@ function start() {
   const content = window.webContents;
   const styles = fs.readFileSync(path.join(__dirname, "workspace.css"), "utf8");
   content.on("dom-ready", () => {
-    if (origin && content.getURL() === origin + "/") content.insertCSS(styles).catch(() => {});
+    if (view.mode !== "parallel" && origin && content.getURL() === origin + "/") {
+      content.insertCSS(styles).catch(() => {});
+    }
   });
   content.setWindowOpenHandler(() => ({ action: "deny" }));
   for (const event of ["will-navigate", "will-redirect", "will-attach-webview"]) {
@@ -204,11 +223,12 @@ function start() {
   ipcMain.on("desktop:action", (event, action) => {
     if (!trusted(event)) return;
     if (event.senderFrame.url !== splash) {
-      if (action === "switch") switchMode(view.mode === "share" ? "local" : "share");
+      if (action === "switch") switchMode(view.mode === "local" ? "share" : "local");
+      if (action === "parallel") switchMode("parallel");
       return;
     }
     if (action === "quit") return stop();
-    if (view.state !== "error" && !(view.mode === "share" && action === "local")) return;
+    if (view.state !== "error" && !(view.mode !== "local" && action === "local")) return;
     if (action !== "retry" && action !== "local") return;
     const mode = action === "local" || !backend ? "local" : view.mode;
     loading({ state: "starting", mode, message: "Opening your workspace…" });

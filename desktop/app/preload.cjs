@@ -8,8 +8,15 @@ function click(element, action) {
   });
 }
 
-function installDashboard(mode, image) {
-  if (byId("desktop-mode")) return;
+let installed = false;
+function installDashboard(mode, image, version) {
+  if (installed) return;
+  installed = true;
+  if (mode === "parallel") {
+    byId("desktop-back").hidden = false;
+    click(byId("desktop-back"), "switch");
+    return;
+  }
   const sharing = mode === "share";
   const logo = document.createElement("img");
   logo.src = image;
@@ -23,15 +30,21 @@ function installDashboard(mode, image) {
   control.className = "nav-item";
   control.textContent = sharing ? "Disconnect Holochain" : "Connect to Holochain";
   click(control, "switch");
+  const distributed = document.createElement("button");
+  distributed.id = "desktop-parallel";
+  distributed.type = "button";
+  distributed.className = "nav-item";
+  distributed.textContent = "Distributed model";
+  click(distributed, "parallel");
   const hint = document.createElement("p");
   hint.className = "desktop-hint";
   hint.textContent = sharing
     ? "Holochain can replicate expert shards while connected. Disconnecting stops training and exchange."
     : "Peer sharing is off. Training can still download approved books with your consent.";
-  document.querySelector(".nav-item.active").after(control, hint);
+  document.querySelector(".nav-item.active").after(control, distributed, hint);
   document.querySelector(".privacy-card p").textContent =
     "Closing this window stops training and keeps your saved model. Chat transcripts aren’t saved.";
-  document.querySelector(".sidebar-footer").lastElementChild.textContent = "v0.1.3-alpha";
+  document.querySelector(".sidebar-footer").lastElementChild.textContent = "v" + version;
   document.querySelector(".brand").addEventListener("click", event => {
     event.preventDefault();
     window.scrollTo({ top: 0 });
@@ -43,13 +56,17 @@ function installDashboard(mode, image) {
 ipcRenderer.on("desktop:state", (_event, view, image) => {
   if (location.protocol === "file:") {
     const failed = view.state === "error";
+    document.querySelector(".version").textContent = "DESKTOP · " + view.version;
+    document.querySelector("footer").textContent = view.mode === "parallel"
+      ? "Distributed model participants may learn what you type. Keep prompts public."
+      : "Chat stays on this computer. Training starts only when you choose it.";
     byId("status").textContent = view.message;
     document.querySelector(".progress").hidden = failed;
-    byId("actions").hidden = !failed && view.mode !== "share";
+    byId("actions").hidden = !failed && view.mode === "local";
     byId("retry").hidden = !failed;
-    byId("offline").hidden = view.mode !== "share";
+    byId("offline").hidden = view.mode === "local";
     byId("quit").hidden = !failed;
-  } else if (view.state === "ready") installDashboard(view.mode, image);
+  } else if (view.state === "ready") installDashboard(view.mode, image, view.version);
 });
 
 window.addEventListener("DOMContentLoaded", () => {

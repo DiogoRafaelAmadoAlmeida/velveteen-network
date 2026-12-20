@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from desktop import build_payload as payload
+from desktop import build_payload as payload, runtime
 from velveteen.dataset import prepare_dataset
 
 
@@ -28,10 +28,14 @@ def test_desktop_source_selection(tmp_path):
     payload.application(stage)
     selected = {file.relative_to(stage).as_posix() for file in stage.rglob("*") if file.is_file()}
     assert {"runtime.py", "src/velveteen/server.py", "src/velveteen/static/index.html",
+            "src/velveteen/static/parallel.html", "src/velveteen/static/parallel.js", "src/velveteen/static/parallel.css",
             "holochain/client/bridge.mjs", "holochain/happ/velveteen_network.happ"} <= selected
     assert {item.split("/")[0] for item in selected} == {"runtime.py", "src", "licenses", "holochain"}
     assert all("node_modules" not in name and "__pycache__" not in name for name in selected)
-    assert [name for name in selected if name.endswith(".happ")] == ["holochain/happ/velveteen_network.happ"]
+    bundles = {name: sha256((stage / name).read_bytes()).hexdigest() for name in selected if name.endswith(".happ")}
+    assert bundles == {"holochain/happ/velveteen_network.happ": runtime.HAPP_SHA256,
+                       "holochain/happ/velveteen_sync.happ": runtime.SYNC_HAPP_SHA256}
+    assert runtime.SYNC_HAPP_SHA256 == payload.SYNC_HAPP_SHA != payload.HAPP_SHA
 
 
 def test_desktop_rejects_replaced_sources_and_unsafe_output(tmp_path, monkeypatch):

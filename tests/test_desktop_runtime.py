@@ -22,9 +22,9 @@ def supervisor(tmp_path, monkeypatch):
     (payload / "bin").mkdir(parents=True)
     for name in ("hc", "holochain", "node"):
         (payload / "bin" / name).touch(mode=0o700)
-    bundle = "holochain/happ/velveteen_network.happ"
-    (payload / bundle).parent.mkdir(parents=True)
-    (payload / bundle).write_bytes((Path(__file__).resolve().parents[1] / bundle).read_bytes())
+    for bundle in ("holochain/happ/velveteen_network.happ", "holochain/happ/velveteen_sync.happ"):
+        (payload / bundle).parent.mkdir(parents=True, exist_ok=True)
+        (payload / bundle).write_bytes((Path(__file__).resolve().parents[1] / bundle).read_bytes())
     monkeypatch.setattr(runtime, "PAYLOAD", payload)
     monkeypatch.setenv("NODE_OPTIONS", "do-not-inherit")
     monkeypatch.setenv("PYTHONPATH", "/other/checkout")
@@ -254,3 +254,91 @@ def test_sigterm_with_open_electron_pipe_ends_without_crash(tmp_path):
         finally:
             if child.poll() is None:
                 child.kill()
+
+
+def test_parallel_mode_reuses_only_its_own_sandbox_and_preserves_existing_models(supervisor, monkeypatch):
+    calls = fake_sandbox(supervisor, monkeypatch)
+    original = supervisor.data
+    # Prepare a saved sharing installation. Every process in this test is simulated.
+    supervisor.prepare_identity()
+    supervisor.start_network()
+    supervisor.evolution.mkdir()
+    (supervisor.evolution / "active.json").write_text("protected")
+    saved = {path: path.read_bytes() for path in original.rglob("*") if path.is_file()}
+    assert not (original / "parallel").exists()
+    calls.clear()
+    local = {"status": "ready", "training_available": True, "pilot": {"status": "evolving"}}
+    parallel = {"status": "ready", "parallel": True}
+    responses = iter([local, parallel, local, parallel, local])
+    monkeypatch.setattr(runtime, "api", lambda port, route: next(responses))
+    assert supervisor.start("parallel") == "http://127.0.0.1:12457/"
+    root = original / "parallel"
+    assert supervisor.data == root and root.stat().st_mode & 0o077 == 0
+    assert (root / ".hc").read_text().splitlines() == [str(root / "holochain/local")]
+    assert (root / "identity.ed25519").read_bytes() != saved[original / "identity.ed25519"]
+    assert (root / "holochain/passphrase").read_bytes() != saved[original / "holochain/passphrase"]
+    generate, conductor, issue, dashboard = (args for args, _ in calls)
+    assert generate[generate.index("--network-seed") + 1] == "velveteen-network-model-parallel-v1"
+    assert generate[generate.index("--app-id") + 1] == issue[issue.index("--app-id") + 1] == runtime.APP
+    assert runtime.PAYLOAD / "holochain/happ/velveteen_sync.happ" in generate
+    assert generate[generate.index("--root") + 1] == root / "holochain"
+    assert conductor[-1] == root / "holochain/local/conductor-config.yaml"
+    assert issue[issue.index("--output") + 1] == root / "holochain/app.token" and "--replace" in issue
+    assert dashboard == [
+        *supervisor.cli, "parallel", "desktop", "--root", root, "--identity", root / "identity.ed25519",
+        "--from-run", runtime.PAYLOAD / "seed-run", "--evaluation", runtime.PAYLOAD / "datasets/evaluation",
+        "--port", "12457", "--admin-url", "ws://127.0.0.1:12458", "--app-url", "ws://127.0.0.1:12457",
+        "--app-token-file", root / "holochain/app.token", "--confirm-network", "--allow-training",
+    ]
+    assert re.fullmatch(calls[-1][1]["marker"], b"Velveteen dashboard: http://127.0.0.1:12457")
+    (root / "model-history").write_text("preserved")
+    isolated = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    supervisor.close()
+    supervisor.start("local")
+    assert supervisor.data == original and supervisor.identity == original / "identity.ed25519"
+    assert "--app-token-file" not in calls[-1][0]
+    supervisor.close()
+    supervisor.start("parallel")
+    assert calls[-1][0] == dashboard
+    assert sum("generate" in args for args, _ in calls) == 1
+    assert not any("peer" in args and "run" in args for args, _ in calls)
+    supervisor.close()
+    supervisor.start("share")
+    assert supervisor.data == original and "--experts" in calls[-1][0]
+    assert all(path.read_bytes() == data for path, data in {**saved, **isolated}.items())
+
+
+def test_parallel_smoke_seed_and_urls_stay_in_private_network(supervisor, monkeypatch):
+    calls = fake_sandbox(supervisor, monkeypatch)
+    url = "http://127.0.0.1:12345/"
+    monkeypatch.setattr(runtime, "NETWORK", ("desktop-test-only", url, url))
+    monkeypatch.setattr(runtime, "api", lambda port, route: {"status": "ready", "parallel": True})
+    runtime.read_commands(supervisor.commands, io.BytesIO(b'{"command":"parallel"}\n{"command":"quit"}\n'))
+    mode = supervisor.commands.get_nowait()
+    assert mode == "parallel" and supervisor.commands.get_nowait() == "quit"
+    supervisor.start(mode)
+    args = calls[0][0]
+    assert args[args.index("--network-seed") + 1] == "parallel-desktop-test-only"
+    assert args[-5:] == ["network", "--bootstrap", url, "quic", url]
+    assert not (supervisor.workspace / "identity.ed25519").exists()
+
+
+@pytest.mark.parametrize("damage", ["sync bundle", "symlink", "public", "lost identity"])
+def test_parallel_setup_fails_closed_before_starting_any_process(supervisor, monkeypatch, damage):
+    calls = fake_sandbox(supervisor, monkeypatch)
+    root = supervisor.data / "parallel"
+    if damage == "sync bundle":
+        (runtime.PAYLOAD / "holochain/happ/velveteen_sync.happ").write_bytes(b"corrupt")
+    elif damage == "symlink":
+        root.symlink_to(supervisor.data, target_is_directory=True)
+    else:
+        root.mkdir(mode=0o700)
+        if damage == "public":
+            root.chmod(0o755)
+        else:
+            (root / "shards").mkdir()
+    with pytest.raises(ValueError):
+        supervisor.start("parallel")
+    assert not calls and not (supervisor.workspace / "identity.ed25519").exists()
+    if damage == "lost identity":
+        assert not (root / "identity.ed25519").exists()

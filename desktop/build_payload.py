@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PILOT = "https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.0-pilot"
 PILOT_SHA = "c6e488f2c32e03fc92a6e42acfdd793e737976d14f1da6f2cb73aeb957277877"
 HAPP_SHA = "09d49f70a66ae6ce7bc0845693950b565d099b0398868374b75eb18ee1525d7c"
+SYNC_HAPP_SHA = "18923af484a9383026045c89eae788a895cecaf845d492b732b35d9373050662"
 SEED_ID = "sha256:4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1"
 TRAIN_ID = "sha256:9de286592372f3a0c50cd421a561a3530f7012dad7e2801e55473277e5b5fe2c"
 EVAL_ID = "sha256:2ed4b37633393a5e4c9c64dc2717d0d8d56d889f0b3f7fd21819946f095184fc"
@@ -78,14 +79,16 @@ def application(stage: Path):
     for name in tracked.decode().split("\0"):
         if name and Path(name).parent == Path("src/velveteen"):
             copy_source(name, stage / name)
-    for name in ("lessons.json", "static/dashboard.css", "static/dashboard.js", "static/index.html"):
+    for name in ("lessons.json", "static/dashboard.css", "static/dashboard.js", "static/index.html",
+                 "static/parallel.html", "static/parallel.css", "static/parallel.js"):
         copy_source("src/velveteen/" + name, stage / "src/velveteen" / name)
     copy_source("desktop/runtime.py", stage / "runtime.py")
     copy_source("LICENSE", stage / "licenses/Velveteen.txt")
     copy_source("data/examples/seed.provenance.json", stage / "licenses/seed.provenance.json")
-    happ = "holochain/happ/velveteen_network.happ"
-    copy_source(happ, stage / happ)
-    verify(stage / happ, HAPP_SHA)
+    for bundle, digest in (("velveteen_network.happ", HAPP_SHA), ("velveteen_sync.happ", SYNC_HAPP_SHA)):
+        happ = "holochain/happ/" + bundle
+        copy_source(happ, stage / happ)
+        verify(stage / happ, digest)
     for name in ("bridge.mjs", "endpoint.mjs", "serialization.mjs", "check-apps.mjs",
                  "package.json", "package-lock.json"):
         copy_source("holochain/client/" + name, stage / "holochain/client" / name)

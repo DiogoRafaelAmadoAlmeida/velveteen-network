@@ -22,6 +22,7 @@ import time
 PAYLOAD = Path(__file__).resolve().parent
 APP = "velveteen_network"
 HAPP_SHA256 = "09d49f70a66ae6ce7bc0845693950b565d099b0398868374b75eb18ee1525d7c"
+SYNC_HAPP_SHA256 = "18923af484a9383026045c89eae788a895cecaf845d492b732b35d9373050662"
 NETWORK = ("velveteen-network-v1", "https://dev-test-bootstrap2.holochain.org/",
            "https://use1-1.relay.n0.iroh-canary.iroh.link./")
 HOST = "127.0.0.1"
@@ -38,7 +39,7 @@ def read_commands(commands, source):
                 request = json.loads(line)
             except (ValueError, RecursionError):
                 continue
-            if isinstance(request, dict) and request.get("command") in ("quit", "local", "share"):
+            if isinstance(request, dict) and request.get("command") in ("quit", "local", "share", "parallel"):
                 if request["command"] == "quit":
                     return
                 commands.put(request["command"])
@@ -120,13 +121,11 @@ class Switch(Exception):
 
 class Runtime:
     def __init__(self, data, commands):
-        self.data = data
+        self.workspace = data
+        self.select_workspace(parallel=False)
         self.commands = commands
         self.children = []
         self.web_port = None
-        self.identity = data / "identity.ed25519"
-        self.network = data / "holochain"
-        self.evolution = data / "evolution"
         self.seed = PAYLOAD / "seed-run"
         self.cli = [sys.executable, "-P", "-s", "-u", "-m", "velveteen"]
         self.env = {k: v for k, v in os.environ.items()
@@ -136,6 +135,20 @@ class Runtime:
         self.env.update(PYTHONPATH=str(PAYLOAD / "src"), PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
                         PATH=f"{PAYLOAD / 'bin'}:/usr/bin:/bin", OMP_NUM_THREADS="2",
                         OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2")
+
+    def select_workspace(self, *, parallel):
+        # hc writes its .hc marker in the working directory. Isolate that too,
+        # along with the signing identity, app port, tokens and model history.
+        data = self.workspace / "parallel" if parallel else self.workspace
+        if parallel:
+            data.mkdir(mode=0o700, exist_ok=True)
+            if data.is_symlink() or data.stat().st_mode & 0o077:
+                raise ValueError("invalid private parallel workspace")
+        self.parallel = parallel
+        self.data = data
+        self.identity = data / "identity.ed25519"
+        self.network = data / "holochain"
+        self.evolution = data / "evolution"
 
     def check(self, delay=0, *, pending=None):
         try:
@@ -186,7 +199,8 @@ class Runtime:
         from velveteen.identity import create_identity, load_identity
 
         if not os.path.lexists(self.identity):
-            if any(os.path.lexists(path) for path in (self.evolution, self.network, self.data / ".hc")):
+            if ((self.parallel and any(self.data.iterdir()))
+                    or any(os.path.lexists(path) for path in (self.evolution, self.network, self.data / ".hc"))):
                 raise ValueError("missing existing identity")
             create_identity(self.identity)
         load_identity(self.identity)
@@ -200,9 +214,11 @@ class Runtime:
         password = network / "passphrase"
         port_file = network / "app.port"
         token = network / "app.token"
-        happ = PAYLOAD / "holochain" / "happ" / f"{APP}.happ"
-        if hashlib.sha256(happ.read_bytes()).hexdigest() != HAPP_SHA256:
-            raise ValueError("unexpected transfer hApp")
+        bundle, digest = (("velveteen_sync.happ", SYNC_HAPP_SHA256) if self.parallel
+                          else (f"{APP}.happ", HAPP_SHA256))
+        happ = PAYLOAD / "holochain" / "happ" / bundle
+        if happ.is_symlink() or hashlib.sha256(happ.read_bytes()).hexdigest() != digest:
+            raise ValueError("unexpected Holochain app")
         for binary in ("node", "hc", "holochain"):
             if not os.access(PAYLOAD / "bin" / binary, os.X_OK):
                 raise ValueError("missing bundled tool")
@@ -218,6 +234,9 @@ class Runtime:
                 file.flush()
                 os.fsync(file.fileno())
             seed, bootstrap, relay = NETWORK
+            if self.parallel:
+                seed = ("velveteen-network-model-parallel-v1" if seed == "velveteen-network-v1"
+                        else "parallel-" + seed)
             # Generate once without --run. hc installs the hApp and stops its
             # temporary process. Every subsequent conductor is our direct child.
             self.stage = "install the Holochain app"
@@ -264,8 +283,11 @@ class Runtime:
         self.spawn([*self.cli, "peer", "issue-token", "--admin-url", admin_url,
                     "--app-id", APP, "--app-port", str(app), "--output", token, "--replace"])
         connection = ["--admin-url", admin_url, "--app-url", f"ws://{HOST}:{app}",
-                      "--app-token-file", token, "--shared-dir", self.data / "shared",
-                      "--network-status-file", network / "status.json"]
+                      "--app-token-file", token]
+        if self.parallel:
+            # The parallel service owns discovery and checkpoint signals.
+            return connection
+        connection.extend(["--shared-dir", self.data / "shared", "--network-status-file", network / "status.json"])
         # peer run validates or publishes the signed profile before announcing
         # peer_online. Only then may the dashboard use the signing credentials.
         self.stage = "connect the signed Holochain profile"
@@ -276,31 +298,39 @@ class Runtime:
 
     def start(self, mode):
         self.stage = "open the local signing key"
+        self.select_workspace(parallel=mode == "parallel")
         self.prepare_identity()
-        connection = (self.start_network() if mode == "share" else
+        connection = (self.start_network() if mode in ("share", "parallel") else
                       ["--network-status-file", self.data / "offline-status.json"])
         self.stage = "start the local dashboard"
         port = available_port()
         url = f"http://{HOST}:{port}/"
-        self.spawn([*self.cli, "serve", "--port", str(port), "--run", self.seed,
+        if self.parallel:
+            args = [*self.cli, "parallel", "desktop", "--root", self.data, "--identity", self.identity,
+                    "--from-run", self.seed, "--evaluation", PAYLOAD / "datasets/evaluation",
+                    "--port", str(port), *connection, "--confirm-network", "--allow-training"]
+        else:
+            args = [*self.cli, "serve", "--port", str(port), "--run", self.seed,
                     "--identity", self.identity, "--contribute-dataset", PAYLOAD / "datasets/train",
                     "--evaluation-dataset", PAYLOAD / "datasets/evaluation", "--evolution-dir", self.evolution,
-                    "--internet-education", "--discover-books", "--experts", *connection],
-                   marker=rb"^Velveteen dashboard: " + re.escape(url[:-1].encode()) + rb"$")
+                    "--internet-education", "--discover-books", "--experts", *connection]
+        self.spawn(args, marker=rb"^Velveteen dashboard: " + re.escape(url[:-1].encode()) + rb"$")
         self.web_port = port
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             self.check()
             status = api(port, "/api/health")
-            if (status.get("status") == "ready" and status.get("training_available") is True
-                    and status.get("pilot", {}).get("status") in ("evolving", "rolled_back")):
+            ready = (status.get("parallel") is True if self.parallel else
+                     status.get("training_available") is True
+                     and status.get("pilot", {}).get("status") in ("evolving", "rolled_back"))
+            if status.get("status") == "ready" and ready:
                 self.check()
                 return url
             self.check(0.2)
         raise TimeoutError
 
     def close(self):
-        if self.web_port is not None and self.children[-1].poll() is None:
+        if self.web_port is not None and self.children and self.children[-1].poll() is None:
             stop_learning(self.web_port)
         self.web_port = None
         while self.children:
@@ -324,7 +354,7 @@ class Runtime:
                 pass
             finally:
                 self.close()
-            report("error", mode, f"Could not {self.stage}. Retry or continue without peers." if mode == "share"
+            report("error", mode, f"Could not {self.stage}. Retry or continue without peers." if mode != "local"
                    else "Could not open the local model. Check storage and the app installation, then retry.")
             mode = self.commands.get()
 
