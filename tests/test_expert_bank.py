@@ -198,4 +198,12 @@ def test_dashboard_requires_fresh_consent_and_chat_tracks_expert_only_change(lab
         assert selected is not original and selected.model.experts is not None and original.model.experts is None
         assert chat(server, active) == chat(server, active, stream=True)
         assert service.status()["experts"]["revision"] == selected.metadata["expert_revision"]
+        options = dict(message="Harbour", request_id="expert-revision", max_new_tokens=4, seed=7)
+        status, _, reply = _request(server.server_port, "/api/chat", options)
+        assert status == 200 and json.loads(reply)["expert_revision"] == selected.metadata["expert_revision"]
+        status, _, body = _request(server.server_port, "/api/chat", options, "text/event-stream")
+        assert status == 200
+        frames = body.decode().strip().split("\n\n")
+        for frame in (frames[0], frames[-1]):
+            assert json.loads(frame.split("data: ", 1)[1])["expert_revision"] == selected.metadata["expert_revision"]
         assert head.read()["active"] == active

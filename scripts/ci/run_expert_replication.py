@@ -31,6 +31,21 @@ def peer(home):
 
     class LabRuntime(runtime.Runtime):
         def spawn(self, args, **options):
+            # Match Holochain 0.7.2's SweetConductor test intervals. A fresh
+            # install needs native gossip of both the author's profile and the
+            # signed offer after that author is gone. Keep CI time bounded.
+            if "--config-path" in args:
+                config = Path(args[args.index("--config-path") + 1])
+                assert config == home / "holochain/local/conductor-config.yaml"
+                original = config.read_text()
+                assert original.count("  advanced:\n") == 1
+                config.write_text(original.replace("  advanced:\n", """  advanced:
+    k2Gossip:
+      initiateIntervalMs: 1000
+      initiateJitterMs: 100
+      minInitiateIntervalMs: 1000
+      roundTimeoutMs: 10000
+"""))
             if "peer" in args and "run" in args:
                 assert "--experts" in args and "--evolution" in args and "--open-network" in args
                 args = [*args, "--poll-interval", "15"]
@@ -135,6 +150,8 @@ def drill(root):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("run the replication drill with assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--payload", type=Path, required=True)
     parser.add_argument("--kitsune", type=Path, required=True)

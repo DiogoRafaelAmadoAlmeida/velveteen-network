@@ -1846,6 +1846,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "reply": result["text"],
                 "seed": result["seed"],
                 "checkpoint_id": result["checkpoint_id"],
+                **({"expert_revision": result["expert_revision"]} if "expert_revision" in result else {}),
                 "context_tokens": result["context_tokens"],
                 "context_length": result["context_length"],
             })
