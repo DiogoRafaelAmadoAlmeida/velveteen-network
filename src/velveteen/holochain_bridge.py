@@ -278,7 +278,7 @@ class HolochainClient:
         self._request("checkpoint-message", {"remote_agent_pubkey": remote_agent_pubkey, "message": message},
                       timeout=timeout)
 
-    def _request(self, operation, payload, *, timeout=45):
+    def _request(self, operation, payload, *, timeout=None):
         config = {
             "admin_url": self.admin_url,
             "app_url": self.app_url,
@@ -303,7 +303,9 @@ class HolochainClient:
             return self.discovery_session.request({**config, "operation": "discovery-page-v1"}, request)
         if self.session and operation in {"generation-page", "list-generation-votes", "list-peer-profiles",
                                          "list-contributions", "checkpoint-message", "publish-generation-vote"}:
-            return self.session.request(config, request, timeout=timeout)
+            if timeout is not None:
+                return self.session.request(config, request, timeout=timeout)
+            return self.session.request(config, request)
         return call_holochain({**config, **request})
 
     def close(self):

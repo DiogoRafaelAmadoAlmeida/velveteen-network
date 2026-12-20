@@ -75,9 +75,21 @@ class Pool:
         self.cursor = 0
         self.activity = ""
         if self.pipe.path.exists():
-            self.model = _summary(self.pipe.restore())
-            self.host = self.pipe.owner
-            self.peers = None  # Check all holders after a restart, including a solo host.
+            self._resume()
+
+    def _resume(self):
+        self.model = _summary(self.pipe.restore())
+        self.host = self.pipe.owner
+        self.peers = None
+        # A solo session has no leases to await. Verify its saved layers before
+        # advertising readiness. The first discovery tick must not race chat.
+        if set(self.model["assigned_bytes"]) == {self.host}:
+            try:
+                self._rebalance()
+            except FAULT:
+                # Keep the existing journal available for recovery or rollback.
+                # _rebalance has set the user-visible warning and will retry.
+                pass
 
     def connect(self, wire):
         if wire.agent_id != self.pipe.owner:
@@ -293,10 +305,12 @@ class Pool:
             if "memory_mib" in body:
                 self._budget(body["memory_mib"])
                 _durable_json(self.settings, {"mib": body["memory_mib"]})
-            saved = self.pipe.state is not None
-            self.model = _summary(self.pipe.restore() if saved else self.pipe.import_run(self.seed))
-            self.host = self.pipe.owner
-            self.peers = None if saved else set()
+            if self.pipe.state is not None:
+                self._resume()
+            else:
+                self.model = _summary(self.pipe.import_run(self.seed))
+                self.host = self.pipe.owner
+                self.peers = set()
         elif path == "/api/pool/join" and self.role == "available":
             host = body.get("host")
             if not _id(host) or host not in self.offers or body.get("consent") is not True:

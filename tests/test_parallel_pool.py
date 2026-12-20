@@ -159,3 +159,21 @@ def test_loopback_only_and_no_static_traversal(sessions):
         finally:
             server.shutdown()
             thread.join(3)
+
+
+def test_solo_restart_finishes_placement_before_first_chat(sessions, monkeypatch):
+    first = sessions[0]
+    saved = first.post("/api/pool/start", {})["model"]
+    fresh_worker = Worker(first.worker.root, first.worker.budget, allow_training=True)
+    again = Pool(first.pipe.root.parent, first.identity, fresh_worker, first.seed, first.evaluation)
+    assert again.model["capacity_bytes"] == first.worker.budget
+    assert fresh_worker.current_bytes == saved["weight_bytes"]
+    assert again.model["model_id"] == saved["model_id"]
+    assert again.pipe.tip == first.pipe.tip
+    again.connect(first.wire)
+    def unexpected():
+        pytest.fail("the first heartbeat competes with chat for a solo placement")
+    monkeypatch.setattr(again.pipe, "rebalance", unexpected)
+    again.refresh(first.wire.instances)
+    assert isinstance(again.post("/api/chat", {"prompt": "Hello", "max_new_tokens": 2})["text"], str)
+    again.close()

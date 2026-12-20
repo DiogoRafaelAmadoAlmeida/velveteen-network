@@ -93,8 +93,11 @@ def parallel_trial(child, events, data, preserved, previous_web, previous_app):
         assert model["generation"] == 0 and len(model["placements"]) > 1
         assert all(len(row) == 1 for row in model["placements"])
         assert len({row[0] for row in model["placements"]}) == 1
+        assert model["capacity_bytes"] >= model["weight_bytes"], "solo placement not ready"
         reply = runtime.api(web, "/api/chat", request, timeout=60)
-        assert isinstance(reply["text"], str)  # The first generated token can be end-of-sequence.
+        # A valid first token can be end-of-sequence. Never print chat text.
+        assert isinstance(reply.get("text"), str), f"distributed chat unavailable on launch {attempt + 1}"
+        print(f"Distributed chat passed on launch {attempt + 1}.", flush=True)
         token = network / "app.token"
         assert all(file.stat().st_mode & 0o077 == 0 for file in [token, *protected])
         assert all(file.read_bytes() == contents for file, contents in original.items())
