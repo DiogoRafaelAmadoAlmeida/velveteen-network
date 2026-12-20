@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7fb">
-  <meta name="description" content="Install Velveteen on Linux, train locally or use model sharding to run one model across computers through Holochain.">
+  <meta name="description" content="Install Velveteen on Linux, chat online with a shared model and contribute to training through model sharding on Holochain.">
   <title>Install Velveteen Network · Linux x86_64</title>
   <link rel="stylesheet" href="onboarding.css">
   <link rel="icon" href="velveteen.png" type="image/png">
@@ -17,53 +17,54 @@
     </header>
     <main id="top">
       <section class="hero" id="desktop">
-        <p class="eyebrow">DESKTOP · v0.1.4-alpha · LINUX X86_64</p>
+        <p class="eyebrow">DESKTOP · v0.1.5-alpha · LINUX X86_64</p>
         <h1>Velveteen Network<br><em>for Linux.</em></h1>
-        <p class="lead">Chat offline, train on new English books or share updates. With <a href="#distributed">model sharding</a>, computers can train and run one model together through Holochain.</p>
+        <p class="lead">Velveteen Network is a decentralised AI platform that enables collaborative training and inference through Holochain. Using <a href="#distributed">model sharding</a>, participating computers combine their computational power and memory to train, run and progressively expand a shared language model.</p>
         <div class="actions">
-          <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.4-alpha/Velveteen-Network-0.1.4-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
-          <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.4-alpha/Velveteen-Network-0.1.4-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
+          <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.5-alpha/Velveteen-Network-0.1.5-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
+          <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.5-alpha/Velveteen-Network-0.1.5-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
         </div>
-        <p class="quick"><a href="macos.html#desktop">Mac download</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.4-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.4-alpha">Release notes</a></p>
+        <p class="quick"><a href="macos.html#desktop">Mac download</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.5-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.5-alpha">Release notes</a></p>
         <div class="art" aria-hidden="true"><img src="velveteen.png" alt=""></div>
         <div class="objective">
-          <h2>The main objective is decentralized, continuous machine learning.</h2>
+          <h2>A decentralized, continuous machine learning.</h2>
           <p>Imagine a language model where thousands of ordinary computers contribute processing power towards developing a shared intelligence through Holochain, without depending on centralized AI infrastructure.</p>
           <p>Velveteen uses <strong>model sharding</strong> in its optional distributed mode. Each computer stores and runs part of the same model. As more computers join, their combined memory can support new layers while preserving the weights the model has already learned.</p>
         </div>
         <div class="notice">
           <p><strong>Install on Linux.</strong> Choose the file for your distribution, open it with your software installer and select <strong>Install</strong>. Approve the system prompt, then launch <strong>Velveteen Network</strong> from Applications. Your installer may need internet access for system libraries. Use a recent x86_64 desktop with glibc 2.34 or later and several GB of free space.</p>
           <p><strong>Upgrading?</strong> Quit the previous app and install the new package over it. Keep your workspace to retain your identity, model and history.</p>
-          <p><strong>Local by default.</strong> Each launch starts with training and peer sharing off. For each session, select the consent box and choose <strong>Train Velveteen now</strong>. Choose <strong>Stop training now</strong> or close the app to end the session.</p>
-          <p><strong>How Velveteen finds books.</strong> Velveteen retrieves the machine-readable catalog from PGLAF’s Project Gutenberg mirror over HTTPS and rechecks it daily while training. It skips duplicates and <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md">screens each book’s metadata</a> for English text and U.S. public domain status. Check your local rights before downloading. Historical texts can contain bias.</p>
-          <p><strong>Reading progress.</strong> The dashboard shows the title and number of new books tried. Each round samples passages from one book and may cover only part of it. Chat uses improvements that pass local checks. Replies may still be incoherent.</p>
-          <p><strong>Mixture of Experts.</strong> In the standard dashboard, each computer runs the complete decoder, which predicts the next piece of text (a token). An <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/EXPERTS.md">expert</a> is a small neural network that adjusts that prediction. The app can train experts on its own. It checks each expert and the combination for improvement on separate text, keeps up to eight and uses up to two per token. Chat runs entirely on your computer.</p>
+          <p><strong>Online chat.</strong> Choose <a href="#distributed">Online chat · Distributed model</a> and review what you’ll share. Confirming connects you to the shared model and lets other computers use your processor, memory and storage. Use public text only.</p>
+          <p><strong>Private local chat.</strong> Each launch starts with training and peer sharing off. You can chat with the model on this computer without connecting. To train locally, select the consent box and choose <strong>Train Velveteen now</strong>. Choose <strong>Stop training now</strong> or close the app to stop.</p>
+          <p><strong>How Velveteen finds books.</strong> With your consent, Velveteen looks for new English books in the machine-readable catalog from PGLAF’s Project Gutenberg mirror over HTTPS. It rechecks the catalog daily while training, skips duplicates and <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md">screens each book’s metadata</a> for U.S. public domain status. Check your local rights before downloading. Historical texts can contain bias.</p>
+          <p><strong>Reading progress.</strong> Each round samples passages from one book and may cover only part of it. The local dashboard shows the title and number of books tried. Chat uses improvements that pass local checks. Replies may still be incoherent.</p>
           <p><strong>Storage.</strong> Local learning starts with a 2 GiB limit and pauses before space runs out. To keep learning, stop training and choose 4 or 8 GiB if you have room. The choice lasts until the app restarts. Saved models are kept.</p>
           <p><strong>Downloads.</strong> Velveteen saves each download’s SHA-256 hash locally to verify the book before reuse. During outages it uses verified cached copies or waits and retries. It never falls back to the CC0 sample.</p>
-          <p><strong>Privacy.</strong> The mirror can see your IP address, which books you request and when. In local mode and when sharing updates, chats stay private and out of training. <a href="#distributed">Distributed chat</a> sends data to other computers.</p>
-          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. While connected, the app automatically stores and serves verified expert files, even when training is off. More peers can offer new experts and keep copies available when the original trainer goes offline. Faster learning and better replies are not guaranteed.</p>
-          <p><strong>Your own updates.</strong> The app can publish your new experts and model updates only if you consent to train while connected. Signed updates can include earlier offline learning and reveal information about training data. Choose <strong>Disconnect Holochain</strong> to stop sharing. Switching modes closes the conversation and stops training.</p>
+          <p><strong>Privacy.</strong> The mirror can see your IP address, which books you request and when. In local mode and when sharing updates, chats stay private and out of training. <a href="#distributed">Online chat</a> can reveal prompts to other computers.</p>
+          <p><strong>Optional sharing of local updates.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. While connected, the app automatically stores and shares copies of verified <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/EXPERTS.md">model components</a>, even when training is off. This can keep copies available when a computer goes offline. Faster learning and better replies are not guaranteed.</p>
+          <p><strong>Your own updates.</strong> The app can publish your local updates only if you consent to train while connected. Signed updates can include earlier offline learning and reveal information about training data. Choose <strong>Disconnect Holochain</strong> to stop sharing. Switching modes closes the conversation and stops training on this computer.</p>
         </div>
       </section>
       <section id="distributed">
-        <h2 class="section-title">Run one model across computers</h2>
-        <p>Choose <strong>Distributed model</strong> and review the consent notice. Confirming <strong>Join distributed model</strong> publishes a signed public profile. This mode uses a separate identity and workspace, so your local model and learning history stay in place. Choose how much memory to contribute for model weights. Each computer can start a session or join someone else’s. All communication between participants goes through Holochain.</p>
-        <p><strong>Keep sensitive information out of distributed chat.</strong> Your computer turns your prompt into numbers. When you join a session, the starter receives those numbers. Participants can store model layers and process intermediate values and gradients that may reveal prompts or training text. While connected, your computer can work on other participants’ requests even when your own training is off. Choose <strong>Return to local mode</strong> or close the app to leave. Public records and copies on other computers can remain.</p>
+        <h2 class="section-title">Online chat with one shared model</h2>
+        <p>Choose <strong>Online chat · Distributed model</strong> and review the notice. Confirming <strong>Open online chat</strong> publishes a signed public profile. Velveteen automatically finds other computers and assigns layers. All communication between participants goes through Holochain. This mode uses a separate identity and workspace from your private local model. Upgrading keeps your previous distributed workspace separate, too.</p>
+        <p><strong>Use public text only.</strong> Your computer contributes memory, storage and CPU time to run the shared model and train for others while connected. Participants exchange weights, intermediate values and gradients that may reveal prompts or training text. Chat stays out of training. Choose <strong>Return to local mode</strong> or close the app to stop contributing. Public records and copies on other computers can remain.</p>
         <div class="steps">
           <article class="step">
-            <span class="step-number">ON THE FIRST COMPUTER</span>
-            <h3>Start a model</h3>
-            <p>Choose <strong>Start a model</strong> to load the packaged checkpoint. You can start alone. Anyone on the distributed network can discover and join your session. Your identity is the session ID. Keep this computer online.</p>
-            <p>Only the starter can choose <strong>Train Velveteen</strong> to discover books and train the shared model. The starter’s computer downloads the books. Choose <strong>Stop training</strong> to end the run and keep the session open.</p>
+            <span class="step-number">ON ANY COMPUTER</span>
+            <h3>Chat with the shared model</h3>
+            <p>Before each reply, your computer checks the latest versions it can reach. It verifies signed updates and checks the results on the same fixed set of test passages. The compatible model with the lowest verified loss wins. Lower loss means better predictions on those passages. Velveteen never blends competing versions.</p>
+            <p>Each reply shows the generation, revision and number of computers involved. If yours is the only computer online, you’ll see <strong>Local fallback</strong> when the model fits and all its layers are available here. A fresh installation starts with the packaged checkpoint.</p>
           </article>
           <article class="step">
-            <span class="step-number">ON ANOTHER COMPUTER</span>
-            <h3>Join a session</h3>
-            <p>Wait for sessions to appear. Compare the full session ID with the starter’s identity, choose <strong>Join session</strong> and confirm. Once connected, you can chat with the same model. Your computer contributes memory, storage and CPU time to run its assigned layers, including during training.</p>
-            <p>If a computer leaves, the session needs a reachable copy of each layer to continue. Keep the starter and any computers holding the only copy of a layer online.</p>
+            <span class="step-number">OPTIONAL BOOK DOWNLOADS</span>
+            <h3>Train on public books</h3>
+            <p>Any participant can choose <strong>Train</strong> and confirm. Only then does this computer download books. The other computers can help run the lesson without downloading the book themselves.</p>
+            <p><strong>Stop training</strong> turns off this computer’s book reader. It can still compute for others while connected. Learning can continue if another reader is active. When the last reader stops or goes offline, new online lessons pause until someone chooses <strong>Train</strong> again.</p>
           </article>
         </div>
-        <p><strong>How the model grows.</strong> When the number of participating computers exceeds its previous peak, the model can add one trainable layer per additional computer if there is enough capacity. Each new layer initially preserves the model’s predictions. Training can change them. Reconnecting to the same group size does not add another layer. Memory, storage and network speed limit what a session can do. Use <strong>Change session</strong> to switch models while keeping your history.</p>
+        <p><strong>How the model grows.</strong> When the number of participating computers exceeds its previous peak, the model can add one trainable layer per additional computer if there is enough capacity. Each new layer initially preserves the model’s predictions. Reconnecting to the same group size does not add another layer.</p>
+        <p><strong>When a computer goes offline.</strong> Unique weights count each part once. Replicas use extra memory, and disk backups can restore a missing layer. Chat and training need enough memory and a reachable copy of every layer. If one goes missing, work can pause until a copy is available. You can adjust <strong>Memory for model weights</strong> on this computer.</p>
       </section>
       <section id="join">
         <h2 class="section-title">Command-line installation</h2>

@@ -2,14 +2,13 @@
 
 One computer can train and chat by itself. A second computer can train a different expert, keep a copy of the first computer’s expert, or both. A third computer can fetch the original signed file from that copy when its author is offline. Each computer tests a candidate against its own current model before using it. Computers can disagree about which experts are useful.
 
-This guide covers local learning and optional expert sharing. For one decoder whose layers run on multiple computers, see [Distributed model](MODEL_PARALLEL.md). That mode has a separate identity, workspace and privacy disclosure. Its session starter receives numerical representations that can reveal participants’ prompts.
+This guide covers local learning and optional expert sharing. For one decoder whose layers run on multiple computers, see [Distributed model](MODEL_PARALLEL.md). That mode has a separate identity, workspace and privacy disclosure. Participating computers exchange intermediate values that can reveal prompts.
 
 ## Start on one computer
 
 1. Open the [desktop app](desktop/README.md). An existing workspace keeps its identity, decoder, training history and books. New workspaces start with the bundled decoder. Training starts off.
 2. Review the [book download and training disclosure](INTERNET_EDUCATION.md). Check the consent box and choose **Train Velveteen now**. No peer, validator, quorum or external AI service is required. Fresh books require internet access. Previously verified books can be used during mirror outages.
-3. Look at **Mixture of Experts**. The counters show how many selected experts were trained here and how many came from other authors. They count local files available to chat. They cannot tell you how many copies exist elsewhere.
-4. Choose **Stop training now** to finish the session. A new chat reply uses the latest verified selection. A reply already in progress finishes with the model and experts it started with.
+3. Choose **Stop training now** to finish the session. A new chat reply uses the latest verified selection. A reply already in progress finishes with the model and experts it started with.
 
 **Generation** counts changes to the underlying model history. An expert can improve chat without increasing that number. The number of books tried also differs from the number of improvements accepted. Selecting an expert means next-token prediction improved on a local evaluation. It does not establish that the expert knows the book or that every answer will be better.
 
