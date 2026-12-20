@@ -139,26 +139,28 @@ async function switchMode(mode) {
     const distributed = mode === "parallel";
     const prompt = {
       parallel: {
-        button: "Join distributed model",
-        message: "Share this computer with other participants?",
-        detail: "Joining publishes a separate signed public profile on Holochain. Other participants can receive model weights, activations and gradients that may reveal your prompts, books or other training data. Join only if you trust the participants. Keep private text out of distributed chat."
-          + "\n\nWhile connected, this computer can run inference and training for others even when your own training is off. Starting your own training enables internet book discovery from Project Gutenberg.",
+        button: "Open online chat",
+        message: "Contribute to the shared model?",
+        detail: "This publishes a separate signed public profile on Holochain. Velveteen automatically finds participants and shares your processor, memory and disk space to run and train one model while connected."
+          + "\n\nUse public text only. Participants exchange weights, activations and gradients that may reveal prompts or training text. Other computers may keep copies after you disconnect."
+          + "\n\nThis computer downloads books from Project Gutenberg only if you choose Train. Stopping your book reader still allows computation for others. Return to local mode to stop contributing.",
       },
       share: {
         button: "Connect to Holochain",
-        message: "Join the Velveteen network?",
-        detail: "This publishes a signed public profile. While connected, this computer can store and serve copies of expert shards through Holochain, even when training is off. Training can share signed models and expert shards that reveal earlier local learning. Chat stays on this computer.",
+        message: "Connect to share model updates?",
+        detail: "This publishes a signed public profile. While connected, this computer can store and share copies of model components through Holochain, even when training is off. Training can share signed models and components that reveal earlier local learning. Chat stays on this computer.",
       },
       local: {
         button: view.mode === "parallel" ? "Return to local mode" : "Disconnect Holochain",
         message: "Disconnect from other participants?",
-        detail: "This stops the desktop peer, its conductor and any work for other participants. Published records stay public and other participants may keep previously shared data. Local training still checks the approved book mirror.",
+        detail: "This stops your network connection and any work for other participants. Published records stay public and other participants may keep previously shared data. Private local chat uses the model saved on this computer.",
       },
     }[mode];
     const result = await dialog.showMessageBox(window, {
       type: distributed ? "warning" : "question", buttons: [prompt.button, "Cancel"],
       defaultId: 1, cancelId: 1, title: name, message: prompt.message,
-      detail: prompt.detail + "\n\nSwitching closes this conversation and stops your current training. Your saved models and history are kept. Your own training stays off until you start it.",
+      detail: prompt.detail + "\n\nSwitching closes this conversation and stops your current training. Your saved models and history are kept."
+        + (distributed ? "" : " Your own training stays off until you start it."),
     });
     if (result.response === 0 && !closing && view.state === "ready") {
       loading({ state: "starting", mode, message: "Saving your workspace…" });
@@ -196,8 +198,8 @@ function start() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
     { label: "Workspace", submenu: [
+      { label: "Online chat · Distributed model…", click: () => switchMode("parallel") },
       { label: "Connect to Holochain…", click: () => switchMode("share") },
-      { label: "Distributed model…", click: () => switchMode("parallel") },
       { label: "Disconnect Holochain…", click: () => switchMode("local") },
       { type: "separator" }, { role: "quit" },
     ] },

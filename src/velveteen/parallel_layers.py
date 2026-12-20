@@ -1,11 +1,13 @@
 """One independently stored and trainable stage of the Velveteen decoder."""
 from __future__ import annotations
 
+from array import array
 from contextlib import ExitStack
 import hashlib
 import json
 import math
 from pathlib import Path
+import sys
 
 import torch
 from safetensors import SafetensorError, safe_open
@@ -158,6 +160,33 @@ def identity_block(config: ModelConfig, stage: int, seed: int) -> bytes:
     for name in ("attention.output", "feed_forward.down"):
         for field in ("weight", "bias"):
             tensors[f"blocks.{stage-1}.{name}.{field}"].zero_()
+    return _dump(tensors, config, stage)
+
+
+def shared_identity_block(config: ModelConfig, stage: int, seed: int) -> bytes:
+    """Reproducible residual growth for participants validating the same signed history.
+
+    The uniform samples come from a fixed byte stream. All arithmetic on these
+    little-endian 16-bit integers is exact in float32, including the half step
+    that centers the distribution. No machine-specific normal sampler is used.
+    """
+    _checked_size(config, stage)
+    if not stage or type(seed) is not int or not 0 <= seed < 2**64:
+        raise ValueError("invalid shared growth stage or seed")
+    tensors = {}
+    for name, shape in _shapes(config, stage).items():
+        if name.endswith((".bias", "attention.output.weight", "feed_forward.down.weight")):
+            value = torch.zeros(shape, device="cpu", dtype=torch.float32)
+        elif len(shape) == 1:
+            value = torch.ones(shape, device="cpu", dtype=torch.float32)
+        else:
+            key = canonical_json(["velveteen-shared-growth-v1", seed, stage, name])
+            samples = array("h", hashlib.shake_256(key).digest(2 * math.prod(shape)))
+            if sys.byteorder == "big":
+                samples.byteswap()
+            value = torch.frombuffer(samples, dtype=torch.int16).float().view(shape)
+            value.add_(0.5).mul_(2**-20)
+        tensors[name] = value
     return _dump(tensors, config, stage)
 
 

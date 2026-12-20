@@ -19,20 +19,30 @@
   border: 1.5px solid #6558c6;
   background: radial-gradient(circle, #6558c6 0 2px, transparent 2.5px);
 }
+#desktop-parallel {
+  margin: 0 0 9px;
+  color: white;
+  background: #5944b7;
+  border-color: #5944b7;
+  font-size: 15px;
+  line-height: 1.35;
+}
+#desktop-parallel small { display: block; font-size: 12px; font-weight: 450; color: #ece9ff; }
+#desktop-parallel:hover { background: #4936a4; }
 #desktop-parallel::before {
   content: "";
   flex: 0 0 14px;
   height: 14px;
   margin-left: 1px;
   border-radius: 2px;
-  background: linear-gradient(90deg, transparent 6px, #f7f8ff 6px 8px, transparent 8px),
-              linear-gradient(transparent 6px, #f7f8ff 6px 8px, transparent 8px), #6558c6;
+  background: linear-gradient(90deg, transparent 6px, #5944b7 6px 8px, transparent 8px),
+              linear-gradient(transparent 6px, #5944b7 6px 8px, transparent 8px), white;
 }
-#desktop-mode:hover, #desktop-parallel:hover { background: #eeefff; border-color: #b6b8eb; }
+#desktop-mode:hover { background: #eeefff; border-color: #b6b8eb; }
 .desktop-hint { color: #636c84; margin: 10px 11px 0; font-size: 11px; line-height: 1.6; }
 .contribution-panel > .join-action-row:not(#learning-row), .contribution-panel > .join-help { display: none !important; }
 .sidebar-footer { color: #5e6578; }
 @media (max-width: 760px) {
-  #desktop-mode, #desktop-parallel { grid-column: 1 / -1; display: flex; justify-content: center; }
+  #desktop-mode, #desktop-parallel, .sidebar .nav-item.active { grid-column: 1 / -1; display: flex; justify-content: center; }
   .desktop-hint { display: none; }
 }

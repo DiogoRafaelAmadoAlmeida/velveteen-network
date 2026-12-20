@@ -1,8 +1,9 @@
-"""Private three-conductor model-parallel drill on the pinned synchronization hApp.
+"""Private layer-placement and shared desktop drills on the pinned synchronization hApp.
 
 Run with the staged Python, --payload pointing at the installed runtime directory
-and --kitsune pointing at the built scripts/ci/local-kitsune executable. The two
-worker processes start empty. Neither receives a path to the training run.
+and --kitsune pointing at the built scripts/ci/local-kitsune executable. The
+first drill starts two empty workers. On another private network, each desktop
+independently prepares its own starter, training corpus and disjoint holdout.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ import time
 
 from run_native_peer_exchange import LEARNING_HAPP_SHA256, stop_process, wait_for_port
 
-POOL_BUDGET = 320 * 1024  # Fits the five-block starter on one computer, but not six blocks.
+POOL_BUDGET = 384 * 1024  # Each desktop can recover the expanded model alone.
 BUDGET = 256 * 1024  # Resident parameter bytes, smaller than the complete decoder.
 LR = 0.01
 BLOCKS = 5
@@ -45,7 +46,7 @@ def synthetic_material(home):
     return dataset, tok
 
 
-def reference(home):
+def reference(home, *, compare_step=True):
     """Run before the native test in a separate process on the initiator only."""
     import torch
     from safetensors.torch import save_file
@@ -62,6 +63,8 @@ def reference(home):
     options = TrainingConfig(steps=5, batch_size=2, eval_batches=1, num_threads=1)
     result = Trainer(model, dataset, tok, home / "run", options).run()
     assert result["step"] == 5
+    if not compare_step:
+        return
     assert model.parameter_count() * 4 > BUDGET
     model.eval()
     model.zero_grad(set_to_none=True)
@@ -79,6 +82,19 @@ def reference(home):
     assert not torch.allclose(before, after)
     save_file(dict(ids=ids, targets=targets, probe=probe, before=before, after=after,
                    loss=loss.detach()), home / "reference.safetensors")
+
+
+def configure_gossip(config):
+    # Holochain's SweetConductor timings, scoped to this disposable config.
+    original = config.read_text()
+    assert original.count("  advanced:\n") == 1
+    config.write_text(original.replace("  advanced:\n", """  advanced:
+    k2Gossip:
+      initiateIntervalMs: 1000
+      initiateJitterMs: 100
+      minInitiateIntervalMs: 1000
+      roundTimeoutMs: 10000
+"""))
 
 
 @contextmanager
@@ -104,16 +120,7 @@ def conductor(home, seed, uri):
         config = sandbox / "conductor-config.yaml"
         assert (home / ".hc").read_text().splitlines() == [str(sandbox)]
         assert config.resolve() == config and config.is_file()
-        # Holochain's SweetConductor timings, scoped to this disposable config.
-        original = config.read_text()
-        assert original.count("  advanced:\n") == 1
-        config.write_text(original.replace("  advanced:\n", """  advanced:
-    k2Gossip:
-      initiateIntervalMs: 1000
-      initiateJitterMs: 100
-      minInitiateIntervalMs: 1000
-      roundTimeoutMs: 10000
-"""))
+        configure_gossip(config)
         admin = int(node.spawn(
             [tools / "holochain", "--piped", "--structured=Log", "--config-path", config],
             marker=rb"^###ADMIN_PORT:(\d{1,5})###$", secret=secret,
@@ -131,13 +138,59 @@ def conductor(home, seed, uri):
 
 
 @contextmanager
-def participant(home, admin, app, *, pool_seed=None):
+def shared_installation(home, seed, uri, *, reopen=False):
+    """Use the packaged desktop's installation and token-renewal paths unchanged."""
+    import runtime
+
+    class PrivateRuntime(runtime.Runtime):
+        def spawn(self, args, **options):
+            if "peer" in args and "run" in args:
+                raise RuntimeError("another peer service cannot share this listener")
+            if "generate" in args:
+                assert not reopen and args[args.index("--network-seed") + 1].endswith(seed)
+                assert args[-4:] == ["--bootstrap", uri, "quic", uri]
+            if "--config-path" in args:
+                config = Path(args[args.index("--config-path") + 1])
+                assert config == self.network / "local/conductor-config.yaml" and config.resolve() == config
+                if not reopen:
+                    configure_gossip(config)
+            return super().spawn(args, **options)
+
+    home.mkdir(mode=0o700, exist_ok=reopen)
+    node = PrivateRuntime(home, queue.SimpleQueue())
+    node.select_workspace(parallel=True)
+    node.env.update(HOME=str(node.data), TMPDIR=str(node.data))
+    if reopen:
+        assert node.identity.is_file() and (node.data / ".hc").is_file()
+    try:
+        node.prepare_identity()
+        old = runtime.NETWORK
+        try:
+            runtime.NETWORK = (seed, uri, uri)
+            connection = node.start_network()
+        finally:
+            runtime.NETWORK = old
+        flags = dict(zip(connection[::2], connection[1::2], strict=True))
+        assert flags["--app-token-file"] == node.network / "app.token"
+        admin, app = (int(flags[k].removeprefix("ws://127.0.0.1:")) for k in ("--admin-url", "--app-url"))
+        if not reopen:
+            subprocess.run([sys.executable, SCRIPT, "_desktop_fixture"], cwd=node.data, env=node.env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=180)
+        yield node, admin, app
+    finally:
+        children = tuple(node.children)
+        node.close()
+        assert all(child.poll() is not None for child in children), "private desktop did not stop"
+
+
+@contextmanager
+def participant(home, admin, app, *, shared=False):
     import torch
     from velveteen.holochain_bridge import HolochainClient
     from velveteen.identity import create_identity
     from velveteen.parallel_wire import Wire
     from velveteen.parallel_worker import Worker
-    from velveteen.peer_transport import register_peer_identity
+    from velveteen.peer_transport import peer_registration_status, register_peer_identity
 
     class MeasuredWire(Wire):
         def call(self, agent_id, op, meta, data=b"", **options):
@@ -155,19 +208,20 @@ def participant(home, admin, app, *, pool_seed=None):
         client = HolochainClient(admin_url=f"ws://127.0.0.1:{admin}", app_url=f"ws://127.0.0.1:{app}",
                                  token_file=home / "holochain/app.token", checkpoint_sync=True)
         stack.callback(client.close)
-        if pool_seed is None:
+        if not shared:
             create_identity(identity)
             register_peer_identity(identity_path=identity, holochain=client)
             service = Worker(home / "shards", BUDGET, allow_training=True)
         else:
-            # Reopen the same installation, signing key and profile after the first drill.
             from velveteen.parallel_pool import Pool
-            worker = Worker(home / "pool-shards", POOL_BUDGET, allow_training=True)
-            service = Pool(home / "pool", identity, worker, pool_seed, None)
+            if peer_registration_status(identity_path=identity, holochain=client)["status"] != "connected":
+                register_peer_identity(identity_path=identity, holochain=client)
+            worker = Worker(home / "shared-v2/shards", POOL_BUDGET, allow_training=True)
+            service = Pool(home, identity, worker, home / "run", home / "holdout")
         wire = MeasuredWire(client, identity, service.handle)
         wire.calls, wire.failed = Counter(), set()
         stack.callback(wire.close)
-        if pool_seed is not None:
+        if shared:
             service.connect(wire)
             stack.callback(service.close)
         wire.start()
@@ -198,52 +252,147 @@ def worker_process(installation, role="_worker"):
         assert child.poll() is not None
 
 
-def guest(home, admin, app):
-    # The desktop guest needs a compatible tokenizer, never the host's checkpoint.
-    _, tok = synthetic_material(home)
-    seed = home / "vocabulary"
-    tok.save(seed / "tokenizer.json")
-    with participant(home, admin, app, pool_seed=seed) as (pool, wire):
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
+def desktop_fixture(home):
+    from velveteen.dataset import load_prepared_dataset, prepare_dataset
+
+    reference(home, compare_step=False)
+    samples = {
+        "lesson": ("The birds return to the port. A ship sails towards the harbour.",
+                   "The gulls return to the port. A ship sails into the harbour. A sailor watches the tide."),
+        "holdout": ("The gulls return to the harbour. A ship sails into the port.",
+                    "A ship sails to the port. The gulls return as the tide turns."),
+    }
+    for name, paragraphs in samples.items():
+        raw = home / f"{name}.txt"
+        raw.write_text("\n\n".join(paragraphs))
+        prepare_dataset(raw, home / name, f"Synthetic harbour {name}", "CC0-1.0")
+    evaluation = load_prepared_dataset(home / "holdout")
+    for folder in ("dataset", "lesson"):
+        data = load_prepared_dataset(home / folder)
+        assert data.manifest["dataset_id"] != evaluation.manifest["dataset_id"]
+        assert set(data.train_documents).isdisjoint(evaluation.validation_documents)
+
+
+def settled(pool, wire, generation, peers, *, child=None, timeout=420):
+    """Drive the same membership and model checks independently on each desktop."""
+    deadline = time.monotonic() + timeout
+    report_at = 0
+    while time.monotonic() < deadline:
+        if child is not None and child.poll() is not None:
+            raise RuntimeError("other desktop stopped before synchronization")
+        pool.refresh(wire.refresh())
+        status = pool.status()
+        model = status["model"]
+        if time.monotonic() >= report_at:
+            print(json.dumps(dict(waiting_for_generation=generation, expected_peers=peers, peers=status["peers"],
+                                  synced=status["synced"], backed_up=status["backed_up"],
+                                  generation=model["generation"], layers=model["layers"],
+                                  assigned=len(model["assigned_bytes"]), warning=bool(status["warning"]))),
+                  file=sys.stderr, flush=True)
+            report_at = time.monotonic() + 30
+        if (status["peers"] == peers and status["synced"] and (peers == 1 or status["backed_up"])
+                and model["generation"] == generation and model["layers"] == BLOCKS + 1
+                and len(model["assigned_bytes"]) == peers):
+            assert all(0 < size <= POOL_BUDGET for size in model["assigned_bytes"].values())
+            assert status["agent"] == wire.agent_id
+            return model
+        time.sleep(2)
+    raise TimeoutError(f"desktop did not synchronize generation {generation} across {peers} computers")
+
+
+def verify_learning(pool, model, author):
+    """Replay the local signed chain, including the other participant's original signature."""
+    journal, tip = pool.pipe.journal, pool.pipe.tip
+    revision = journal.verify(tip)
+    assert revision["author"] == author and revision["action"] == "train"
+    assert revision["model_id"] == model["model_id"] and revision["generation"] == model["generation"]
+    parent = journal.read(revision["previous"])
+    assert parent["generation"] + 1 == revision["generation"] and parent["model_id"] != revision["model_id"]
+    assert parent["config"]["n_layers"] == revision["config"]["n_layers"] == BLOCKS + 1
+    assert revision["evidence"]["after"] < revision["evidence"]["before"]
+    return tip, revision
+
+
+def train_once(home, pool, generation):
+    result = pool.train_once(home / "lesson", lr=LR, start=0)
+    assert result["generation"] == generation and result["accepted"]
+    assert math.isfinite(result["after"]) and result["before"] - result["after"] >= 1e-6
+    return result
+
+
+def chat(pool):
+    reply = pool.post("/api/chat", {"prompt": "A ship sails into the harbour", "max_new_tokens": 3})
+    assert reply["text"] and reply["revision"] == pool.pipe.tip
+    assert reply["generation"] == pool.status()["model"]["generation"]
+    return reply["text"]
+
+
+def first_desktop(home, admin, app):
+    # Both desktops use the same Pool. Only the local button presses differ.
+    stop = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    with participant(home, admin, app, shared=True) as (pool, wire):
+        generation = pool.status()["model"]["generation"]
+        if generation == 0:
+            initial = settled(pool, wire, 0, 2)
+            wire.calls.clear()
+            train_once(home, pool, 1)
+            assert pool.status()["model"]["model_id"] != initial["model_id"]
+            assert {"shared/forward", "shared/backward"} <= {op for _, op in wire.calls}
+        else:
+            assert generation == 1, "the first desktop did not reopen its previous learning"
+            first_tip, _ = verify_learning(pool, pool.status()["model"], wire.agent_id)
+            current = settled(pool, wire, 2, 2)
+            other, = set(current["assigned_bytes"]) - {wire.agent_id}
+            _, revision = verify_learning(pool, current, other)
+            assert revision["previous"] == first_tip
+            chat(pool)
+        while not stop.wait(2):
             pool.refresh(wire.refresh())
-            if pool.role == "available" and pool.offers:
-                assert len(pool.offers) == 1
-                pool.post("/api/pool/join", {"host": pool.offers[0], "consent": True})
-            if pool.role == "joined" and wire.agent_id in pool.model["assigned_bytes"]:
-                assert pool.model["layers"] == BLOCKS + 1 and 0 < pool.worker.current_bytes <= POOL_BUDGET
-                reply = pool.post("/api/chat", {"prompt": "A ship sails into the harbour", "max_new_tokens": 3})
-                assert reply["text"] and wire.calls[pool.host, "predict"] == 3
-                return
-            time.sleep(1)
-        raise TimeoutError("guest did not discover a host and receive an assignment")
 
 
-def desktop(initiator, survivor):
-    node, admin, app = initiator
-    with participant(node.data, admin, app, pool_seed=node.data / "withheld") as (pool, wire):
-        start = pool.post("/api/pool/start", {})
-        assert start["role"] == "host" and start["model"]["layers"] == BLOCKS
-        assert set(start["model"]["assigned_bytes"]) == {wire.agent_id}
-        print("Started a solo desktop pool. Waiting for the guest to discover it.", flush=True)
-        with worker_process(survivor, "_guest") as child:
-            deadline = time.monotonic() + 240
-            while child.poll() is None and time.monotonic() < deadline:
-                # The guest releases its lease on exit. Finish this test at the
-                # joined assignment, before a later membership change.
-                if len(pool.model["assigned_bytes"]) == 1:
-                    pool.refresh(wire.refresh())
-                time.sleep(1)
-            if child.poll() is None:
-                raise TimeoutError("guest did not complete its chat")
-            assert child.returncode == 0, "guest failed its desktop checks"
-        model = pool.status()["model"]
-        assert model["layers"] == BLOCKS + 1 and model["weight_bytes"] > POOL_BUDGET
-        assert len(model["assigned_bytes"]) == 2 and max(model["assigned_bytes"].values()) <= POOL_BUDGET
-        assert any(op == "forward" for _, op in wire.calls)
-        print(json.dumps(dict(guest_chat=True, layers_before=BLOCKS, layers_after=model["layers"],
-                              pool_bytes=model["weight_bytes"], assigned=sorted(model["assigned_bytes"].values()))),
-              flush=True)
+def shared_desktops(root, uri):
+    """Train together, recover the learned decoder alone and reconnect the original identity."""
+    seed = "private-shared-decoder-" + secrets.token_hex(24)
+    first = root / "first"
+    with ExitStack() as original, ExitStack() as survivor:
+        installation = original.enter_context(shared_installation(first, seed, uri))
+        child = original.enter_context(worker_process(installation, "_desktop"))
+        print("Started the independent shared-learning drill on a new private DNA.", flush=True)
+        node, admin, app = survivor.enter_context(shared_installation(root / "second", seed, uri))
+        pool, wire = survivor.enter_context(participant(node.data, admin, app, shared=True))
+        starter = pool.status()["model"]
+        assert starter["generation"] == 0 and starter["layers"] == BLOCKS
+        shared = settled(pool, wire, 1, 2, child=child)
+        other, = set(shared["assigned_bytes"]) - {wire.agent_id}
+        assert shared["model_id"] != starter["model_id"]
+        first_tip, first_revision = verify_learning(pool, shared, other)
+        print(json.dumps(dict(generation=1, loss_before=first_revision["evidence"]["before"],
+                              loss_after=first_revision["loss"], model_bytes=shared["weight_bytes"],
+                              assigned_bytes=sorted(shared["assigned_bytes"].values()))), flush=True)
+        together = chat(pool)
+        original.close()
+        assert child.returncode == 0, "the first desktop failed its training checks"
+        print("First desktop and conductor offline. Recovering generation 1 locally.", flush=True)
+        solo = settled(pool, wire, 1, 1, timeout=180)
+        assert solo["model_id"] == shared["model_id"] and pool.pipe.tip == first_tip and chat(pool) == together
+        wire.calls.clear()
+        result = train_once(node.data, pool, 2)
+        assert not any(op in ("shared/forward", "shared/backward") for _, op in wire.calls)
+        learned = pool.status()["model"]
+        assert learned["generation"] == 2 and learned["model_id"] != solo["model_id"]
+        second_tip, revision = verify_learning(pool, learned, wire.agent_id)
+        assert revision["previous"] == first_tip
+        continuation = chat(pool)
+        print(json.dumps(dict(generation=2, loss_before=result["before"], loss_after=result["after"],
+                              recovered_layers=learned["layers"])), flush=True)
+        with shared_installation(first, seed, uri, reopen=True) as installation, \
+                worker_process(installation, "_desktop") as child:
+            final = settled(pool, wire, 2, 2, child=child)
+            assert final["model_id"] == learned["model_id"] and other in final["assigned_bytes"]
+            assert pool.pipe.tip == second_tip and chat(pool) == continuation
+        assert child.returncode == 0, "the returning desktop failed its recovery checks"
+    print("Both desktop identities converged at generation 2 and both private conductors stopped.", flush=True)
 
 
 def discover(wire, children):
@@ -364,8 +513,8 @@ def drill(root, seed, uri):
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=180)
         with conductor(root / "worker-a", seed, uri) as second:
             exercise(initiator, second, root, seed, uri)
-            desktop(initiator, second)
-    print("Verified desktop pool discovery, joining, growth and guest chat. All three conductors stopped.", flush=True)
+    print("All three layer-placement conductors stopped.", flush=True)
+    shared_desktops(root, uri)
 
 
 def main():
@@ -408,8 +557,10 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
     if sys.argv[1:] == ["_reference"]:
         reference(Path.cwd())
-    elif len(sys.argv) == 4 and sys.argv[1] == "_guest":
-        guest(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
+    elif sys.argv[1:] == ["_desktop_fixture"]:
+        desktop_fixture(Path.cwd())
+    elif len(sys.argv) == 4 and sys.argv[1] == "_desktop":
+        first_desktop(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
     elif len(sys.argv) == 4 and sys.argv[1] == "_worker":
         serve(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
     else:

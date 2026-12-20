@@ -1,5 +1,6 @@
 """Isolated API and assignment tests. Native Holochain is covered by the private drill."""
-from threading import Event, Thread
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event, Thread
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 import json
@@ -7,9 +8,12 @@ import json
 import pytest
 import torch
 
+from test_book_discovery import mirror
 from velveteen import parallel_pool
+from velveteen.book_discovery import BookDiscovery
 from velveteen.checkpoint import save_checkpoint
 from velveteen.config import ModelConfig
+from velveteen.dataset import prepare_dataset
 from velveteen.identity import create_identity
 from velveteen.model import VelveteenLM
 from velveteen.parallel_pool import Pool
@@ -23,6 +27,9 @@ class Calls:
         self.agent_id, self.instances = agent, instances
         self.calls = []
 
+    def refresh(self):
+        return dict(self.instances)
+
     def call(self, agent_id, op, meta, data=b"", *, timeout=None):
         self.calls.append((op, meta, data))
         return self.instances[agent_id].handle(self.agent_id, op, meta, data)
@@ -30,6 +37,7 @@ class Calls:
 
 @pytest.fixture
 def sessions(tmp_path):
+    torch.manual_seed(111)
     tok = ByteBPETokenizer.train(["The apple is red. " * 20], vocab_size=280)
     cfg = ModelConfig(vocab_size=tok.vocab_size, d_model=32, n_layers=3, n_heads=4, context_length=16)
     model = VelveteenLM(cfg)
@@ -37,76 +45,194 @@ def sessions(tmp_path):
     tok.save(seed / "tokenizer.json")
     save_checkpoint(seed, model, torch.optim.AdamW(model.parameters()), torch.Generator(), 0, cfg, {},
                     tok.tokenizer_id, "training", "data", {})
+    for name in ("test", "lesson", "other"):
+        path = tmp_path / (name + ".txt")
+        path.write_text(f"The red apples in our small garden grow in the rain. {name} fruit.\n\n"
+                        f"The red apples in our small garden grow in the sun. {name} trees.")
+        prepare_dataset(path, tmp_path / name, name, "CC0-1.0")
     instances = {}
+    pools = []
     for n in range(3):
         root = tmp_path / str(n)
         key = root / "identity"
         identity = create_identity(key)["agent_id"]
         w = Worker(root / "shards", MIB, allow_training=True)
-        pool = Pool(root, key, w, seed, root / "test")
+        pool = Pool(root, key, w, seed, tmp_path / "test")
         pool.connect(Calls(identity, instances))
-        instances[identity] = pool
-    yield list(instances.values())
-    for p in instances.values():
+        pools.append(pool)
+    yield pools
+    for p in pools:
         p.close()
 
 
-def test_explicit_join_guest_chat_growth_and_restart(sessions):
-    host, guest, other = sessions
+def online(*pools):
+    network = pools[0].wire.instances
+    network.clear()
+    network.update({p.pipe.owner: p for p in pools})
+    for _ in range(2):
+        for p in pools:
+            p.refresh(network)
+
+
+def restart(p):
+    worker = Worker(p.worker.root, p.worker.budget, allow_training=True)
+    again = Pool(p.root.parent, p.identity, worker, p.seed, p.evaluation)
+    again.connect(Calls(p.pipe.owner, p.wire.instances))
+    return again
+
+
+CHAT = {"prompt": "One public apple", "max_new_tokens": 2}
+
+
+def test_automatic_growth_convergence_and_online_chat(sessions):
+    a, b, c = sessions
     for p in sessions:
-        assert p.status()["job"] == {"status": "idle"} and p.role == "available"
+        assert p.status()["job"] == {"status": "idle"} and p.status()["synced"]
+        assert "role" not in p.status() and "owner" not in p.model
+        for path in ("start", "join", "leave", "grow", "rollback"):
+            with pytest.raises(ValueError):
+                p.post("/api/pool/" + path, {"confirm": True})
+    assert a.pipe.tip == b.pipe.tip == c.pipe.tip
     with pytest.raises(ValueError):
-        host.post("/api/pool/start", {"memory_mib": -1})
-    first = host.post("/api/pool/start", {"memory_mib": 128})["model"]
-    guest.refresh(guest.wire.instances)
-    assert guest.offers == [host.host]
+        a.post("/api/pool/memory", {"memory_mib": -1})
+    a.post("/api/pool/memory", {"memory_mib": 128})
+    b.post("/api/pool/memory", {"memory_mib": 256})
+    online(a, b)
+    assert a.model == b.model and a.model["layers"] == 4
+    assert a.model["capacity_bytes"] == 384*MIB
+    for p in (a, b):
+        assert p.status()["backed_up"] and p.status()["synced"] and not p.status()["readers"]
+        assert p.worker.current_bytes < p.model["weight_bytes"]
+        assert 0 < p.model["assigned_bytes"][p.pipe.owner] < p.model["weight_bytes"]
+        assert all(p.worker.read(p.pipe.space, d) for d in p.pipe.state["digests"])
+    assert a.post("/api/chat", CHAT) == b.post("/api/chat", CHAT)
+    assert any(op == "shared/forward" for op, _, _ in b.wire.calls)
+    assert all(CHAT["prompt"].encode() not in data and "prompt" not in meta
+               for _, meta, data in b.wire.calls)
+    online(a, b, c)
+    assert a.model == b.model == c.model and a.model["layers"] == 5
+    assert all(len(row) >= 2 for row in a.model["placements"])
+    online(c, b)
+    assert b.model == c.model and c.model["layers"] == 5
+    online(a, b, c)
+    assert a.model == b.model == c.model and a.model["layers"] == 5
+    assert restart(a).worker.budget == 128*MIB
+
+
+def test_chat_fetches_latest_before_the_next_heartbeat_and_preserves_history(sessions, tmp_path):
+    a, b, c = sessions
+    online(a, b)
+    original = b.pipe.tip
+    result = a.train_once(tmp_path / "lesson")
+    assert result["accepted"] and result["generation"] == 1 and b.pipe.tip == original
+    assert a.pipe.journal.read(a.pipe.tip)["previous"] == original
+    reply = b.post("/api/chat", CHAT)
+    assert reply["revision"] == a.pipe.tip and reply["generation"] == 1 and reply["peers"] == 2
+    assert b.pipe.journal.verify(reply["revision"])["author"] == a.pipe.owner
+    online(b)
+    assert b.status()["peers"] == 1 and not b.status()["backed_up"]
+    assert b.post("/api/chat", CHAT) == dict(reply, peers=1)
+    assert b.train_once(tmp_path / "lesson")["generation"] == 2
+    new = b.pipe.tip
+    assert b.pipe.journal.read(new)["previous"] == reply["revision"]
+    online(a, b, c)
+    assert a.model == b.model == c.model and c.model["generation"] == 2
+    assert c.pipe.journal.read(new)["author"] == b.pipe.owner
+    assert c.pipe.journal.read(c.pipe.tip)["previous"] == new
+
+
+def test_disappearing_author_before_poll_and_restarting_receiver(sessions, tmp_path):
+    a, b, _ = sessions
+    online(a, b)
+    a.train_once(tmp_path / "lesson")
+    assert b.pipe.tip != a.pipe.tip
+    b = restart(b)
+    online(b)
+    assert b.pipe.tip == a.pipe.tip
+    assert b.status()["synced"] and b.model["generation"] == 1
+    assert b.job["status"] == "idle" and b.post("/api/chat", CHAT)["peers"] == 1
+
+
+def test_partition_chooses_best_verified_branch_and_keeps_both(sessions, tmp_path):
+    from velveteen.shared_history import rank
+    a, b, _ = sessions
+    for p, lr in [(a, .01), (b, .02)]:
+        online(p)
+        assert p.train_once(tmp_path / "lesson", lr=lr)["accepted"]
+    tips = {p.pipe.tip for p in (a, b)}
+    best = min((a, b), key=lambda p: rank(p.pipe.tip, p.pipe.state)).pipe.tip
+    assert len(tips) == 2
+    online(a, b)
+    assert a.pipe.tip == b.pipe.tip
+    assert a.pipe.journal.read(a.pipe.tip)["previous"] == best
+    for tip in tips:
+        assert any(p.pipe.journal.read(tip)["generation"] == 1 for p in (a, b) if p.pipe.journal._path(tip).exists())
+
+
+def test_simultaneous_learners_can_both_sign_and_converge(sessions, tmp_path, monkeypatch):
+    a, b, _ = sessions
+    online(a, b)
+    parent = a.pipe.tip
+    barrier = Barrier(2, timeout=30)
+    for peer in (a, b):
+        commit = peer.pipe._commit
+
+        def concurrent(state, action, original=commit, **evidence):
+            if action == "train":
+                barrier.wait()
+            return original(state, action, **evidence)
+
+        monkeypatch.setattr(peer.pipe, "_commit", concurrent)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        jobs = [threads.submit(p.train_once, tmp_path / "lesson", lr=lr) for p, lr in [(a, .01), (b, .02)]]
+        assert all(job.result(timeout=60)["accepted"] for job in jobs)
+    assert a.pipe.tip != b.pipe.tip
+    for p in (a, b):
+        assert p.pipe.state["previous"] == parent and p.pipe.state["author"] == p.pipe.owner
+        assert not p.worker.tapes
+    winner = min((a, b), key=lambda p: p.pipe.state["loss"]).pipe.tip
+    online(a, b)
+    assert a.pipe.tip == b.pipe.tip == winner
+
+
+def test_unverified_values_and_missing_shards_cannot_replace_the_model(sessions, tmp_path, monkeypatch):
+    a, b, _ = sessions
+    online(a, b)
+    saved = b.pipe.tip
+    a.train_once(tmp_path / "lesson")
+    with monkeypatch.context() as m:
+        m.setattr(b.pipe, "_measure", lambda state: 999.)
+        b.refresh(b.wire.refresh())
+    assert b.pipe.tip == saved and b.status()["warning"]
+    b.pipe._score = None
+    d = a.pipe.state["digests"][-1]
+    b.worker._path(b.pipe.space, d).unlink()
+    online(b)
+    assert b.pipe.tip == saved and b.status()["warning"]
+    online(a, b)
+    assert b.pipe.tip == a.pipe.tip
+
+
+def test_incompatible_or_stale_peers_cannot_request_computation_or_downloads(sessions):
+    a, b, c = sessions
+    online(a, b)
+    for op in ("capacity", "join", "offer", "shared/forward", "shared/record", "shared/backup"):
+        with pytest.raises(ValueError):
+            a.handle(c.pipe.owner, op, {"genesis": a.pipe.space})
     with pytest.raises(ValueError):
-        guest.post("/api/pool/join", {"host": host.host})
-    join = dict(host=host.host, consent=True, memory_mib=256)
-    guest.post("/api/pool/join", join)
-    assert guest.worker.budget == 256*MIB
+        a.handle(c.pipe.owner, "shared/status", dict(c._hello(), genesis=c.pipe.owner))
     with pytest.raises(ValueError):
-        guest.handle(other.pipe.owner, "capacity", {})
-    host.refresh(host.wire.instances)
-    guest.refresh(guest.wire.instances)
-    assert guest.model == host.model
-    assert host.model["layers"] == first["layers"] + 1
-    assert set(host.model["assigned_bytes"]) == {host.host, guest.pipe.owner}
-    assert host.model["capacity_bytes"] == 384*MIB
-    assert guest.worker.current_bytes < host.model["weight_bytes"]
-    assert not guest.pipe.path.exists() and not other.worker.used
+        a.handle(b.pipe.owner, "shared/training", b._hello())
+    assert a.job["status"] == "idle"
+    a.online[b.pipe.owner] = (0, b._hello())
     with pytest.raises(ValueError):
-        host.handle(other.pipe.owner, "head", {"model_id": host.model["model_id"]})
-    request = {"prompt": "One public apple", "max_new_tokens": 2}
-    assert guest.post("/api/chat", request) == host.post("/api/chat", request)
-    assert any(op == "predict" for op, _, _ in guest.wire.calls)
-    assert all(request["prompt"].encode() not in data and "prompt" not in meta
-               for _, meta, data in guest.wire.calls)
-    with pytest.raises(ValueError):
-        guest.post("/api/training", {"confirm_train": True, "confirm_internet": True})
-    # A saved placement never grants permission to exchange fresh activations.
-    host.pipe.wire.members[guest.pipe.owner] = 0
-    before = len(host.wire.calls)
-    with pytest.raises(RuntimeError, match="stage"):
-        host.post("/api/chat", request)
-    assert len(host.wire.calls) == before
-    guest.refresh(guest.wire.instances)
-    assert guest.pipe.owner in host.pipe.wire.refresh()
-    for p in (guest, host):
-        p.post("/api/pool/leave", {"confirm": True})
-        assert p.worker.current_bytes == 0 and p.role == "available"
-        assert guest.pipe.owner not in host.pipe.wire.refresh()
-    previous = host.post("/api/pool/start", {})["model"]
-    assert previous["layers"] == first["layers"] + 1
-    again = Pool(host.pipe.root.parent, host.identity, host.worker, host.seed, host.evaluation)
-    assert again.role == "host" and again.worker.budget == 128*MIB
-    assert again.model["model_id"] == previous["model_id"]
-    assert again.job == {"status": "idle"}
+        a.handle(b.pipe.owner, "shared/capacity", b._hello())
 
 
 def test_training_consent_and_cancellation(sessions, monkeypatch):
-    host, *_ = sessions
-    model = host.post("/api/pool/start", {})["model"]
+    host, guest, _ = sessions
+    online(host, guest)
+    model = host.model
     for body in ({}, {"confirm_train": True}, {"confirm_internet": True}):
         with pytest.raises(ValueError):
             host.post("/api/training", body)
@@ -119,6 +245,8 @@ def test_training_consent_and_cancellation(sessions, monkeypatch):
     monkeypatch.setattr(parallel_pool, "train", train)
     job = host.post("/api/training", {"confirm_train": True, "confirm_internet": True})
     assert ready.wait(timeout=3)
+    guest.refresh(guest.wire.refresh())
+    assert guest.status()["readers"] == 1 and guest.job["status"] == "idle"
     with pytest.raises(ValueError):
         host.post("/api/training/stop", {"job_id": "wrong"})
     with pytest.raises(ValueError):
@@ -126,8 +254,41 @@ def test_training_consent_and_cancellation(sessions, monkeypatch):
     host.post("/api/training/stop", {"job_id": job["id"]})
     host.training_thread.join(3)
     assert host.job["status"] == "cancelled" and host.model == model
-    assert host.post("/api/pool/grow", {"confirm": True})["model"]["layers"] == model["layers"] + 1
-    assert host.post("/api/pool/rollback", {"confirm": True})["model"]["model_id"] == model["model_id"]
+
+
+def test_real_reader_only_contacts_mirror_on_the_computer_that_pressed_train(sessions, mirror, monkeypatch):
+    a, b, _ = sessions
+    online(a, b)
+    a.post("/api/chat", CHAT)
+    mirror.index.assert_not_called()
+    mirror.fetch.assert_not_called()
+    finished = BookDiscovery.complete
+
+    def one_lesson(books):
+        finished(books)
+        b.cancel.set()
+
+    monkeypatch.setattr(BookDiscovery, "complete", one_lesson)
+    b.post("/api/training", {"confirm_train": True, "confirm_internet": True})
+    b.training_thread.join(45)
+    assert b.job["status"] == "cancelled" and b.job["progress"]["status"] == "completed"
+    assert b.job["progress"]["provenance"]["book"]["source_id"] == "pg-book-123"
+    assert mirror.fetch.call_count == 1 and b.pipe.root in mirror.fetch.call_args.args[1].parents
+    assert (b.pipe.root / "books.sqlite3").is_file()
+    assert not (a.pipe.root / "books.sqlite3").exists() and a.job["status"] == "idle"
+    assert restart(b).status()["readers"] == 0
+
+
+def test_new_tied_host_fetches_a_trained_head_before_install(sessions, tmp_path):
+    a, b, _ = sessions
+    online(a)
+    assert a.train_once(tmp_path / "lesson")["accepted"]
+    b.worker.budget *= 2
+    assert not b.worker._path(b.pipe.space, a.pipe.state["digests"][0]).exists()
+    b.wire.instances[b.pipe.owner] = b
+    b.refresh(b.wire.refresh())
+    assert b.model["placements"][0] == [b.pipe.owner]
+    assert b.model["generation"] == 1 and b.model["previous"] == a.pipe.tip
 
 
 def test_loopback_only_and_no_static_traversal(sessions):
@@ -147,7 +308,7 @@ def test_loopback_only_and_no_static_traversal(sessions):
                     urlopen(Request(base + path, headers=headers), timeout=5)
                 assert err.value.code == expected
             for origin in ("https://example.invalid", base):
-                req = Request(base + "/api/pool/start", headers={"Content-Type": "application/json",
+                req = Request(base + "/api/pool/refresh", headers={"Content-Type": "application/json",
                               "Origin": origin}, data=b"{}")
                 if origin != base:
                     with pytest.raises(HTTPError) as err:
@@ -155,25 +316,21 @@ def test_loopback_only_and_no_static_traversal(sessions):
                     assert err.value.code == 403
                 else:
                     with urlopen(req, timeout=10) as reply:
-                        assert json.loads(reply.read())["role"] == "host"
+                        assert json.loads(reply.read())["synced"]
         finally:
             server.shutdown()
             thread.join(3)
 
 
-def test_solo_restart_finishes_placement_before_first_chat(sessions, monkeypatch):
+def test_solo_restart_and_isolation_from_previous_workspace(sessions):
     first = sessions[0]
-    saved = first.post("/api/pool/start", {})["model"]
-    fresh_worker = Worker(first.worker.root, first.worker.budget, allow_training=True)
-    again = Pool(first.pipe.root.parent, first.identity, fresh_worker, first.seed, first.evaluation)
-    assert again.model["capacity_bytes"] == first.worker.budget
-    assert fresh_worker.current_bytes == saved["weight_bytes"]
-    assert again.model["model_id"] == saved["model_id"]
-    assert again.pipe.tip == first.pipe.tip
-    again.connect(first.wire)
-    def unexpected():
-        pytest.fail("the first heartbeat competes with chat for a solo placement")
-    monkeypatch.setattr(again.pipe, "rebalance", unexpected)
-    again.refresh(first.wire.instances)
-    assert isinstance(again.post("/api/chat", {"prompt": "Hello", "max_new_tokens": 2})["text"], str)
+    saved = first.model
+    legacy = first.root.parent / "session/head.json"
+    legacy.parent.mkdir()
+    legacy.write_text("untouched")
+    again = restart(first)
+    assert again.model == saved and again.pipe.tip == first.pipe.tip
+    assert again.worker.current_bytes == saved["weight_bytes"]
+    assert isinstance(again.post("/api/chat", CHAT)["text"], str)
+    assert legacy.read_text() == "untouched"
     again.close()

@@ -87,17 +87,23 @@ def parallel_trial(child, events, data, preserved, previous_web, previous_app):
         for port in (previous_web, previous_app):
             assert port in (web, app_port) or not listening(port)
         assert (root / ".hc").read_text().splitlines() == [str((network / "local").resolve())]
-        if not attempt:
-            assert runtime.api(web, "/api/pool/start", {}, timeout=180)
-        model = runtime.api(web, "/api/pool", timeout=30)["model"]
+        # No setup action or automatic book reader, including on restart.
+        state = runtime.api(web, "/api/pool", timeout=30)
+        assert state["connected"] and state["peers"] == 1 and state["readers"] == 0
+        assert state["job"]["status"] == "idle"
+        assert not any(root.rglob("books.sqlite3"))
+        model = state["model"]
         assert model["generation"] == 0 and len(model["placements"]) > 1
         assert all(len(row) == 1 for row in model["placements"])
-        assert len({row[0] for row in model["placements"]}) == 1
+        assert {row[0] for row in model["placements"]} == {state["agent"]}
         assert model["capacity_bytes"] >= model["weight_bytes"], "solo placement not ready"
         reply = runtime.api(web, "/api/chat", request, timeout=60)
         # A valid first token can be end-of-sequence. Never print chat text.
         assert isinstance(reply.get("text"), str), f"distributed chat unavailable on launch {attempt + 1}"
-        print(f"Distributed chat passed on launch {attempt + 1}.", flush=True)
+        assert reply["generation"] == model["generation"] and reply["revision"] and reply["peers"] == 1
+        assert runtime.api(web, "/api/training")["job"]["status"] == "idle"
+        assert not any(root.rglob("books.sqlite3"))
+        print(f"Shared model chat with one computer passed on launch {attempt + 1}.", flush=True)
         token = network / "app.token"
         assert all(file.stat().st_mode & 0o077 == 0 for file in [token, *protected])
         assert all(file.read_bytes() == contents for file, contents in original.items())

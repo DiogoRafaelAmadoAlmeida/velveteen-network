@@ -215,7 +215,8 @@ def execute(args, parser):
     serving = args.parallel_action == "worker"
     allowed = None if desktop else (args.owner if serving else [owner])
     args.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    worker = Worker(args.root / "shards", args.memory_mib * MIB, allow_training=args.allow_training, allowed=allowed)
+    store = args.root / "shared-v2" if desktop else args.root
+    worker = Worker(store / "shards", args.memory_mib * MIB, allow_training=args.allow_training, allowed=allowed)
     stop = threading.Event()
 
     def interrupt(*_):

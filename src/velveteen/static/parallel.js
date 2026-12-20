@@ -1,197 +1,221 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const show = (id, yes) => { $(id).hidden = !yes; };
-const write = (id, value) => { $(id).textContent = value; };
-const short = id => id.slice(7, 17) + "…" + id.slice(-4);
-const size = n => n < 1048576 ? (n / 1024).toFixed(1) + " KiB" : (n / 1048576).toFixed(1) + " MiB";
-const post = body => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const make = (name, value) => {
+function write(id, value) {
+  const item = $(id);
+  if (item.textContent !== String(value)) item.textContent = value;
+}
+function make(name, value) {
   const item = document.createElement(name);
   if (value !== undefined) item.textContent = value;
   return item;
-};
-let current, busy = "", error = "", offersKey = "", mapKey = "";
+}
+const MiB = 1024 * 1024;
+function size(bytes) {
+  if (!bytes) return "0 B";
+  if (bytes < MiB) return (bytes / 1024).toFixed(1) + " KiB";
+  if (bytes < 1024 * MiB) return +(bytes / MiB).toFixed(1) + " MiB";
+  return +(bytes / MiB / 1024).toFixed(2) + " GiB";
+}
+const post = body => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 async function json(response) {
   const value = await response.json();
   if (!response.ok) throw new Error(value.error?.message || "The action could not finish.");
   return value;
 }
-function confirmAction(title, text, label) {
-  const dialog = $("consent");
-  write("question", title);
-  write("detail", text);
-  write("confirm", label);
-  dialog.returnValue = "";
-  return new Promise(resolve => {
-    dialog.onclose = () => resolve(dialog.returnValue === "yes");
-    dialog.showModal();
-  });
-}
-function notice() {
-  const problem = error || current?.warning;
-  write("warning", problem || "");
-  show("warning", problem);
-  const action = busy || current?.activity;
-  write("busy", action ? action + "…" : "");
-  show("busy", action);
-}
+
+let current, busy = "", error = "", mapKey = "", selected = false, stopping = false;
+let latest = 0, unavailable = false;
 async function refresh() {
+  // A poll started before a change must not overwrite the new state.
+  const ticket = ++latest;
   try {
-    current = await json(await fetch("/api/pool"));
-    render(current);
+    const state = await json(await fetch("/api/pool", { signal: AbortSignal.timeout(15000) }));
+    if (ticket !== latest) return;
+    current = state;
+    unavailable = false;
+    render();
   } catch {
-    write("warning", "Waiting for the desktop service to reconnect…");
-    show("warning", true);
+    if (ticket !== latest) return;
+    unavailable = true;
+    write("connection", "Reconnecting…");
+    $("connection").classList.remove("ready");
+    controls();
   }
 }
 async function run(label, action) {
-  if (busy) return;
+  if (!current || unavailable || busy) return;
   busy = label;
   error = "";
-  render(current);
+  controls();
   try { await action(); }
   catch (e) { error = e.message; }
-  finally { busy = ""; await refresh(); }
-}
-function offers(ids) {
-  if (offersKey === ids.join()) return;
-  offersKey = ids.join();
-  $("offers").replaceChildren();
-  for (const host of ids) {
-    const row = make("div");
-    const id = make("p", host);
-    id.className = "hash";
-    const button = make("button", "Join session");
-    button.onclick = async () => {
-      if (await confirmAction("Join this computer?", host + " will be able to send model weights and run computations here, including training. Other participants may infer your prompts. Leaving stops computation but keeps saved shards.", "Join session")) {
-        run("Joining session", async () => json(await fetch("/api/pool/join", post({ host, consent: true, memory_mib: Number($("memory").value) }))));
-      }
-    };
-    row.append(id, button);
-    $("offers").append(row);
+  finally {
+    await refresh();
+    busy = "";
+    controls();
   }
 }
+
 function topology(model, agent) {
-  const key = JSON.stringify(model);
-  if (key === mapKey) return;
+  const key = JSON.stringify([model.placements, model.assigned_bytes, agent]);
+  if (mapKey === key) return;
   mapKey = key;
-  write("generation", "Generation " + model.generation);
-  write("computers", Object.keys(model.assigned_bytes).length);
-  write("layers", model.layers);
-  write("weights", size(model.weight_bytes));
-  write("replicas", size(model.replica_bytes));
-  write("capacity", size(model.capacity_bytes));
-  write("model-id", "Model " + model.model_id);
-  $("map").replaceChildren();
-  for (const [peer, bytes] of Object.entries(model.assigned_bytes)) {
+  const nodes = new Map(Object.entries(model.assigned_bytes).map(([id, bytes]) =>
+    [id, { bytes, layers: [], copies: [] }]));
+  model.placements.forEach((holders, i) => {
+    holders.forEach((id, rank) => {
+      const node = nodes.get(id);
+      if (node) (rank ? node.copies : node.layers).push(i ? "L" + i : "Input + output");
+    });
+  });
+  const map = $("map");
+  map.replaceChildren();
+  if (!nodes.size) map.append(make("p", "Waiting for layer assignments…"));
+  for (const [peer, node] of nodes) {
     const machine = make("div");
     machine.className = "machine";
-    const name = make("strong", (agent === peer ? "This computer" : short(peer)) + (peer === model.owner ? " · Starter" : ""));
+    const name = make("strong", peer === agent ? "This computer" : peer.slice(7, 17) + "…" + peer.slice(-4));
     name.title = peer;
     const blocks = make("div");
-    model.placements.forEach((holders, i) => {
-      const index = holders.indexOf(peer);
-      if (index < 0) return;
-      const chip = make("span", (i ? "L" + i : "Embedding + output") + (index ? " · copy" : ""));
-      if (index) chip.className = "backup";
-      blocks.append(chip);
-    });
-    machine.append(name, blocks, make("b", size(bytes)));
-    $("map").append(machine);
+    if (node.layers.length) blocks.append(make("span", node.layers.join(", ")));
+    if (node.copies.length) {
+      const copies = make("span", "Replicas · " + node.copies.join(", "));
+      copies.className = "replicas";
+      blocks.append(copies);
+    }
+    machine.append(name, blocks, make("b", size(node.bytes)));
+    map.append(machine);
   }
 }
 function progress(job) {
-  const p = job.progress || {};
   if (job.error) return "Training paused. " + job.error;
-  if (job.status === "cancelled") return "Training stopped. Your last saved model is ready.";
+  if (job.status === "failed") return "This computer’s reader stopped unexpectedly. Choose Train to try again.";
+  if (job.status === "stopping" || stopping) return "Stopping after the current operation…";
   if (job.status !== "running") return "";
-  const n = (p.completed || 0) + " attempts completed. ";
-  if (p.status === "evaluating") return n + "Checking held-out text " + p.phase + " the update · " + p.window + " of " + p.windows;
-  if (p.status === "training") return n + "Learning from " + p.title;
-  if (p.status === "completed") return n + (p.accepted ? "Saved the improvement." : "Kept the previous model.");
-  return "Finding the next eligible book…" + (p.title ? " " + p.title : "");
+  const p = job.progress || {};
+  if (p.status === "evaluating") return "Checking held-out text " + p.phase + " the update · " + p.window + " of " + p.windows;
+  if (p.status === "training") return "Learning from " + p.title;
+  if (p.status === "completed") return p.accepted ? "Saved the improvement." : "Kept the previous model.";
+  if (p.status === "downloaded") return "Downloaded " + p.title;
+  return p.warning || p.title || "Finding the next eligible book…";
 }
-function render(s) {
-  const host = s.role === "host", active = Boolean(s.model);
-  const training = ["running", "stopping"].includes(s.job.status);
-  write("identity", s.agent);
-  write("subtitle", !active ? "Start on this computer or contribute to a session." : host ?
-    "You started this session. Other computers can join through Holochain." :
-    "Joined " + short(s.host) + " · Your computer can run training and inference.");
-  write("resources", "This computer · " + size(s.resident) + " of " + size(s.budget) + " cached weights · " +
-    size(s.storage) + " of " + size(s.storage_limit) + " shard storage");
-  show("lobby", !active);
-  show("allowance", !active);
-  show("leave", active);
-  $("leave").disabled = training || Boolean(busy);
-  if (!active && s.saved) {
-    write("start", "Resume my model");
-    write("start-title", "Resume your model");
-    write("start-detail", "Continue your saved session with its existing weights and growth history. Previously assigned computers may need to rejoin. Anyone on this network can join a hosted session.");
-  }
-  if (!active && !$("memory").dataset.ready) {
-    $("memory").dataset.ready = "true";
-    $("memory").value = String(s.budget / 1048576);
-    if (!$("memory").value) $("memory").value = "64";
-    allowance();
-  }
-  show("session", active);
-  if (active) {
-    topology(s.model, s.agent);
-    show("changes", host);
-    show("train", host && !training);
-    show("stop", host && training);
-    write("learn-title", host ? training ? "Training in progress" : "Train Velveteen" : "Contributing capacity");
-    write("learn-detail", host ? "Discover books online and train across the assigned layers. Each update must improve the score on held-out text. Closing this workspace stops training." :
-      "The starter controls book discovery and training. Your assigned layers participate automatically. Returning to local mode disconnects this computer.");
-    write("progress", host ? progress(s.job) : s.model.assigned_bytes[s.agent] ? "" : "Waiting for a layer assignment…");
-    for (const b of $("changes").querySelectorAll("button")) b.disabled = training || Boolean(busy);
-  } else offers(s.offers);
-  for (const id of ["start", "send", "train"]) $(id).disabled = Boolean(busy);
-  notice();
+function controls() {
+  const problem = unavailable ? "Waiting for the desktop service to reconnect…" : error || current?.warning;
+  write("warning", problem || "");
+  show("warning", problem);
+  const training = ["running", "stopping"].includes(current?.job.status);
+  const inactive = !current || unavailable;
+  const locked = inactive || Boolean(busy);
+  show("train", !training);
+  show("stop", training);
+  $("train").disabled = locked;
+  $("stop").disabled = inactive || stopping || current?.job.status === "stopping";
+  $("refresh").disabled = locked;
+  $("send").disabled = locked || !$("prompt").value.trim();
+  $("memory").disabled = locked || training;
+  $("apply").disabled = locked || training || Number($("memory").value) * MiB === current?.budget;
+  write("allowance-detail", training ? "Stop training on this computer to change the memory limit." :
+    "This limit covers cached weights. Computation needs additional RAM.");
+  write("activity", busy || current?.activity || "");
+  write("chat-status", busy === "Generating a reply…" ? busy : "");
 }
-function allowance() {
-  const space = Math.max(1, Number($("memory").value) / 512);
-  write("allowance-detail", "Up to " + space + " GiB on disk for saved shards. Computation needs additional RAM.");
+function render() {
+  const { model, agent, job, synced, connected, readers } = current;
+  const online = connected && current.peers > 1;
+  const placed = model.placements.every(row => row.length);
+  const route = online ? "Online" : "Solo · Local fallback";
+  write("connection", !connected ? "Offline" : !synced ? "Synchronizing…" : route);
+  $("connection").classList.toggle("ready", online && synced && placed);
+  if (!placed) write("route", "Waiting for enough memory and a valid copy of every layer.");
+  else write("route", online ?
+    "Other computers are online. Each prompt runs independently on one shared revision." :
+    "No other computers are visible yet. Chat can use the shared model saved here while discovery continues.");
+  write("identity", agent);
+  write("computers", current.peers);
+  write("readers", readers + (readers === 1 ? " reader" : " readers"));
+  write("generation", model.generation);
+  write("layers", model.layers);
+  write("weights", size(model.weight_bytes));
+  write("replicas", placed ? size(model.replica_bytes) : "—");
+  write("capacity", size(model.capacity_bytes));
+  write("model-id", model.model_id);
+  write("revision", model.revision);
+  write("peak", "Growth peak " + model.growth_peak);
+  topology(model, agent);
+  if (!selected) $("memory").value = String(current.budget / MiB);
+  write("resident", size(current.resident) + " of " + size(current.budget));
+  write("storage", size(current.storage) + " of " + size(current.storage_limit));
+  write("backup", current.backed_up ? "Redundant copies" : "Limited redundancy");
+  write("reader", ["running", "stopping"].includes(job.status) ?
+    "This computer’s book reader is active." : "Select Train to download public books on this computer.");
+  write("progress", progress(job));
+  controls();
 }
-$("memory").onchange = allowance;
-$("start").onclick = () => run("Opening the model", async () => json(await fetch("/api/pool/start", post({ memory_mib: Number($("memory").value) }))));
-$("leave").onclick = async () => {
-  if (await confirmAction("Change session?", "This computer will stop serving the current model. Other computers may need your layers to continue. Shards and history stay on disk.", "Change session")) {
-    $("chat").replaceChildren();
-    $("prompt").value = "";
-    run("Leaving the session", async () => json(await fetch("/api/pool/leave", post({ confirm: true }))));
-  }
+
+$("memory").onchange = () => {
+  selected = Number($("memory").value) * MiB !== current.budget;
+  controls();
 };
-$("refresh").onclick = () => run("Checking assignments", async () => json(await fetch("/api/pool/refresh", post({}))));
-$("grow").onclick = async () => {
-  if (await confirmAction("Add a layer?", "Existing weights and initial predictions are preserved. More layers need more memory, storage and time for each response.", "Add layer"))
-    run("Adding a layer", async () => json(await fetch("/api/pool/grow", post({ confirm: true }))));
-};
-$("rollback").onclick = async () => {
-  if (await confirmAction("Restore the prior model?", "Return to the previous distinct weights and depth. This creates a signed revision and keeps the existing history.", "Restore"))
-    run("Restoring a revision", async () => json(await fetch("/api/pool/rollback", post({ confirm: true }))));
-};
-$("train").onclick = async () => {
-  if (await confirmAction("Learn from online books?", "Velveteen will repeatedly download eligible public books and run distributed training. Weights, training activations and gradients will be shared through Holochain. Chat is excluded. Stop at any time.", "Start training"))
-    run("Starting training", async () => json(await fetch("/api/training", post({ confirm_train: true, confirm_internet: true }))));
-};
-$("stop").onclick = async () => {
-  try {
-    await json(await fetch("/api/training/stop", post({ job_id: current.job.id })));
-    write("progress", "Stopping after the current operation…");
-  } catch (e) { error = e.message; notice(); }
-};
-$("composer").onsubmit = event => {
+$("allowance").onsubmit = event => {
   event.preventDefault();
-  const prompt = $("prompt").value.trim();
-  if (!prompt || busy) return;
-  run("Generating a reply", async () => {
-    const reply = await json(await fetch("/api/chat", post({ prompt, max_new_tokens: 16 })));
-    $("chat").append(make("p", "You · " + prompt), make("p", "Velveteen · " + (reply.text || "The model ended the reply immediately.")));
-    $("chat").scrollTop = $("chat").scrollHeight;
-    $("prompt").value = "";
+  if ($("apply").disabled) return;
+  const memory_mib = Number($("memory").value);
+  run("Updating weight memory…", async () => {
+    await json(await fetch("/api/pool/memory", post({ memory_mib })));
+    selected = false;
   });
 };
+$("refresh").onclick = () => run("Checking layer placement…", async () => json(await fetch("/api/pool/refresh", post({}))));
+$("train").onclick = () => {
+  const dialog = $("consent");
+  dialog.returnValue = "";
+  dialog.showModal();
+};
+$("consent").onclose = () => {
+  if ($("consent").returnValue === "yes" && !$("train").hidden && !$("train").disabled)
+    run("Starting the book reader…", async () => json(await fetch("/api/training", post({ confirm_train: true, confirm_internet: true }))));
+};
+// Stopping a local reader must remain possible while another action is pending.
+$("stop").onclick = async () => {
+  if (stopping) return;
+  stopping = true;
+  error = "";
+  render();
+  try { await json(await fetch("/api/training/stop", post({ job_id: current.job.id }))); }
+  catch (e) { error = e.message; }
+  finally { stopping = false; await refresh(); controls(); }
+};
+function message(author, text, reply) {
+  const article = make("div");
+  article.className = reply ? "message answer" : "message";
+  article.append(make("strong", author), make("p", text));
+  if (reply) {
+    const source = reply.peers > 1 ? "Online · " + reply.peers + " computers" : "Solo · Local fallback";
+    const revision = String(reply.revision);
+    const detail = make("p", source + " · Generation " + reply.generation + " · Revision " +
+      revision.replace(/^sha256:/, "").slice(0, 10));
+    detail.className = "revision";
+    detail.title = revision;
+    article.append(detail);
+  }
+  $("chat").append(article);
+}
+$("prompt").oninput = controls;
+$("composer").onsubmit = event => {
+  event.preventDefault();
+  const input = $("prompt");
+  const prompt = input.value.trim();
+  if (!prompt || $("send").disabled) return;
+  run("Generating a reply…", async () => {
+    const reply = await json(await fetch("/api/chat", post({ prompt, max_new_tokens: 16 })));
+    show("empty", false);
+    message("You", prompt);
+    message("Velveteen", reply.text || "The model ended the reply immediately.", reply);
+    $("chat").scrollTop = $("chat").scrollHeight;
+    if (input.value.trim() === prompt) input.value = "";
+  });
+};
+
 async function poll() { await refresh(); setTimeout(poll, 2500); }
 poll();

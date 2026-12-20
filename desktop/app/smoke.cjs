@@ -27,8 +27,9 @@ async function verifyPage() {
   }
   // Verify the opt-in entry point without publishing a profile or joining a network.
   await waitFor(() => get("desktop-mode") && get("peer-state").textContent === "Peer sharing off" &&
-    get("desktop-parallel")?.textContent === "Distributed model" && !get("desktop-parallel").disabled &&
-    get("desktop-parallel").getClientRects().length, "Missing desktop controls");
+    get("desktop-parallel")?.getAttribute("aria-label") === "Online chat · Distributed model" && !get("desktop-parallel").disabled &&
+    get("desktop-parallel").getClientRects().length &&
+    get("desktop-parallel").nextElementSibling?.textContent.includes("Private local chat"), "Missing desktop controls");
   if (window.require || window.process || window.ipcRenderer || get("share-consent").checked ||
       !get("training-button").disabled || getComputedStyle(document.querySelector(".join-action-row")).display !== "none") {
     throw new Error("Check sandbox, consent or desktop interface");
@@ -41,8 +42,7 @@ async function verifyPage() {
     "No visible answer from packaged model");
   if ((await api("training")).job.status !== "idle") throw new Error("Unexpected learning during chat");
   if (document.querySelector(".message-feedback") ||
-      get("expert-status").hidden ||
-      !document.querySelector(".share-consent span").textContent.includes("specialized experts") ||
+      document.querySelector("#expert-status:not([hidden])") ||
       !get("training-description").textContent.includes("gutenberg.pglaf.org") ||
       !document.querySelector(".share-consent span").textContent.includes("new English books")) {
     throw new Error("Unexpected feedback controls or missing download disclosure");

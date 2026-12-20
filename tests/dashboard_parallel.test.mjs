@@ -560,7 +560,14 @@ test("discovering new books requires explicit consent in both local and sharing 
   }
 });
 
-test("expert counts, disclosure and fresh consent follow the actual learning mode", async () => {
+test("the local dashboard has no separate expert panel, navigation or counters", () => {
+  for (const file of ["index.html", "dashboard.css", "dashboard.js"]) {
+    const source = readFileSync(new URL("../src/velveteen/static/" + file, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /Mixture of Experts|expert-(status|slots|count|label|detail|summary)|renderExperts/i);
+  }
+});
+
+test("training and storing model components still require fresh consent", async () => {
   for (const sharing of [false, true]) {
     const { api, get } = dashboard();
     const sent = [];
@@ -571,18 +578,17 @@ test("expert counts, disclosure and fresh consent follow the actual learning mod
     const previous = { ...discoveryMode, sharing };
     const experts = { active: 3, local: 2, peers: 1, capacity: 8, top_k: 2, damaged: false };
     api.renderContributionStatus(previous);
-    assert.equal(get("#expert-status").hidden, true);
     get("#share-consent").checked = true;
     api.renderContributionStatus({ ...previous, experts });
-    assert.equal(get("#expert-status").hidden, false);
     assert.equal(get("#share-consent").checked, false);
-    assert.equal(get("#expert-count").textContent, "2 local · 1 from peers");
-    assert.deepEqual(get("#expert-slots").children.map(node => node.className),
-      ["local", "local", "peer", "", "", "", "", ""]);
-    assert.match(get("#expert-detail").textContent, /two experts per token/);
-    assert.match(get(".share-consent span").textContent, sharing
-      ? /specialized experts.*shards through Holochain.*keep and serve copies/
-      : /specialized experts.*Peer sharing stays off/);
+    const consent = get(".share-consent span").textContent;
+    assert.doesNotMatch(consent, /expert/i);
+    assert.match(consent, /Train and save specialized model components on this computer/);
+    assert.match(consent, sharing
+      ? /signed updates and model components through Holochain.*keep and serve copies.*reveal training data/
+      : /Peer sharing stays off/);
+    await api.changeTraining();
+    assert.deepEqual(sent, []);
     get("#share-consent").checked = true;
     api.updateTrainingButton();
     await api.changeTraining();
@@ -592,11 +598,10 @@ test("expert counts, disclosure and fresh consent follow the actual learning mod
         confirm_internet: true, confirm_discovery: true, confirm_experts: true }],
       ["/api/training/stop", { job_id: "expert" }],
     ]);
-    api.renderContributionStatus({ ...previous, experts: { ...experts, damaged: true } });
-    assert.equal(get("#expert-count").textContent, "Unavailable");
-    assert.equal(get("#expert-slots").children.length, 0);
+    get("#share-consent").checked = true;
     api.renderContributionStatus(previous);
-    assert.equal(get("#expert-status").hidden, true);
+    assert.equal(get("#share-consent").checked, false);
+    assert.doesNotMatch(get(".share-consent span").textContent, /model components/);
   }
 });
 

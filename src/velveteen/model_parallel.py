@@ -322,6 +322,8 @@ class Pipeline:
             plan = self._plan(replace(self.config, n_layers=self.config.n_layers + extra))
             return self._grow(extra, plan, self.state["growth_peak"])
 
+    _new_block = staticmethod(identity_block)
+
     def _grow(self, extra, plan, peak):
         old, cfg = self.state, self.config
         seed = int(self.tip[7:23], 16)
@@ -330,7 +332,7 @@ class Pipeline:
             hashes = list(old["digests"])
             self._place(old, plan[:len(hashes)])
             for i in range(len(hashes), len(plan)):
-                data = identity_block(self.config, i, seed)
+                data = self._new_block(self.config, i, seed)
                 hashes.append(content(data))
                 self._install(i, hashes[-1], data, plan[i])
             candidate = dict(old, config=self.config.to_dict(), placements=plan, digests=hashes,

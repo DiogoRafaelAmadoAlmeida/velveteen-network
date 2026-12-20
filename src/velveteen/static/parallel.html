@@ -3,106 +3,128 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Velveteen Network · Distributed model</title>
+  <title>Velveteen Network · Online chat</title>
   <link rel="stylesheet" href="/parallel.css">
   <script defer src="/parallel.js"></script>
 </head>
 <body>
   <header>
-    <div class="brand"><span class="mark" aria-hidden="true">v</span>velveteen <small>NETWORK</small></div>
-    <button id="desktop-back" hidden>← Return to local mode</button>
+    <div class="wrap row">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">v</span>velveteen <small>NETWORK</small></div>
+      <button id="desktop-back" hidden>← Return to local mode</button>
+    </div>
   </header>
-  <main>
-    <section class="intro">
-      <div><p class="label">HOLOCHAIN &nbsp; / &nbsp; DESKTOP ALPHA</p>
-        <h1>Distributed model</h1>
-        <p id="subtitle">Looking for sessions on Holochain…</p>
+  <main class="wrap">
+    <div class="intro row">
+      <div>
+        <h1>Online chat</h1>
+        <p>Before each reply, Velveteen checks for the latest verified model it can reach on Holochain.</p>
       </div>
-      <div class="id"><span>This computer</span><strong id="identity">Connecting…</strong>
-        <button id="leave" hidden>Change session</button>
-      </div>
-    </section>
-    <aside><b>Use public text only.</b> Participants exchange model weights, activations and gradients.
-      These can reveal your prompts and training text. Join only computers you trust.</aside>
+      <span class="state" id="connection" role="status">Connecting…</span>
+    </div>
     <p id="warning" role="alert" hidden></p>
-    <p id="busy" role="status" hidden></p>
-    <div id="allowance" hidden>
-      <label for="memory">Weight memory on this computer</label>
-      <select id="memory">
-        <option value="64">64 MiB</option><option value="128">128 MiB</option>
-        <option value="256">256 MiB</option><option value="512">512 MiB</option>
-        <option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option>
-      </select>
-      <span class="fine" id="allowance-detail"></span>
-    </div>
-    <div id="lobby" class="grid" hidden>
-      <section class="panel">
-        <svg class="art" viewBox="0 0 310 94" aria-hidden="true">
-          <g fill="none" stroke="#cbc4f7" stroke-width="2">
-            <path d="M22 48 H288 M22 48 C87 48 78 14 150 14 S228 48 288 48 M22 48 C87 48 78 82 150 82 S228 48 288 48"/>
-          </g>
-          <g fill="#6853c5"><circle cx="22" cy="48" r="7"/><circle cx="288" cy="48" r="7"/>
-            <rect x="71" y="28" width="56" height="40" rx="9"/><rect x="133" y="28" width="44" height="40" rx="9" fill="#9d90ed"/>
-            <rect x="183" y="28" width="56" height="40" rx="9" fill="#238679"/></g>
-          <path d="M84 42h30 M84 49h30 M84 56h17 M145 42h20 M145 49h20 M145 56h10 M196 42h30 M196 49h30 M196 56h17" stroke="white" opacity=".8" stroke-width="2"/>
-        </svg>
-        <h2 id="start-title">Start a model</h2>
-        <p id="start-detail">Begin with the bundled checkpoint. You can chat and train on this computer alone. As others join, Velveteen distributes the layers and adds new ones when memory allows. Anyone on this network can join a hosted session.</p>
-        <button id="start" class="primary">Start a model</button>
-      </section>
-      <section class="panel">
-        <p class="label">AVAILABLE SESSIONS</p>
-        <h2>Join a session</h2>
-        <p>Help run one shared model. Joining lets the session use your processor and storage for inference and training. You can chat here while connected.</p>
-        <div id="offers"></div>
-        <p class="fine">Sessions appear automatically. Compare the full identity with the person you trust.</p>
-      </section>
-    </div>
-    <div id="session" hidden>
-      <section class="panel resources">
-        <div class="row"><h2>Layer placement</h2><span id="generation" class="pill"></span></div>
-        <div class="metrics">
-          <div><span>Computers</span><strong id="computers"></strong></div>
-          <div><span>Decoder layers</span><strong id="layers"></strong></div>
-          <div><span>Unique weights</span><strong id="weights"></strong></div>
-          <div><span>Replicas</span><strong id="replicas"></strong></div>
-          <div><span>Weight capacity</span><strong id="capacity"></strong></div>
+    <section class="panel overview" aria-label="Distributed model">
+      <dl class="metrics">
+        <div><dt>Computers</dt><dd id="computers">—</dd></div>
+        <div><dt>Decoder layers</dt><dd id="layers">—</dd></div>
+        <div><dt>Unique weights</dt><dd id="weights">—</dd></div>
+        <div><dt>Replicas</dt><dd id="replicas">—</dd></div>
+        <div><dt>Weight capacity</dt><dd id="capacity">—</dd></div>
+        <div><dt>Generation</dt><dd id="generation">—</dd></div>
+      </dl>
+      <details>
+        <summary>Distributed model · Layer placement and growth</summary>
+        <div class="row heading">
+          <p>Last saved assignments · <span id="peak"></span></p>
+          <button id="refresh" disabled>Check placement</button>
         </div>
         <div id="map" aria-label="Assignments by computer"></div>
-        <details><summary>How the model grows</summary>
-          <p>Each new peak in participating computers can add a trainable layer if the pool has space. Its initial output preserves the learned predictions. Returning to the same group size does not repeat growth.</p>
-          <p>Each block must fit on one computer. Extra copies improve availability and use memory. A missing layer can pause chat and training until its holder returns. This view shows the last committed placement.</p>
-          <p id="model-id" class="hash"></p>
-          <div id="changes" class="actions">
-            <button id="refresh">Check placement</button><button id="grow">Add one layer</button>
-            <button id="rollback">Restore previous model</button>
+        <p>Each computer above the previous peak can add one trainable layer if there’s room. New layers preserve the model’s predictions at first. Disconnecting doesn’t shrink the model.</p>
+        <p>Unique weights count each part once. Replicas use extra memory. Every computer can run the input and output steps. The list shows where their copies are stored.</p>
+        <p class="hash">Model <span id="model-id"></span></p>
+        <p class="hash">Revision <span id="revision"></span></p>
+        <p class="hash">This computer <span id="identity"></span></p>
+      </details>
+    </section>
+    <div class="grid">
+      <section class="panel conversation">
+        <h2>Chat with Velveteen</h2>
+        <p class="fine" id="route">Looking for other computers…</p>
+        <div id="chat" role="log" aria-label="Conversation">
+          <div id="empty">
+            <svg viewBox="0 0 196 70" width="196" height="70" aria-hidden="true">
+              <g fill="none" stroke="#cbc7ed" stroke-width="2">
+                <path d="M13 35H182M13 35C51 35 46 12 86 12H107C148 12 144 35 182 35M13 35C51 35 46 58 86 58H107C148 58 144 35 182 35"/>
+              </g>
+              <g fill="#6853c5">
+                <circle cx="13" cy="35" r="5"/><circle cx="182" cy="35" r="5"/>
+                <rect x="50" y="21" width="29" height="28" rx="6"/><rect x="83" y="21" width="29" height="28" rx="6" fill="#9d90ed"/>
+                <rect x="116" y="21" width="29" height="28" rx="6" fill="#238679"/>
+              </g>
+              <path d="M57 32h15M57 38h10M90 32h15M90 38h10M123 32h15M123 38h10" stroke="white" opacity=".9" stroke-width="2"/>
+            </svg>
+            <p>Try a single prompt. Replies may be slow or incoherent.</p>
           </div>
-        </details>
+        </div>
+        <form id="composer">
+          <label for="prompt">Use public text only.</label> The weights, activations and gradients participants exchange may reveal prompts and training text.
+          <textarea id="prompt" maxlength="2000" rows="3" placeholder="Once upon a time…" required></textarea>
+          <div class="row">
+            <span id="chat-status" role="status"></span>
+            <button class="primary" id="send" disabled>Send prompt</button>
+          </div>
+        </form>
       </section>
-      <div class="grid">
-        <section class="panel">
-          <h2>Chat with Velveteen</h2><p class="fine">Each prompt runs separately on one model revision. Replies may be slow or incoherent.</p>
-          <div id="chat" aria-live="polite"></div>
-          <form id="composer"><label for="prompt">Public prompt</label>
-            <textarea id="prompt" maxlength="2000" rows="3" placeholder="Once upon a time…" required></textarea>
-            <button class="primary" id="send">Send prompt</button>
-          </form>
-        </section>
-        <section class="panel">
-          <p class="label">CONTINUOUS LEARNING</p>
-          <h2 id="learn-title">Train Velveteen</h2>
-          <p id="learn-detail"></p>
+      <aside class="panel">
+        <section>
+          <div class="row">
+            <h2>Shared learning</h2>
+            <span id="readers" class="count">—</span>
+          </div>
+          <p>Any computer can train Velveteen. At least one book reader must be active for new online lessons.</p>
+          <p id="reader" class="fine">Checking this computer’s reader…</p>
           <div id="progress" role="status"></div>
-          <button id="train" class="primary">Train Velveteen</button>
+          <button id="train" class="primary" disabled>Train</button>
           <button id="stop" hidden>Stop training</button>
+          <p class="fine">Stopping turns off this reader. Other computers can still use yours for training while connected.</p>
         </section>
-      </div>
+        <section>
+          <h2>This computer</h2>
+          <form id="allowance">
+            <label for="memory">Memory for model weights</label>
+            <div class="actions">
+              <select id="memory" aria-describedby="allowance-detail" disabled>
+                <option value="64">64 MiB</option><option value="128">128 MiB</option>
+                <option value="256">256 MiB</option><option value="512">512 MiB</option>
+                <option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option>
+              </select>
+              <button id="apply" disabled>Apply</button>
+            </div>
+          </form>
+          <p class="fine" id="allowance-detail">This limit covers cached weights. Computation needs additional RAM.</p>
+          <dl class="usage">
+            <div><dt>Cached weights</dt><dd id="resident">—</dd></div>
+            <div><dt>Disk storage</dt><dd id="storage">—</dd></div>
+            <div><dt>Pool backups</dt><dd id="backup">—</dd></div>
+          </dl>
+          <p class="fine">If a computer goes offline, others can continue with enough memory and a valid copy or disk backup of every layer.</p>
+        </section>
+      </aside>
     </div>
-    <footer><span id="resources"></span><span>v0.1.4-alpha</span></footer>
+    <footer class="row">
+      <span id="activity" role="status"></span><span id="version">v0.1.5-alpha</span>
+    </footer>
   </main>
-  <dialog id="consent"><form method="dialog">
-    <h2 id="question"></h2><p id="detail"></p>
-    <div class="actions"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary" id="confirm">Continue</button></div>
-  </form></dialog>
+  <dialog id="consent" aria-labelledby="question" aria-describedby="detail">
+    <form method="dialog">
+      <h2 id="question">Train from online books?</h2>
+      <div id="detail">
+        <p>This computer will repeatedly download eligible public books from Project Gutenberg and use them to train the shared model. The mirror at gutenberg.pglaf.org can see your IP address, which books you request and when.</p>
+        <p>The catalog marks books as public domain in the U.S. Check your local rights before downloading. Participants exchange weights, activations and gradients through Holochain. These can reveal training text. Chat is excluded from training.</p>
+        <p>Stop training turns off this computer’s reader. Return to local mode to stop contributing computation as well.</p>
+      </div>
+      <div class="actions"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary">Train</button></div>
+    </form>
+  </dialog>
 </body>
 </html>

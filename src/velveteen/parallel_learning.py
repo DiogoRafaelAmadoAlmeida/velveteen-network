@@ -127,7 +127,7 @@ def _holdout(tokens, context, cancel, report, attempt):
 
 def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path | None = None,
           discover_books: bool = False, steps: int = 1, lr: float = .01,
-          cancel: Event, report: Callable[[dict], None]) -> dict:
+          cancel: Event, report: Callable[[dict], None], start_offset: int | None = None) -> dict:
     """Take one sampled SGD step per completed attempt. Zero steps runs until stopped.
 
     The caller must designate only public, permitted plain text. File format and
@@ -178,7 +178,9 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                     continue
                 data, evidence = _checked_reader(reader, [test], pipeline.root, pipeline.owner)
                 tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
-            start = secrets.randbelow(tokens.numel() - context)
+            start = secrets.randbelow(tokens.numel() - context) if start_offset is None else start_offset
+            if type(start) is not int or not 0 <= start < tokens.numel() - context:
+                raise ValueError("invalid training window offset")
             window = tokens[start:start + context + 1].unsqueeze(0)
             provenance = dict(evidence, evaluation=evaluation_id, start=start)
             report(dict(status="training", attempt=completed + 1, completed=completed,

@@ -113,6 +113,10 @@ def test_bad_flags_are_rejected_before_publication_or_mutation(lab, extra):
 
 def test_desktop_runtime_flags_registration_and_background_refresh(lab, monkeypatch):
     _checkpoint(lab)
+    raw = lab.root.parent / "public.txt"
+    raw.write_text("A first example for the test.\n\nA second example for the test.\n")
+    holdout = lab.root.parent / "holdout"
+    prepare_dataset(raw, holdout, "Synthetic test", "CC0-1.0")
     lab.client.net.records.clear()
     ready = threading.Event()
     real_refresh = parallel_pool.Pool.refresh
@@ -127,13 +131,14 @@ def test_desktop_runtime_flags_registration_and_background_refresh(lab, monkeypa
         pools.append(pool)
         assert ready.wait(5)
         assert port == 32000 and pool.worker.training and pool.worker.budget == 64*MIB
-        assert pool.pipe.copies == 0 and pool.status()["role"] == "available"
+        assert pool.pipe.copies == 0 and pool.status()["peers"] == 1
         assert pool.status()["job"]["status"] == "idle"
-        assert pool.post("/api/pool/start", {})["model"]["generation"] == 0
+        assert pool.status()["model"]["generation"] == 0
+        assert pool.worker.root == lab.root / "shared-v2" / "shards"
 
     monkeypatch.setattr(parallel_pool.Pool, "refresh", observe)
     monkeypatch.setattr(server, "serve_parallel", loopback)
-    args = ["parallel", "desktop", *lab.common, "--from-run", str(lab.seed), "--evaluation", "holdout",
+    args = ["parallel", "desktop", *lab.common, "--from-run", str(lab.seed), "--evaluation", str(holdout),
             "--port", "32000", *CONNECTION, "--allow-training"]
     assert cli.main(args) == 0
     assert pools[0].stop.is_set() and pools[0].wire._stop.is_set()
@@ -145,7 +150,7 @@ def test_desktop_runtime_flags_registration_and_background_refresh(lab, monkeypa
 
     def restart(pool, port):
         assert ready.wait(5)
-        assert pool.status()["role"] == "host"
+        assert pool.status()["synced"] and "role" not in pool.status()
         assert pool.status()["model"]["model_id"] == pools[0].status()["model"]["model_id"]
         raise RuntimeError("test shutdown")
 

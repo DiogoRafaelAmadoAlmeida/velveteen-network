@@ -386,24 +386,6 @@ h1 {
 }
 #reader-title { color: #225962; }
 #reader-warning { color: #8d500d; }
-#expert-status:not([hidden]) {
-  margin: 12px 0 4px;
-  padding: 12px 14px;
-  border: 1px solid #dfe5f5;
-  border-radius: 10px;
-  background: linear-gradient(110deg, #f3fbfa, #f6f5ff);
-  color: #35446a;
-  font-size: 12px;
-  line-height: 1.5;
-}
-.expert-summary, #expert-slots { display: flex; align-items: center; }
-.expert-summary { flex-wrap: wrap; gap: 5px 12px; }
-#expert-slots { margin-left: auto; gap: 4px; }
-#expert-slots i { background: #dce1ef; width: 10px; height: 7px; border-radius: 2px; }
-#expert-slots i.local { background: #16887f; }
-#expert-slots i.peer { background: #6951cb; }
-#expert-detail { margin: 4px 0 0; color: #525f7c; }
-#expert-status.error #expert-detail { color: #913e35; }
 #learning-status { overflow-wrap: anywhere; }
 .contribution-status [role="timer"] {
   color: #265776;

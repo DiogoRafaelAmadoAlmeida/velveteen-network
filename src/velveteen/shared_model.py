@@ -1,0 +1,265 @@
+"""Owner-independent desktop decoder. Signed learning history is separate from live placement."""
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+import math
+from pathlib import Path
+from threading import Event
+
+import torch
+from torch.nn import functional as F
+
+from . import enrollment as en
+from .checkpoint_sync import _durable_json
+from .generations import _id
+from .model_parallel import FAULT, Pipeline, placement
+from .parallel_layers import CheckpointSource, Stage, shared_identity_block, stages
+from .parallel_learning import _holdout, _prepared, _tokens
+from .parallel_worker import MIB, checked_config, content
+from .shared_history import Journal, rank, LOSS_TOLERANCE
+from .tokenizer import ByteBPETokenizer
+
+POINTER = "velveteen-shared-decoder-local-selection-v1"
+
+
+class SharedPipeline(Pipeline):
+    """Reuse the decoder math, but bind storage to the common seed and tapes to the caller."""
+
+    _new_block = staticmethod(shared_identity_block)
+
+    def __init__(self, root, identity, worker, seed, evaluation, copies=0):
+        super().__init__(root, identity, worker, copies=copies, progressive=True)
+        self.tokenizer = ByteBPETokenizer.load(Path(seed) / "tokenizer.json")
+        material = _prepared(evaluation)
+        self.validation = _tokens(self.tokenizer, material.validation_documents, Event())
+        with CheckpointSource(seed) as source:
+            cfg = self.base = checked_config(source.config.to_dict())
+            if self.tokenizer.tokenizer_id != source.tokenizer_id or self.tokenizer.vocab_size != cfg.vocab_size:
+                raise ValueError("invalid shared decoder tokenizer")
+            digests = [content(source.extract(i)) for i in stages(cfg)]
+            self.journal = Journal(self.root, cfg, source.tokenizer_id, digests, material.manifest["dataset_id"])
+            self.space = self.journal.genesis
+            with worker.lock:
+                for i, digest in enumerate(digests):
+                    if not worker._path(self.space, digest).exists():
+                        worker._store(self.space, source.extract(i))
+        saved = self.root / "tokenizer.json"
+        if saved.is_symlink() or self.path.is_symlink():
+            raise ValueError("unsafe shared decoder directory")
+        if not saved.exists():
+            self.tokenizer.save(saved)
+        if ByteBPETokenizer.load(saved).tokenizer_id != self.tokenizer.tokenizer_id:
+            raise ValueError("shared tokenizer mismatch")
+        self.tip = self.space
+        self.backed_up = False
+        self.ready = False
+        self._score = None
+        if self.path.exists():
+            selected = json.loads(self.path.read_bytes())
+            pointer = selected["body"]
+            if en.signer(selected["signature"], POINTER, pointer) != self.owner:
+                raise ValueError("invalid local model selection")
+            self.tip = pointer["tip"]
+        body = self.journal.verify(self.tip)
+        self.config = checked_config(body["config"])
+        self.state = dict(body, placements=[[] for _ in body["digests"]])
+        try:
+            self.rebalance()
+        except FAULT:
+            if self.tip == self.space:
+                raise
+            # A larger model may need returning holders. Never replace it with a new seed.
+            self.ready = False
+
+    def _event(self, tip):
+        return self.journal.read(tip)
+
+    def serve(self, agent, op, meta, payload):
+        if op not in {"capacity", "forget", "put", "check", "read", "backup", "forward", "backward"}:
+            raise ValueError("unknown shared operation")
+        if op not in {"capacity", "forget"}:
+            cfg = checked_config(meta["config"])
+            if cfg.n_layers < self.base.n_layers or replace(cfg, n_layers=self.base.n_layers) != self.base:
+                raise ValueError("incompatible decoder")
+        if meta.get("step") is not None:
+            if not _id(meta["step"]):
+                raise ValueError("invalid learner step")
+            meta = dict(meta, step=en.digest([agent, meta["step"]]))
+        if op == "backup":
+            i = meta["index"]
+            if type(i) is not int or not 0 <= i <= cfg.n_layers or content(payload) != meta["digest"]:
+                raise ValueError("invalid backup shard")
+            Stage(cfg, i, payload)
+            with self.worker.lock:
+                return dict(digest=self.worker._store(self.space, payload)), b""
+        return self.worker.handle(self.space, op, meta, payload)
+
+    def _call(self, agent, op, meta, payload=b""):
+        if agent == self.owner:
+            return self.serve(agent, op, meta, payload)
+        if self.wire is None or agent not in self.capacities:
+            raise ValueError("holder unavailable")
+        return self.wire.call(agent, op, meta, payload)
+
+    def _read(self, index, digest, hosts):
+        return super()._read(index, digest, list(hosts) + sorted(self.capacities))
+
+    def _local(self, state):
+        digest = state["digests"][0]
+        if self.owner in state["placements"][0] and self.worker._path(self.space, digest).is_file():
+            with self.worker.lock:
+                return self.worker._load(self.space, digest, self.config, 0)
+        # A new computer can be assigned the tied ends before it has fetched
+        # their actual bytes. Inspect a temporary copy before installing them.
+        return Stage(self.config, 0, self._read(0, digest, state["placements"][0]))
+
+    def discover(self):
+        capacities = {self.owner: self._call(self.owner, "capacity", {})[0]}
+        if self.wire:
+            capacities.update(self.wire.members())
+        self.capacities = capacities
+        return capacities
+
+    def _plan(self, config, nodes=None):
+        nodes = self.discover() if nodes is None else nodes
+        budgets = {k: v["budget"] for k, v in nodes.items() if not self.worker.training or v["training"]}
+        # This is a storage assignment only. Any participant can run the tied ends.
+        heads = sorted(budgets, key=lambda k: (-budgets[k], k))
+        for copies in ([self.copies] if self.copies else ([2, 1] if len(heads) >= 3 else [1])):
+            for tied in heads:
+                try:
+                    return placement(config, tied, budgets, copies)
+                except ValueError:
+                    continue
+        raise ValueError("insufficient shared memory to place every layer")
+
+    def _protect(self, state):
+        """One additional disk copy when a second resident copy does not fit."""
+        if len(self.capacities) < 2:
+            return False
+        for i, hosts in enumerate(state["placements"]):
+            if len(hosts) > 1:
+                continue
+            candidates = sorted(set(self.capacities) - set(hosts))
+            backup = candidates[i % len(candidates)]
+            digest = state["digests"][i]
+            data = self._read(i, digest, hosts)
+            ack, _ = self._call(backup, "backup", self._meta(i, digest), data)
+            if ack.get("digest") != digest:
+                raise ValueError("missing backup acknowledgement")
+        return True
+
+    def _trim(self, old):
+        keep = [d for d, row in zip(self.state["digests"], self.state["placements"]) if self.owner in row]
+        self.worker.handle(self.space, "trim", {"keep": keep})
+
+    def _select(self, tip, body, plan, protected):
+        if self.tip != tip or not self.path.exists():
+            pointer = dict(tip=tip)
+            _durable_json(self.path, dict(body=pointer, signature=en.sign(self.key, POINTER, pointer)))
+        self.state = dict(body, placements=plan)
+        self.tip, self.ready, self.backed_up = tip, True, protected
+        self._trim(plan)
+        return self.describe()
+
+    def _commit(self, state, action, **evidence):
+        protected = self._protect(state)
+        if action == "rebalance":
+            return self._select(self.tip, self.state, state["placements"], protected)
+        tip, body = self.journal.append(self.tip, state, action, self.key, **evidence)
+        result = self._select(tip, body, state["placements"], protected)
+        if action == "train":
+            self._score = body["loss"]
+        if self.wire:
+            self.wire.announce(tip, self.journal.raw(tip))
+        return result
+
+    def rebalance(self):
+        with self.lock:
+            previous = set(self.capacities)
+            try:
+                result = super().rebalance()
+                if previous != set(self.capacities) and len(self.capacities) == 1:
+                    self.backed_up = False
+                self.ready = True
+                return result
+            except FAULT:
+                self.backed_up = self.ready = False
+                raise
+
+    @torch.no_grad()
+    def _evaluate(self, state, windows):
+        """Independently score all held-out tokens. Stream one block at a time in bounded groups."""
+        cfg = self.config
+        width = cfg.context_length
+        batch = max(1, min(32, 4096 // width, (4*MIB) // (cfg.vocab_size * width),
+                           (4*MIB) // (cfg.n_heads * width * width)))
+        limit = max(batch, (16*MIB) // (4 * cfg.d_model * width))
+        def score(group):
+            head = self._local(state)
+            hidden = [head.embed(ids) for ids, _ in group]
+            for i in range(1, cfg.n_layers + 1):
+                data = self._read(i, state["digests"][i], state["placements"][i])
+                block = Stage(cfg, i, data)
+                for j, x in enumerate(hidden):
+                    hidden[j] = block(x)
+                del block, data
+            loss = 0.
+            for x, (_, labels) in zip(hidden, group):
+                logits = head.project(x)
+                loss += float(F.cross_entropy(logits.flatten(0, 1), labels.flatten(), reduction="sum"))
+            return loss
+
+        loss, count = 0., 0
+        group = []
+        for ids, labels in windows():
+            count += labels.numel()
+            if group and group[-1][0].size(0) < batch and group[-1][0].size(1) == ids.size(1):
+                inputs, targets = group[-1]
+                group[-1] = torch.cat((inputs, ids)), torch.cat((targets, labels))
+            else:
+                group.append((ids, labels))
+            if len(group) * batch >= limit:
+                loss += score(group)
+                group = []
+        if group:
+            loss += score(group)
+        if not count or not math.isfinite(loss):
+            raise ValueError("invalid shared model evaluation")
+        return loss / count
+
+    def _measure(self, state):
+        return self._evaluate(state, _holdout(self.validation, self.config.context_length, Event(), lambda _: None, 1))
+
+    def adopt(self, tip, body):
+        """Do not install an advertised result until its exact weights pass a local exam."""
+        with self.lock:
+            if rank(tip, body) >= rank(self.tip, self.state):
+                return False
+            old = self.config
+            if body["loss"] is not None and self._score is None:
+                self._score = self._measure(self.state)
+            self.config = checked_config(body["config"])
+            try:
+                plan = self._plan(self.config)
+                candidate = dict(body, placements=plan)
+                if body["loss"] is not None:
+                    measured = self._measure(candidate)
+                    if (abs(measured - body["loss"]) > LOSS_TOLERANCE
+                            or measured > self._score + LOSS_TOLERANCE
+                            or self.state["loss"] is None and measured >= self._score):
+                        raise ValueError("incoming model failed local evaluation")
+                # Verify every hash even if the claimed growth carries no training score.
+                for i, digest in enumerate(body["digests"]):
+                    raw = self._read(i, digest, plan[i])
+                    Stage(self.config, i, raw)
+                    self._install(i, digest, raw, plan[i])
+                protected = self._protect(candidate)
+                self._select(tip, body, plan, protected)
+                if body["loss"] is not None:
+                    self._score = measured
+                return True
+            finally:
+                if self.tip != tip:
+                    self.config = old
