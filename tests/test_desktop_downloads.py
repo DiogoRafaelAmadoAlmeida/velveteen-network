@@ -38,9 +38,17 @@ def test_desktop_links_and_consent(page, suffixes):
     assert 'href="onboarding.css"' in raw and (ROOT / "docs/onboarding.css").is_file()
     assert "Chat offline" in hero and "Each launch starts with training and peer sharing off" in hero
     assert hero.index("consent box") < hero.index("Train Velveteen now")
+    assert "Stop training now" in hero and "close the app" in hero
     assert "Project Gutenberg mirror over HTTPS" in hero
     assert "IP address" in hero and "which books you request and when" in hero
-    assert "INTERNET_EDUCATION.md" in hero and "Alice, McGuffey and Aesop" in hero
+    assert "chats stay private and out of training" in hero
+    assert "INTERNET_EDUCATION.md" in hero and "new English books" in hero
+    assert "machine-readable catalog" in hero and "daily while training" in hero
+    assert "metadata" in hero and "U.S. public domain" in hero and "local rights" in hero
+    assert "bias" in hero and "skips duplicates" in hero and "SHA-256" in hero
+    assert "passages from one book" in hero and "only part" in hero
+    assert "2 GiB" in hero and "4 or 8 GiB" in hero and "Saved models are kept" in hero
+    assert "rotates through" not in hero
     assert "verified cached copies" in hero and "retries" in hero and "never falls back to the CC0 sample" in hero
     assert "Connect to Holochain" in hero and "earlier offline learning" in hero and "Disconnect Holochain" in hero
     assert "Upgrading?" in hero and "Keep your workspace" in hero
@@ -59,6 +67,18 @@ def test_desktop_readmes_link_current_release_and_describe_reader_privacy():
         assert f"{RELEASE}/tag/v{VERSION}" in guide
         assert "INTERNET_EDUCATION.md" in guide
         assert "IP address" in guide and "request times" in guide
+        assert "new English books" in guide and "catalog daily while training" in guide
+        assert "U.S. public domain" in guide and "local rights" in guide and "bias" in guide
+        assert "one book per round" in guide and "verified cached books" in guide
+        assert "Stop training now" in guide and "close the app" in guide
         assert "Disconnect Holochain" in guide and "Work offline" not in guide
         assert "Upgrading" in guide and "workspace" in guide
     assert f"{DOWNLOAD}SHA256SUMS" in (ROOT / "README.md").read_text()
+
+
+def test_desktop_and_browser_guides_distinguish_discovery_from_the_original_readers():
+    for path in ("README.md", "desktop/README.md"):
+        guide = (ROOT / path).read_text()
+        paragraph, = [p for p in guide.split("\n\n") if "--discover-books" in p]
+        assert "`--internet-education --discover-books`" in paragraph and "`--evolution-dir`" in paragraph
+        assert "`--internet-education` alone" in paragraph and "original three books" in paragraph

@@ -1,22 +1,26 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.1-alpha
+## Get Velveteen Network v0.1.2-alpha
 
 Chat offline with the built-in research model. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/Velveteen-Network-0.1.1-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
-**Local training.** Each launch starts with training and peer sharing off. Select the consent box and choose **Train Velveteen now** to start a session. Each session checks PGLAF’s Project Gutenberg mirror over HTTPS. Velveteen downloads missing books as it rotates through [Alice, McGuffey and Aesop](INTERNET_EDUCATION.md). The mirror can see your IP address, requested books and request times. Training runs on your CPU and reuses verified cached books. If none are available, Velveteen waits and retries. It never falls back to the CC0 sample.
+**Local training.** Each launch starts with training and peer sharing off. For each session, select the consent box and choose **Train Velveteen now**. Velveteen automatically finds new English books in the machine-readable catalog on PGLAF’s Project Gutenberg mirror over HTTPS. It rechecks the catalog daily while training. The mirror can see your IP address, requested books and request times. Your private chats stay out of training. Choose **Stop training now** or close the app to end the session.
 
-**Optional sharing.** Choose **Connect to Holochain** to publish a signed profile. Updates shared during training can include earlier local learning. **Disconnect Holochain** stops peer exchange. Starting training again still checks the mirror. Your chats stay private.
+**Which books qualify?** Velveteen [screens each book’s metadata](INTERNET_EDUCATION.md) for language and U.S. public domain status, skips duplicates and saves each download’s SHA-256 hash locally for verification. Check your local rights before downloading. Historical texts can contain bias.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.1-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.1-alpha/SHA256SUMS).
+**Reading progress.** Your CPU samples passages from one book per round. A round may cover only part of the book. During outages, training reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Chat uses each new model that passes local evaluation.
+
+**Optional sharing.** Choose **Connect to Holochain** to publish a signed profile. Signed updates can include earlier local learning and reveal information about training data. **Disconnect Holochain** stops peer exchange. Your chats stay private.
+
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.2-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/SHA256SUMS).
 
 ## About the project
 
@@ -189,7 +193,7 @@ The following command uses the bundled sample for offline training. The [reviewe
 
 Open [the dashboard](http://127.0.0.1:8000), review the consent box and choose **Train Velveteen now**. Without conductor arguments this works offline and shares nothing. Ten CPU steps per session and two threads are the defaults. Each session continues from the selected checkpoint. The next message uses the latest model that improved on the first evaluation split without losing ground on any additional `--evaluation-dataset` splits. A reply already in progress keeps its starting weights. A failed check leaves chat on its previous model. The history shows local training, peer merges and rollbacks.
 
-**Use the desktop reading mode in the browser.** Append `--internet-education` to the `velveteen serve` command with `--evolution-dir`. Keep your existing dataset and evaluation paths. Each confirmed training session then contacts the [approved book mirror](INTERNET_EDUCATION.md) and trains on the reviewed readers. This works with or without a Holochain connection. Include the flag again on future launches to keep using this mode.
+**Use the desktop reading mode in the browser.** Append `--internet-education --discover-books` to the `velveteen serve` command with `--evolution-dir`. Keep your existing dataset and evaluation paths. Confirm each session in the dashboard to enable [automatic book discovery](INTERNET_EDUCATION.md). For the original three books, Alice, McGuffey and Aesop, use `--internet-education` alone with `--evolution-dir`. Both reading modes work with or without Holochain. Include your chosen flags again on future launches.
 
 **Add Holochain exchange.** Keep the same key, seed, data and evolution directory. Stop the local dashboard. Follow steps 05–07 of the [platform guide](#first-install-and-restart) to start the original hApp and issue a private token. On first connection, complete the step 07 profile command once before launching either service.
 
@@ -209,9 +213,9 @@ Refresh the browser and choose **Connect Holochain** if needed. Once the profile
       --incoming-dir artifacts/peer-incoming --admin-url ws://127.0.0.1:8888 \
       --app-url ws://127.0.0.1:8889 --app-token-file artifacts/holochain.token
 
-Opt in again after starting the dashboard. Training continues if exchange fails. Public provenance and signed, cumulative weight changes may reveal training information. Chat transcripts stay local. While training is enabled, the learner checks up to one newly received model per session. Both that model and an equal blend with the current model must pass local tests. Peers can diverge. More computers create more opportunities for improvement, with no guarantee that each model will help.
+Opt in again after starting the dashboard. Training continues if exchange fails. Public provenance and signed, cumulative weight changes may reveal training information. Chat transcripts stay local. While training is enabled, the learner checks up to one newly received model after each completed training attempt. Both that model and an equal blend with the current model must pass local tests. Peers can diverge. More computers create more opportunities for improvement, with no guarantee that each model will help.
 
-**Stop and recover.** Closing the tab leaves the process running. Use **Stop training now** and wait for it to stop. A dashboard restart always starts idle. Retain the entire private evolution directory, its signed history and anchor, all checkpoints, the original seed, key and datasets. To undo the most recent selection, stop the dashboard and add `--rollback-evolution` to its command once. Omit the flag on later starts. The rollback is local and recorded. A 2 GiB checkpoint budget and 512 MiB free-space reserve can pause training. The separate 512 MiB peer store can fill and limit exchange. See [design and limits](ARCHITECTURE.md#local-learning-and-asynchronous-exchange).
+**Stop and recover.** Closing the tab leaves the process running. Use **Stop training now** and wait for it to stop. A dashboard restart always starts idle. Retain the entire private evolution directory, its signed history and anchor, all checkpoints, the original seed, key and datasets. To undo the most recent selection, stop the dashboard and add `--rollback-evolution` to its command once. Omit the flag on later starts. The rollback is local and recorded. The default 2 GiB local learning budget and a 512 MiB free-space reserve can pause training. Choose 2, 4 or 8 GiB in the idle discovery dashboard or set the server’s starting limit with `--evolution-storage-gib`. No checkpoints are pruned. The separate outgoing peer store defaults to 512 MiB. To raise its limit to 2 GiB, set `VELVETEEN_SHARED_STORAGE_MIB=2048` for both the dashboard and the serving peer. Keep the same setting when restarting them. See [design and limits](ARCHITECTURE.md#local-learning-and-asynchronous-exchange).
 
 ### Automatic chat updates on the original pilot
 

@@ -2,9 +2,19 @@
 
 ## Data policy and preparation
 
-Do not train on private user conversations without explicit authorization. Use a corpus with recorded source and license metadata. The original CC0 fixture remains for automated smoke tests. It is not the primary educational source.
+Do not train on private user conversations without explicit authorization. Use a corpus with recorded source and license metadata. The original CC0 fixture remains available for automated smoke tests, offline command-line training and verification of earlier selections. Desktop discovery never substitutes it for an unavailable book.
 
-The [desktop training loop](INTERNET_EDUCATION.md) rotates through Alice, McGuffey and Aesop on the local CPU. The Wonderful Wizard of Oz is reserved for evaluation. Each session requires explicit consent to contact the approved mirror. After a successful round, chat follows the selected checkpoint. If the holdout does not improve, chat keeps the previous selection and reading continues.
+### Desktop book discovery
+
+The [desktop training loop](INTERNET_EDUCATION.md) requires fresh consent for automatic discovery, downloads and CPU training each session. It checks PGLAF’s Project Gutenberg catalog daily while training and screens English books for U.S. public domain metadata and a single credited author who died before 1930. Check local rights before downloading. The learner records hashes on acquisition and verifies the prepared split against a locally signed receipt. Only the four editions listed by `velveteen dataset sources` have advance review and pinned checksums.
+
+Each round samples passages from one book. A completed attempt advances the reading schedule even when the candidate fails evaluation. During an outage, the learner can reuse verified books while retrying. Once the learner has tried every eligible book in a healthy catalog, it waits for a refresh. **New books tried** counts distinct discovered books sampled. A round may cover only part of a book.
+
+Each candidate continues from the selected checkpoint with the existing tokenizer and AdamW state. The book’s own validation split is separate from the *Wonderful Wizard of Oz* holdout used to select improvements for chat. The next reply uses the new checkpoint only after local checks pass. Earlier learning can also contribute to a signed cumulative Holochain update if you enable sharing. See [local evaluation and peer adoption](ARCHITECTURE.md#local-learning-and-asynchronous-exchange).
+
+For the [command-line learner](README.md#learn-on-one-computer-and-add-peers), use `--internet-education --discover-books` with `--evolution-dir` to enable discovery. Using `--internet-education` alone keeps the original three books, Alice, McGuffey and Aesop. Neither mode changes the catalog for the controlled studies or signed curricula.
+
+### Reviewed sources and local datasets
 
 The reviewed public corpus catalog is available with **velveteen dataset sources**. The initial study downloads small, checksummed Project Gutenberg texts over HTTPS, verifies their exact sizes and SHA-256 hashes, and resumes bounded partial downloads. Preparation strips site headers and footers, normalizes Unicode, detects English or Portuguese with a documented heuristic, filters short or noisy passages and contact-like strings, exact-deduplicates, removes near duplicates, and writes hashed, deterministic training and validation splits. Read each manifest before use. The four approved English texts do not establish filter quality on broad or multilingual corpora.
 
@@ -76,7 +86,9 @@ The local ledger tracks completed-shard tokens and sampled-document coverage acr
 
 ## Dashboard and privacy
 
-With an enrolled educational peer, connect, check sharing consent and click **Train Velveteen now**. The peer persists that choice independently of the browser. **Stop training now** suspends learning and sharing new work while keeping checkpoint sync available. The details panel separates local source coverage and input counts from approved generation counts. A zero score means the measured answer key was missed. A dash means no reading is available.
+In the desktop app, **Stop training now**, closing the app or changing connection mode ends the session. With a command-line dashboard, closing the browser tab leaves the server running.
+
+The [schema 3 educational peer](CONTINUOUS_EDUCATION.md) has its own consent policy. Connect, check sharing consent and click **Train Velveteen now**. The peer persists that choice independently of the browser. **Stop training now** suspends learning and sharing new work while keeping checkpoint sync available. The details panel separates local source coverage and input counts from approved generation counts. A zero score means the measured answer key was missed. A dash means no reading is available.
 
 The local dashboard can stream responses from its loaded Velveteen model, stop generation, adjust temperature and response length, and retain a browser-only conversation history. Language reports remain local and are served only from the directory supplied to **velveteen serve --language-progress-dir**. The loopback API can include a local curriculum ledger supplied with **--curriculum-ledger** and **--curriculum-participant-id**.
 
