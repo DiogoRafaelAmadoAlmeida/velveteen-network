@@ -1,14 +1,14 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.2-alpha
+## Get Velveteen Network v0.1.3-alpha
 
 Chat offline with the built-in research model. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
@@ -18,9 +18,13 @@ Chat offline with the built-in research model. The desktop app includes the runt
 
 **Reading progress.** Your CPU samples passages from one book per round. A round may cover only part of the book. During outages, training reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Chat uses each new model that passes local evaluation.
 
-**Optional sharing.** Choose **Connect to Holochain** to publish a signed profile. Signed updates can include earlier local learning and reveal information about training data. **Disconnect Holochain** stops peer exchange. Your chats stay private.
+**[Mixture of Experts](EXPERTS.md).** Each computer runs the complete decoder, which predicts the next piece of text (a token). An expert is a small neural network that adjusts that prediction. Your computer can train experts on its own. It checks each expert and the combination for improvement on separate text, keeps up to eight and uses up to two per token. Chat runs entirely on your computer.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.2-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/SHA256SUMS).
+**Optional sharing.** Confirming **Connect to Holochain** publishes a signed profile. While connected, the app automatically stores and serves verified expert files, even when training is off. More peers can offer new experts and keep copies available when the original trainer goes offline. Faster learning and better replies are not guaranteed.
+
+**Your own updates.** The app can publish your new experts and model updates only if you consent to train while connected. Signed updates can include earlier offline learning and reveal information about training data. **Disconnect Holochain** stops peer exchange. Copies may remain on other computers.
+
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.3-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/SHA256SUMS).
 
 ## About the project
 
@@ -194,6 +198,8 @@ The following command uses the bundled sample for offline training. The [reviewe
 Open [the dashboard](http://127.0.0.1:8000), review the consent box and choose **Train Velveteen now**. Without conductor arguments this works offline and shares nothing. Ten CPU steps per session and two threads are the defaults. Each session continues from the selected checkpoint. The next message uses the latest model that improved on the first evaluation split without losing ground on any additional `--evaluation-dataset` splits. A reply already in progress keeps its starting weights. A failed check leaves chat on its previous model. The history shows local training, peer merges and rollbacks.
 
 **Use the desktop reading mode in the browser.** Append `--internet-education --discover-books` to the `velveteen serve` command with `--evolution-dir`. Keep your existing dataset and evaluation paths. Confirm each session in the dashboard to enable [automatic book discovery](INTERNET_EDUCATION.md). For the original three books, Alice, McGuffey and Aesop, use `--internet-education` alone with `--evolution-dir`. Both reading modes work with or without Holochain. Include your chosen flags again on future launches.
+
+**Enable experts in the browser.** Desktop enables `--experts` by default in both modes. For a source installation, add `--experts` to `velveteen serve` with `--evolution-dir` to train and use local experts. To share them, also add `--experts` to `velveteen peer run --open-network --evolution` below. The peer automatically caches and serves verified expert files even while dashboard training is off. Stop the peer to end these transfers. Keep the same flags on restart.
 
 **Add Holochain exchange.** Keep the same key, seed, data and evolution directory. Stop the local dashboard. Follow steps 05–07 of the [platform guide](#first-install-and-restart) to start the original hApp and issue a private token. On first connection, complete the step 07 profile command once before launching either service.
 

@@ -6,6 +6,8 @@ Do not train on private user conversations without explicit authorization. Use a
 
 ### Desktop book discovery
 
+The desktop also trains [sparse experts](EXPERTS.md) from the current source with a separate optimizer. A selected expert can change the next chat reply independently of the checkpoint generation. A connected peer can keep redundant copies while idle. Starting a training session requires fresh consent before publishing local experts or evaluating peer files for use in chat.
+
 The [desktop training loop](INTERNET_EDUCATION.md) requires fresh consent for automatic discovery, downloads and CPU training each session. It checks PGLAF’s Project Gutenberg catalog daily while training and screens English books for U.S. public domain metadata and a single credited author who died before 1930. Check local rights before downloading. The learner records hashes on acquisition and verifies the prepared split against a locally signed receipt. Only the four editions listed by `velveteen dataset sources` have advance review and pinned checksums.
 
 Each round samples passages from one book. A completed attempt advances the reading schedule even when the candidate fails evaluation. During an outage, the learner can reuse verified books while retrying. Once the learner has tried every eligible book in a healthy catalog, it waits for a refresh. **New books tried** counts distinct discovered books sampled. A round may cover only part of a book.

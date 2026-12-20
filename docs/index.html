@@ -17,14 +17,14 @@
     </header>
     <main id="top">
       <section class="hero" id="desktop">
-        <p class="eyebrow">DESKTOP · v0.1.2-alpha · LINUX X86_64</p>
+        <p class="eyebrow">DESKTOP · v0.1.3-alpha · LINUX X86_64</p>
         <h1>Velveteen Network<br><em>for Linux.</em></h1>
         <p class="lead">Chat offline with the built-in model. With your consent, Velveteen finds new English books and trains on your CPU. Sharing updates through Holochain is optional.</p>
         <div class="actions">
-          <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
-          <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/Velveteen-Network-0.1.2-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
+          <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
+          <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/Velveteen-Network-0.1.3-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
         </div>
-        <p class="quick"><a href="macos.html#desktop">Mac download</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.2-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.2-alpha">Release notes</a></p>
+        <p class="quick"><a href="macos.html#desktop">Mac download</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.3-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.3-alpha">Release notes</a></p>
         <div class="art" aria-hidden="true"><img src="velveteen.png" alt=""></div>
         <div class="objective">
           <h2>The main objective is decentralized, continuous machine learning.</h2>
@@ -36,10 +36,12 @@
           <p><strong>Start learning.</strong> Each launch starts with training and peer sharing off. For each session, select the consent box and choose <strong>Train Velveteen now</strong>. Choose <strong>Stop training now</strong> or close the app to end the session.</p>
           <p><strong>How Velveteen finds books.</strong> Velveteen retrieves the machine-readable catalog from PGLAF’s Project Gutenberg mirror over HTTPS and rechecks it daily while training. It skips duplicates and <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/INTERNET_EDUCATION.md">screens each book’s metadata</a> for English text and U.S. public domain status. Check your local rights before downloading. Historical texts can contain bias.</p>
           <p><strong>Reading progress.</strong> The dashboard shows the title and number of new books tried. Each round samples passages from one book and may cover only part of it. Chat uses improvements that pass local checks. Replies may still be incoherent.</p>
+          <p><strong>Mixture of Experts.</strong> Each computer runs the complete decoder, which predicts the next piece of text (a token). An <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/EXPERTS.md">expert</a> is a small neural network that adjusts that prediction. The app can train experts on its own. It checks each expert and the combination for improvement on separate text, keeps up to eight and uses up to two per token. Chat runs entirely on your computer.</p>
           <p><strong>Storage.</strong> Local learning starts with a 2 GiB limit and pauses before space runs out. To keep learning, stop training and choose 4 or 8 GiB if you have room. The choice lasts until the app restarts. Saved models are kept.</p>
           <p><strong>Downloads.</strong> Velveteen saves each download’s SHA-256 hash locally to verify the book before reuse. During outages it uses verified cached copies or waits and retries. It never falls back to the CC0 sample.</p>
           <p><strong>Privacy.</strong> The mirror can see your IP address, which books you request and when. Your chats stay private and out of training.</p>
-          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. Signed updates can include earlier offline learning and reveal information about training data. Choose <strong>Disconnect Holochain</strong> to stop sharing. Switching modes closes the conversation and stops training.</p>
+          <p><strong>Optional sharing.</strong> Confirming <strong>Connect to Holochain</strong> publishes a signed profile. While connected, the app automatically stores and serves verified expert files, even when training is off. More peers can offer new experts and keep copies available when the original trainer goes offline. Faster learning and better replies are not guaranteed.</p>
+          <p><strong>Your own updates.</strong> The app can publish your new experts and model updates only if you consent to train while connected. Signed updates can include earlier offline learning and reveal information about training data. Choose <strong>Disconnect Holochain</strong> to stop sharing. Switching modes closes the conversation and stops training.</p>
         </div>
       </section>
       <section id="join">
@@ -122,6 +124,7 @@ velveteen serve --run artifacts/seed-run --port 8000 \
   --evaluation-dataset data/processed/wizard-holdout-v1 \
   --evolution-dir artifacts/local-evolution</pre>
             <p>Open <a href="http://127.0.0.1:8000/">127.0.0.1:8000</a>. Look for <strong>Local only</strong> and, on first launch, <strong>Ready for local learning</strong>. You can chat immediately.</p>
+            <p><strong>Optional desktop features.</strong> Add <code>--experts</code> to <code>velveteen serve</code> with <code>--evolution-dir</code> for local experts. To enable book discovery as well, add <code>--internet-education --discover-books</code>. Repeat your chosen flags on the connected dashboard in step 07 and on restart.</p>
             <p>To learn, review the consent box, select it and choose <strong>Train Velveteen now</strong>. The next message uses each model that passes local checks. A reply already in progress finishes on its starting model. Expand <strong>Verified generation history</strong> after the first improvement.</p>
             <p>Closing the tab leaves training running. Choose <strong>Stop training now</strong>, wait for <strong>Training stopped</strong>, then press Ctrl+C in the terminal before changing modes. Repeat this step to restart locally.</p>
           </article>
@@ -220,6 +223,7 @@ velveteen peer run --open-network --evolution \
   --base-run artifacts/seed-run \
   --shared-dir artifacts/peer-shared \
   --incoming-dir artifacts/peer-incoming</pre>
+            <p>To share experts, also add <code>--experts</code> to <code>velveteen peer run --open-network --evolution</code>. This peer automatically stores and serves verified expert copies while running, even if dashboard training is off. Stop the peer to end these transfers.</p>
             <p><strong>Nodes connected</strong> includes this machine when the service is online. One node is enough. If zero persists, check the app, ports and peer terminal.</p>
             <p>On the dashboard, review the sharing disclosure before selecting <strong>Train Velveteen now</strong>. Signed model updates and public training metadata can reveal information about your dataset. Chat transcripts stay local.</p>
             <p>Each computer trains independently and tests incoming models and the combined weights before using them. Updates can be rejected. No vote is required. Chat can keep improving while peers are offline.</p>

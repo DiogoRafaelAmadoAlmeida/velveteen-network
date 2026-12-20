@@ -1,6 +1,6 @@
 # Velveteen Network desktop alpha
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.2-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.3-alpha)
 
 ## Install and open
 
@@ -21,11 +21,19 @@ The **Local learning storage limit** starts at 2 GiB. If training pauses for sto
 4. **Follow progress.** Your CPU samples passages from one book per round. A round may cover only part of the book. The dashboard shows the title, round, number of new books tried and download or cache status. Velveteen saves each download’s SHA-256 hash locally and verifies the book before reuse. During outages it uses verified cached books or waits and retries. It never falls back to the CC0 sample.
 5. **Check the result.** Chat uses the latest model that passes local evaluation on separate data. A completed round can leave the model unchanged. Open **Verified generation history** to see which book contributed to an accepted local training update. Choose **Stop training now** or close the app to end the session.
 
-Desktop enables book discovery by default once you consent. For a separate [command-line installation](../README.md#learn-on-one-computer-and-add-peers), use `--internet-education --discover-books` with `--evolution-dir` to enable the same mode. Using `--internet-education` alone with `--evolution-dir` keeps the original three books.
+### Mixture of Experts
+
+Each computer runs the complete decoder, which predicts the next piece of text (a token). An [expert](../EXPERTS.md) is a small neural network that adjusts that prediction. You can train experts without joining a network. Velveteen checks each expert and the combination for improvement on separate text. The dashboard shows how many came from this computer and how many came from peers. Chat runs entirely on your computer with up to eight selected experts and uses up to two per token.
+
+Desktop enables `--experts` by default in both modes. For a separate [command-line installation](../README.md#learn-on-one-computer-and-add-peers), add `--experts` to `velveteen serve` with `--evolution-dir`. To exchange experts, also add `--experts` to `velveteen peer run --open-network --evolution`. This peer automatically caches and serves verified expert files while running. Keep the flags on restart.
+
+Desktop enables book discovery by default once you consent. In a source installation, use `--internet-education --discover-books` with `--evolution-dir` to enable the same mode. Using `--internet-education` alone with `--evolution-dir` keeps the original three books.
 
 ## Optional Holochain sharing
 
-**Connect to Holochain** asks for confirmation before publishing a signed profile. If you then start training, signed model updates can include earlier offline learning and reveal training information. All communication between participants uses Holochain. Book downloads work independently of peer connectivity.
+**Connect to Holochain** asks for confirmation before publishing a signed profile. While connected, the app automatically stores and serves verified expert files, even when training is off. More peers can offer new experts and keep copies available when the original trainer goes offline. Faster learning and better replies are not guaranteed.
+
+The app can publish your new experts and model updates only if you consent to train while connected. Signed updates can include earlier offline learning and reveal information about training data. All communication between participants uses Holochain. Book downloads work independently of peer connectivity.
 
 Choose **Disconnect Holochain** to stop peer exchange. Switching modes closes the current conversation and stops training. Previously shared records can remain on the network. Book discovery works in either mode.
 
@@ -40,7 +48,7 @@ Desktop uses its own profile. It does not import an existing command-line or pil
 | Linux | `~/.config/Velveteen Network/workspace` or `$XDG_CONFIG_HOME/Velveteen Network/workspace` |
 | macOS | `~/Library/Application Support/Velveteen Network/workspace` |
 
-This directory contains private signing material and, after connection, the conductor data and its generated local passphrase. Anyone with access to these files may be able to use your identity. Close the app before a private backup. Keep the whole directory together, protect it with disk encryption and avoid running copies of one identity on different machines. Each additional computer should create its own workspace.
+This directory contains your saved experts, signed selection history, private signing material and, after connection, the conductor data and its generated local passphrase. Anyone with access to these files may be able to use your identity. Close the app before a private backup. Keep the whole directory together, protect it with disk encryption and avoid running copies of one identity on different machines. Each additional computer should create its own workspace.
 
 To remove the app, use the Linux software installer or move the Mac app to the Trash. The workspace is separate from the application files. Keep it to retain your progress.
 

@@ -82,3 +82,18 @@ def test_desktop_and_browser_guides_distinguish_discovery_from_the_original_read
         paragraph, = [p for p in guide.split("\n\n") if "--discover-books" in p]
         assert "`--internet-education --discover-books`" in paragraph and "`--evolution-dir`" in paragraph
         assert "`--internet-education` alone" in paragraph and "original three books" in paragraph
+
+
+@pytest.mark.parametrize("path", ["README.md", "desktop/README.md", "docs/index.html", "docs/macos.html"])
+def test_expert_guides_distinguish_connected_replication_from_training_consent(path):
+    guide = (ROOT / path).read_text()
+    intro = guide.split('id="join">', 1)[0].split("## About the project", 1)[0]
+    assert "Mixture of Experts" in intro and "EXPERTS.md" in intro
+    assert "complete decoder" in intro and "Chat runs entirely on your computer" in intro
+    assert "up to eight" in intro and "up to two per token" in intro
+    assert "improvement on separate text" in intro
+    assert "automatically stores and serves verified expert files, even when training is off" in intro
+    assert "publish your new experts and model updates only if you consent to train while connected" in intro
+    assert "keep copies available" in intro and "Faster learning and better replies are not guaranteed" in intro
+    assert guide.count("--experts") >= 2 and "velveteen peer run --open-network --evolution" in guide
+    assert "--internet-education --discover-books" in guide and "--evolution-dir" in guide
