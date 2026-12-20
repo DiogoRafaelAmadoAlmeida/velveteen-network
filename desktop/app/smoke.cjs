@@ -20,6 +20,7 @@ async function verifyPage() {
   const training = await api("training");
   if (health.status !== "ready" || health.step !== 20 || health.generation !== 0 ||
       !training.evolution || !training.internet_education || !training.book_discovery ||
+      training.experts?.active !== 0 || training.experts.damaged ||
       training.sharing || training.job.status !== "idle" ||
       health.checkpoint_id !== "sha256:4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1") {
     throw new Error("Unexpected initial profile or seed");
@@ -37,6 +38,8 @@ async function verifyPage() {
     "No visible answer from packaged model");
   if ((await api("training")).job.status !== "idle") throw new Error("Unexpected learning during chat");
   if (document.querySelector(".message-feedback") ||
+      get("expert-status").hidden ||
+      !document.querySelector(".share-consent span").textContent.includes("specialized experts") ||
       !get("training-description").textContent.includes("gutenberg.pglaf.org") ||
       !document.querySelector(".share-consent span").textContent.includes("new English books")) {
     throw new Error("Unexpected feedback controls or missing download disclosure");

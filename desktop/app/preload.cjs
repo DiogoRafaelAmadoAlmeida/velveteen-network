@@ -26,12 +26,12 @@ function installDashboard(mode, image) {
   const hint = document.createElement("p");
   hint.className = "desktop-hint";
   hint.textContent = sharing
-    ? "Peer sharing is available during training. Disconnecting stops the current session."
+    ? "Holochain can replicate expert shards while connected. Disconnecting stops training and exchange."
     : "Peer sharing is off. Training can still download approved books with your consent.";
   document.querySelector(".nav-item.active").after(control, hint);
   document.querySelector(".privacy-card p").textContent =
     "Closing this window stops training and keeps your saved model. Chat transcripts aren’t saved.";
-  document.querySelector(".sidebar-footer").lastElementChild.textContent = "v0.1.2-alpha";
+  document.querySelector(".sidebar-footer").lastElementChild.textContent = "v0.1.3-alpha";
   document.querySelector(".brand").addEventListener("click", event => {
     event.preventDefault();
     window.scrollTo({ top: 0 });

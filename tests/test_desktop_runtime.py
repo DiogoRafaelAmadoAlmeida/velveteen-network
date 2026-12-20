@@ -67,7 +67,7 @@ def test_local_start_uses_packaged_datasets_and_waits_for_verified_health(superv
                          ("--evaluation-dataset", "datasets/evaluation")):
         assert args[args.index(option) + 1] == runtime.PAYLOAD / name
     assert args[args.index("--evolution-dir") + 1] == supervisor.evolution
-    assert "--internet-education" in args and "--discover-books" in args
+    assert "--internet-education" in args and "--discover-books" in args and "--experts" in args
     assert not supervisor.network.exists() and not (supervisor.data / ".hc").exists()
     assert "NODE_OPTIONS" not in supervisor.env and supervisor.env["PYTHONPATH"] == str(runtime.PAYLOAD / "src")
     assert supervisor.env["SSL_CERT_FILE"] == str(runtime.PAYLOAD / "python/certifi.pem")
@@ -98,7 +98,7 @@ def test_sharing_keeps_saved_identity_sandbox_and_loopback_interfaces(supervisor
     assert options["secret"] == secret.read_bytes() and secret.read_text() not in str(calls[0][0])
     assert [args.count("--replace") for args, _ in calls if "issue-token" in args] == [1, 1]
     peer = calls[-1][0]
-    assert "--open-network" in peer and "--evolution" in peer
+    assert "--open-network" in peer and "--evolution" in peer and "--experts" in peer
     assert "ws://127.0.0.1:12457" in first and "ws://127.0.0.1:12458" in first
     assert "--conductor-passphrase-file" not in first
     assert all(value in peer for value in first)

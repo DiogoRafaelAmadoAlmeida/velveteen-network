@@ -560,6 +560,46 @@ test("discovering new books requires explicit consent in both local and sharing 
   }
 });
 
+test("expert counts, disclosure and fresh consent follow the actual learning mode", async () => {
+  for (const sharing of [false, true]) {
+    const { api, get } = dashboard();
+    const sent = [];
+    api.fetch = async (path, opts) => {
+      sent.push([path, JSON.parse(opts.body)]);
+      return jsonReply({ id: "expert", status: sent.length === 1 ? "running" : "cancelled" });
+    };
+    const previous = { ...discoveryMode, sharing };
+    const experts = { active: 3, local: 2, peers: 1, capacity: 8, top_k: 2, damaged: false };
+    api.renderContributionStatus(previous);
+    assert.equal(get("#expert-status").hidden, true);
+    get("#share-consent").checked = true;
+    api.renderContributionStatus({ ...previous, experts });
+    assert.equal(get("#expert-status").hidden, false);
+    assert.equal(get("#share-consent").checked, false);
+    assert.equal(get("#expert-count").textContent, "2 local · 1 from peers");
+    assert.deepEqual(get("#expert-slots").children.map(node => node.className),
+      ["local", "local", "peer", "", "", "", "", ""]);
+    assert.match(get("#expert-detail").textContent, /two experts per token/);
+    assert.match(get(".share-consent span").textContent, sharing
+      ? /specialized experts.*shards through Holochain.*keep and serve copies/
+      : /specialized experts.*Peer sharing stays off/);
+    get("#share-consent").checked = true;
+    api.updateTrainingButton();
+    await api.changeTraining();
+    await api.changeTraining();
+    assert.deepEqual(sent, [
+      ["/api/training", { [sharing ? "confirm_share" : "confirm_train"]: true,
+        confirm_internet: true, confirm_discovery: true, confirm_experts: true }],
+      ["/api/training/stop", { job_id: "expert" }],
+    ]);
+    api.renderContributionStatus({ ...previous, experts: { ...experts, damaged: true } });
+    assert.equal(get("#expert-count").textContent, "Unavailable");
+    assert.equal(get("#expert-slots").children.length, 0);
+    api.renderContributionStatus(previous);
+    assert.equal(get("#expert-status").hidden, true);
+  }
+});
+
 test("only explicit internet discovery enables the new choice, and switching resets consent", () => {
   const { api, get } = dashboard();
   for (const other of [readerMode, { ...readerMode, book_discovery: "true" },

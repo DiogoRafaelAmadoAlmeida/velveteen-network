@@ -90,6 +90,7 @@ jobs:
           payload=/opt/velveteen-network/resources/payload
           if [[ "$RUNNER_OS" = macOS ]]; then payload="$RUNNER_TEMP/Applications/Velveteen Network.app/Contents/Resources/payload"; fi
           python desktop/runtime_smoke.py --payload "$payload" --kitsune "$RUNNER_TEMP/kitsune/debug/local-kitsune"
+          "$payload/python/bin/python3.12" -B scripts/ci/run_expert_replication.py --payload "$payload" --kitsune "$RUNNER_TEMP/kitsune/debug/local-kitsune"
       - name: Save tested installers
         uses: actions/upload-artifact@v6
         with:

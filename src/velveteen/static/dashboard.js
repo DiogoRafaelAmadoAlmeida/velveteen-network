@@ -36,6 +36,10 @@ const elements = {
   shareConsent: document.querySelector("#share-consent"),
   storageControl: document.querySelector("#storage-control"),
   storageGib: document.querySelector("#storage-gib"),
+  expertStatus: document.querySelector("#expert-status"),
+  expertCount: document.querySelector("#expert-count"),
+  expertSlots: document.querySelector("#expert-slots"),
+  expertDetail: document.querySelector("#expert-detail"),
   trainingButton: document.querySelector("#training-button"),
   contributionStatus: document.querySelector("#contribution-status"),
   readerProgress: document.querySelector("#reader-progress"),
@@ -202,6 +206,39 @@ function readsBooks(data) {
 
 function discoversBooks(data) {
   return readsBooks(data) && data.book_discovery === true;
+}
+
+function usesExperts(data) {
+  return data?.evolution === true && data.experts !== null && typeof data.experts === "object";
+}
+
+function renderExperts(data) {
+  elements.expertStatus.hidden = !usesExperts(data);
+  if (elements.expertStatus.hidden) return;
+  const { active, local, peers, capacity, top_k, damaged, message } = data.experts;
+  const job = data.job || {};
+  const valid = [active, local, peers, capacity, top_k].every(n => Number.isInteger(n) && n >= 0) &&
+    local + peers === active && active <= capacity && capacity <= 8 && top_k === Math.min(2, active);
+  elements.expertStatus.classList.toggle("error", !!damaged || !valid);
+  const label = valid && !damaged ? local + " local · " + peers + " from peers" : "Unavailable";
+  if (elements.expertCount.textContent !== label) {
+    elements.expertCount.textContent = label;
+    const slots = [];
+    if (valid && !damaged) {
+      for (let i = 0; i < capacity; i++) {
+        const segment = document.createElement("i");
+        segment.className = i < local ? "local" : i < active ? "peer" : "";
+        slots.push(segment);
+      }
+    }
+    elements.expertSlots.replaceChildren(...slots);
+  }
+  const detail = damaged || !valid ? "Expert verification failed. Check your saved workspace."
+    : active ? (top_k === 1 ? "Chat uses one expert." : "Chat selects two experts per token.") +
+        " All computation stays on this computer."
+    : "Chat uses the base model. Training can add the first expert on this computer.";
+  const extra = job.experts_shared ? "Shards published this session · " + job.experts_shared : "";
+  elements.expertDetail.textContent = [detail, valid && !damaged && message, extra].filter(Boolean).join(" ");
 }
 
 function renderReaderProgress(job, discovery = false) {
@@ -450,6 +487,7 @@ function renderContributionStatus(data) {
   elements.storageGib.disabled = active;
   // Never reuse a tick for a different download or peer-sharing choice.
   if (readsBooks(previous) !== internet || discoversBooks(previous) !== discovery ||
+      usesExperts(previous) !== usesExperts(data) ||
       (previous?.evolution && previous.sharing !== data.sharing) ||
       (internet && state.trainingBusy && !active)) {
     elements.shareConsent.checked = false;
@@ -469,6 +507,7 @@ function renderContributionStatus(data) {
   state.trainingBusy = active;
   renderTrainingDetails(job);
   renderReaderProgress(internet ? job : null, discovery);
+  renderExperts(data);
 
   if (data.evolution) {
     document.querySelector(".contribution-kicker").textContent = data.sharing
@@ -486,8 +525,11 @@ function renderContributionStatus(data) {
       ? "Keep finding and downloading new English books over HTTPS. Train on my CPU until I stop, using verified cached books during outages"
       : internet ? "Check the mirror each session. Download approved books as needed and train until I stop"
       : "Train until I stop";
-    document.querySelector(".share-consent span").textContent = training + (data.sharing
-      ? ". Check peer models locally and share signed model updates over Holochain. Updates may reveal training data."
+    const experts = usesExperts(data) ? ". Train specialized experts on this computer" : "";
+    document.querySelector(".share-consent span").textContent = training + experts + (data.sharing
+      ? usesExperts(data)
+        ? ". Share signed model updates and expert shards through Holochain. Connected peers can keep and serve copies. Updates may reveal training data."
+        : ". Check peer models locally and share signed model updates over Holochain. Updates may reveal training data."
       : internet ? ". Use improved models in chat. Peer sharing stays off."
         : " and use improved models in chat. Nothing is shared.");
   }
@@ -604,6 +646,7 @@ async function changeTraining() {
       ? { confirm_train: true } : { confirm_share: true };
     if (readsBooks(state.contribution)) consent.confirm_internet = true;
     if (discoversBooks(state.contribution)) consent.confirm_discovery = true;
+    if (usesExperts(state.contribution)) consent.confirm_experts = true;
     if (!elements.storageControl.hidden && discoversBooks(state.contribution)) {
       consent.storage_gib = Number(elements.storageGib.value);
     }

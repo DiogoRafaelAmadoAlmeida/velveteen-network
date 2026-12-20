@@ -261,6 +261,7 @@ class ContributionService:
             raise ValueError("internet readers require independent local evolution")
         self.internet_education = internet_education or book_discovery
         self.book_discovery = book_discovery
+        self.experts = model_registry.experts if isinstance(model_registry, Evolution) else None
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
         self._round_deadline: float | None = None
@@ -432,11 +433,18 @@ class ContributionService:
         if control:
             job = control.job()
         evolution = isinstance(self.model_registry, Evolution)
+        bank = {}
+        if self.experts is not None:
+            try:
+                bank["experts"] = self.experts.summary(self.model_registry.read()["active"])
+            except (OSError, ValueError, RuntimeError):
+                bank["experts"] = {"damaged": True, "message": "Check the local model history."}
         # A slow conductor must not gate a local start or hide Stop.
         background_probe = (self.token_file is not None
                             and (evolution or control or job["status"] in {"queued", "running"}))
         return {
             "configured": True,
+            **bank,
             **({"evolution": True, "sharing": self.token_file is not None} if evolution else {}),
             **({"internet_education": True} if self.internet_education else {}),
             **({"book_discovery": True, "storage_gib": self.model_registry.storage_gib} if self.book_discovery else {}),
@@ -559,7 +567,9 @@ class ContributionService:
             raise RequestError(400, "invalid_storage_limit", "Choose a local storage limit of 2, 4 or 8 GiB.")
         if isinstance(self.model_registry, Evolution):
             try:
-                self.model_registry.read()
+                state = self.model_registry.read()
+                if self.experts is not None and self.experts.snapshot(state["active"]).damaged:
+                    raise ValueError("restore the local expert history before training")
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 raise RequestError(409, "evolution_blocked", "Restore the local history before training.") from exc
         if control := self.learner:
@@ -695,6 +705,9 @@ class ContributionService:
         head, client, shared, pending = self.model_registry, None, 0, None
         rotation = None
         exchange = Exchange(head, self.shared_dir)
+        bank = self.experts
+        shard_exchange = pending_shard = None
+        sent = accepted = 0
         pacer = AdaptivePacer()
 
         def report_reader(progress):
@@ -720,6 +733,7 @@ class ContributionService:
                         cancel.wait(delay)
                     continue
                 message = "Learning from the current local model."
+                reader = None
                 if rotation:
                     reader, wait = rotation.acquire(cancel, report_reader)
                     self._set_job(job_id, reader=rotation.current)
@@ -736,18 +750,51 @@ class ContributionService:
                 started = time.monotonic()
                 if rotation:
                     active = head.train(self.steps, self.num_threads, cancel, reader=reader)
-                    rotation.complete()
-                    self._set_job(job_id, reader=rotation.current)
                 else:
                     active = head.train(self.steps, self.num_threads, cancel)
+                if bank is not None and self._advance_round(cancel, "specializing", "Training and checking a local expert."):
+                    shard = bank.learn(reader, self.steps, cancel)
+                    if shard is not None and self.token_file is not None:
+                        pending_shard = head.read()["active"], shard
+                if rotation:
+                    rotation.complete()
+                    self._set_job(job_id, reader=rotation.current)
                 trained = time.monotonic()
                 message = ("Local update passed evaluation." if active else
-                           "Local update did not improve the holdout. Keeping the current model.")
+                           "The base model stayed unchanged after evaluation.")
                 if self.token_file is not None and self._advance_round(cancel, "sharing", message):
                     pending = active or pending
                     try:
                         if client is None:
                             client = self._client(contribution_session=True)
+                        if bank is not None:
+                            from . import expert_exchange
+                            if pending_shard and pending_shard[0] != head.read()["active"]:
+                                pending_shard = None
+                            if pending_shard:
+                                source, (weights, evidence) = pending_shard
+                                try:
+                                    expert_exchange.publish(head, source, weights, self.shared_dir, client, cancel,
+                                                            evidence=evidence)
+                                except InterruptedError:
+                                    raise
+                                except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+                                    message += " Expert publication paused."
+                                else:
+                                    sent += 1
+                                    self._set_job(job_id, experts_shared=sent)
+                                    pending_shard = None
+                            try:
+                                if shard_exchange is None:
+                                    shard_exchange = expert_exchange.Exchange(head, self.shared_dir)
+                                offered = shard_exchange.receive(client, cancel)
+                                if offered is not None and bank.include(offered, cancel):
+                                    accepted += 1
+                                    self._set_job(job_id, experts_accepted=accepted)
+                            except InterruptedError:
+                                raise
+                            except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+                                message += " Peer expert unavailable or rejected."
                         if pending:
                             try:
                                 result = publish(head, pending, self.shared_dir, client, cancel)
@@ -973,10 +1020,18 @@ class LocalHTTPServer(ThreadingHTTPServer):
             try:
                 state = self.registry_state()
                 active = state["active"]
-                if self._runtime is None or self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]:
+                bank = getattr(self.model_registry, "experts", None)
+                selection = bank.snapshot(active) if bank is not None else None
+                revision = selection.revision if selection else None
+                if (self._runtime is None or self._runtime.metadata["checkpoint_id"] != active["checkpoint_id"]
+                        or self._runtime.metadata.get("expert_revision") != revision):
                     candidate = ModelRuntime.load(Path(active["run"]))
                     if candidate.metadata["checkpoint_id"] != active["checkpoint_id"]:
                         raise ValueError("the selected checkpoint changed while loading")
+                    if revision:
+                        from .experts import attach
+                        candidate.model = attach(candidate.model, selection.tensors)
+                        candidate.metadata["expert_revision"] = revision
                     self._runtime = candidate
                 self._pilot_active = active
                 status = state["pilot_status"]
@@ -986,7 +1041,9 @@ class LocalHTTPServer(ThreadingHTTPServer):
                 active = self._pilot_active
                 status = "blocked"
             return self._runtime, {"status": status, **{k: active[k] for k in (
-                "generation", "model_id", "checkpoint_id")}}
+                "generation", "model_id", "checkpoint_id")},
+                **({"expert_revision": self._runtime.metadata["expert_revision"]}
+                   if "expert_revision" in self._runtime.metadata else {})}
 
     @property
     def runtime(self) -> ModelRuntime:
@@ -1077,6 +1134,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "request_id": request_id,
                 "seed": seed,
                 "checkpoint_id": runtime.metadata.get("checkpoint_id"),
+                **_expert_revision(runtime),
                 "context_tokens": context_tokens,
                 "context_length": runtime.model.config.context_length,
             })
@@ -1088,6 +1146,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "request_id": request_id,
                 "seed": seed,
                 "checkpoint_id": runtime.metadata.get("checkpoint_id"),
+                **_expert_revision(runtime),
                 "context_tokens": context_tokens,
                 "context_length": runtime.model.config.context_length,
                 "generated_tokens": generated_tokens,
@@ -1441,6 +1500,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 "status": "ready",
                 **({"pilot": pilot} if pilot else {}),
                 "checkpoint_id": runtime.metadata.get("checkpoint_id"),
+                **_expert_revision(runtime),
                 "generation": active["generation"] if active and active["checkpoint_id"] == runtime.metadata["checkpoint_id"] else None,
                 "network_model_id": active["model_id"] if active and active["checkpoint_id"] == runtime.metadata["checkpoint_id"] else None,
                 "step": runtime.metadata.get("step"),
@@ -1475,6 +1535,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     events = [row["body"] for row in state["history"][-20:]]
                     self._send_json(200, {
                         "configured": True, "managed": True, "evolution": True,
+                        **({"experts": registry.experts.summary(active)} if registry.experts is not None else {}),
                         "generation": active["generation"], "model_id": active["model_id"],
                         "checkpoint_id": active["checkpoint_id"], "parent_model_id": active["parent_model_id"],
                         "history": [dict(action=e["action"], generation=e["model"]["generation"],
@@ -1660,6 +1721,7 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             "text": text,
             "seed": seed,
             "checkpoint_id": runtime.metadata.get("checkpoint_id"),
+            **_expert_revision(runtime),
             "context_tokens": context_tokens,
             "context_length": runtime.model.config.context_length,
         }
@@ -1741,6 +1803,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     raise RequestError(400, "internet_not_confirmed", "Confirm approved internet reader downloads before training.")
                 if service.book_discovery and body.get("confirm_discovery") is not True:
                     raise RequestError(400, "discovery_not_confirmed", "Confirm automatic discovery of new books before training.")
+                if service.experts is not None and body.get("confirm_experts") is not True:
+                    raise RequestError(400, "experts_not_confirmed", "Confirm expert training and the current sharing choice.")
                 queued = service.start(storage_gib=body["storage_gib"]) if "storage_gib" in body else service.start()
                 self._send_json(202, self._committee_job(queued))
                 return
@@ -1794,6 +1858,11 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(500, "generation_failed", "Generation failed. Check the local server terminal for details.")
 
 
+def _expert_revision(runtime):
+    revision = runtime.metadata.get("expert_revision")
+    return {"expert_revision": revision} if revision else {}
+
+
 def serve(
     run_dir: Path,
     port: int = 8000,
@@ -1820,6 +1889,7 @@ def serve(
     evolution_storage_gib: int | None = None,
     internet_education: bool = False,
     book_discovery: bool = False,
+    experts: bool = False,
     evaluation: list[Path] | None = None,
     rollback_evolution: bool = False,
     language_progress_dir: Path | None = None,
@@ -1852,8 +1922,8 @@ def serve(
         if prior and prior.read()["pilot_status"] != "waiting_for_policy":
             raise ValueError("use a separate network status path for an independent lineage")
         registry = Evolution(evolution_dir, run_dir, identity_path, dataset_dir, evaluation,
-                             storage_gib=2 if evolution_storage_gib is None else evolution_storage_gib)
-    elif evaluation or rollback_evolution or internet_education or book_discovery or evolution_storage_gib is not None:
+                             storage_gib=2 if evolution_storage_gib is None else evolution_storage_gib, experts=experts)
+    elif evaluation or rollback_evolution or internet_education or book_discovery or evolution_storage_gib is not None or experts:
         raise ValueError("local evaluation, internet readers and rollback require --evolution-dir")
     if registry is None:
         from .pilot import configured_head

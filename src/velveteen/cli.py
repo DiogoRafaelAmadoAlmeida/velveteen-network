@@ -201,6 +201,8 @@ def _parser() -> argparse.ArgumentParser:
                        help="on training consent, rotate verified internet readers in local evolution")
     serve.add_argument("--discover-books", action="store_true",
                        help="on training consent, discover new eligible English books in the mirror catalog")
+    serve.add_argument("--experts", action="store_true",
+                       help="train and route locally verified expert shards with independent evolution")
     serve.add_argument("--evaluation-dataset", type=Path, action="append", default=[],
                        help="separate improvement holdout, repeat for additional retention checks")
     serve.add_argument("--rollback-evolution", action="store_true", help="restore the previous local model before serving")
@@ -289,6 +291,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     run_peer.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
     run_peer.add_argument("--evolution", action="store_true", help="exchange cumulative models with other open peers")
+    run_peer.add_argument("--experts", action="store_true",
+                          help="replicate signed expert shards over Holochain with --evolution")
     run_peer.add_argument("--sync-policy", type=Path, help="pinned seed identity and validator policy JSON")
     run_peer.add_argument("--sync-dir", type=Path, default=Path("artifacts/checkpoints"))
     run_peer.add_argument("--consume-only", action="store_true", help="do not serve replicated checkpoints")
@@ -659,6 +663,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             evolution_storage_gib=args.evolution_storage_gib,
             internet_education=args.internet_education,
             book_discovery=args.discover_books,
+            experts=args.experts,
             rollback_evolution=args.rollback_evolution,
             language_progress_dir=args.language_progress_dir,
             curriculum_ledger=args.curriculum_ledger,
@@ -814,6 +819,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                             holochain=client,
                             open_network=args.open_network,
                             evolution=args.evolution,
+                            experts=args.experts,
                             poll_interval=args.poll_interval,
                             active_registry=args.active_registry,
                             learning=learning,

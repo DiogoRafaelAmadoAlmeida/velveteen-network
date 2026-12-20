@@ -148,7 +148,7 @@ class Evolution:
 
     STORAGE_CHOICES = (2, 4, 8)
 
-    def __init__(self, root, seed_run, identity, dataset, evaluation, *, storage_gib=2):
+    def __init__(self, root, seed_run, identity, dataset, evaluation, *, storage_gib=2, experts=False):
         if type(storage_gib) is not int or storage_gib not in self.STORAGE_CHOICES:
             raise ValueError("choose a local storage limit of 2, 4 or 8 GiB")
         # A local resource preference must never change the signed lineage.
@@ -180,6 +180,10 @@ class Evolution:
                 _durable_json(self.path, dict(settings=self.settings, history=[]))
                 _durable_json(self.anchor, dict(count=0, digest=self.origin))
         self.read()
+        self.experts = None
+        if experts:
+            from .expert_bank import ExpertBank
+            self.experts = ExpertBank(self)
 
     def material(self):
         train = load_prepared_dataset(self.dataset)
@@ -320,6 +324,9 @@ class Evolution:
     def _install(self, state, stage, action, before, after, cancel, **evidence):
         active = state["active"]
         model = dict(model_identity(stage, active["model_id"]), generation=active["generation"] + 1)
+        if self.experts is not None and not self.experts.carry(active, model, stage, after, cancel):
+            self._resample = True
+            return None
         target = self._run(model)
         target.parent.mkdir(exist_ok=True, mode=0o700)
         if target.parent.is_symlink() or os.path.lexists(target):

@@ -269,7 +269,7 @@ class Runtime:
         # peer run validates or publishes the signed profile before announcing
         # peer_online. Only then may the dashboard use the signing credentials.
         self.stage = "connect the signed Holochain profile"
-        self.spawn([*self.cli, "peer", "run", "--open-network", "--evolution", "--base-run", self.seed,
+        self.spawn([*self.cli, "peer", "run", "--open-network", "--evolution", "--experts", "--base-run", self.seed,
                     "--identity", self.identity, "--incoming-dir", self.data / "incoming", *connection],
                    marker=rb'^\{"status": "peer_online", "transport": "holochain-p2p",')
         return connection
@@ -285,7 +285,7 @@ class Runtime:
         self.spawn([*self.cli, "serve", "--port", str(port), "--run", self.seed,
                     "--identity", self.identity, "--contribute-dataset", PAYLOAD / "datasets/train",
                     "--evaluation-dataset", PAYLOAD / "datasets/evaluation", "--evolution-dir", self.evolution,
-                    "--internet-education", "--discover-books", *connection],
+                    "--internet-education", "--discover-books", "--experts", *connection],
                    marker=rb"^Velveteen dashboard: " + re.escape(url[:-1].encode()) + rb"$")
         self.web_port = port
         deadline = time.monotonic() + 90

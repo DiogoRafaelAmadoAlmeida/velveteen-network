@@ -549,6 +549,11 @@ def publish_contribution_bundle(
         base_state=base_state,
         max_update_norm=max_update_norm,
     )
+    return _publish_verified_bundle(bundle_dir, manifest, own_id, share_dir, holochain, cancel, store)
+
+
+def _publish_verified_bundle(bundle_dir, manifest, own_id, share_dir, holochain, cancel, store):
+    """Common profile binding and DHT publication after domain-specific tensor checks."""
     profile_records = holochain.list_peer_profiles()
     profiles = _profile_map(profile_records)
     own_profile = profiles.get(own_id)
@@ -733,6 +738,9 @@ def _incoming_reserved_bytes(root: Path) -> int:
 
 
 class PeerTransferInbox:
+    manifest_limit = MAX_MANIFEST_BYTES
+    update_limit = MAX_CONTRIBUTION_BYTES
+
     def __init__(
         self,
         *,
@@ -756,10 +764,8 @@ class PeerTransferInbox:
         self.trusted_agent_ids = set(trusted_agent_ids)
         self.open_network = open_network
         self.max_update_norm = max_update_norm
-        self.store = PeerBundleStore(shared_dir)
-        self.base_metadata, self.tokenizer, self.base_state = _load_base_state(self.base_run)
-        self.network_parent_id = network_parent_id or self.base_metadata["checkpoint_id"]
-        self.model_config = ModelConfig.from_dict(self.base_metadata["model_config"])
+        self.store = self._make_store(shared_dir)
+        self._configure_base(network_parent_id)
         self._lock = threading.RLock()
         self._pending_requests: dict[str, float] = {}
         self.errors = {}
@@ -770,6 +776,14 @@ class PeerTransferInbox:
         self._serving_transfers: set[tuple[str, str]] = set()
         self._profile_cache: dict[str, dict[str, Any]] = {}
         self._profile_cache_until = 0.0
+
+    def _make_store(self, shared_dir):
+        return PeerBundleStore(shared_dir)
+
+    def _configure_base(self, network_parent_id):
+        self.base_metadata, self.tokenizer, self.base_state = _load_base_state(self.base_run)
+        self.network_parent_id = network_parent_id or self.base_metadata["checkpoint_id"]
+        self.model_config = ModelConfig.from_dict(self.base_metadata["model_config"])
 
     def should_request(self, contribution_id: str, *, retry_seconds: int = 180) -> bool:
         if (self.output / contribution_id[7:]).is_dir():
@@ -925,8 +939,8 @@ class PeerTransferInbox:
                         or manifest.get("contribution_id") != contribution_id
                         or isinstance(manifest.get("delta_bytes"), bool)
                         or not isinstance(manifest.get("delta_bytes"), int)
-                        or not 1 <= manifest["delta_bytes"] <= MAX_CONTRIBUTION_BYTES
-                        or len(raw_manifest) > MAX_MANIFEST_BYTES):
+                        or not 1 <= manifest["delta_bytes"] <= self.update_limit
+                        or len(raw_manifest) > self.manifest_limit):
                     raise ValueError("transfer manifest is malformed or too large")
                 expected_chunks = math.ceil(manifest["delta_bytes"] / TRANSFER_CHUNK_BYTES)
                 if signal.get("total_chunks") != expected_chunks or expected_chunks > 512:
@@ -1028,28 +1042,29 @@ class PeerTransferInbox:
             if record is None:
                 raise ValueError("the bound author's contribution metadata is not available yet")
             _check_holochain_contribution(record, manifest, contributor_profile)
-            load_and_verify_contribution(
-                completed,
-                expected_parent_id=self.network_parent_id,
-                expected_model_config_hash=sha256_bytes(canonical_json(self.base_metadata["model_config"])),
-                expected_architecture_version=self.model_config.architecture_version,
-                expected_tokenizer_id=self.tokenizer.tokenizer_id,
-                expected_context_length=self.model_config.context_length,
-                base_state=self.base_state,
-                max_update_norm=self.max_update_norm,
-            )
-            destination = self.output / contribution_id[7:]
-            if destination.exists():
-                shutil.rmtree(completed, ignore_errors=True)
-            else:
-                os.rename(completed, destination)
-            self.store.register(destination)
+            self._retain_verified(completed, manifest)
             self.errors.pop(contribution_id, None)
             shutil.rmtree(staging, ignore_errors=True)
             self.holochain.acknowledge_contribution_transfer(source_agent, contribution_id)
             print(json.dumps({"status": "p2p_transfer_received", "contribution_id": contribution_id}, ensure_ascii=False), flush=True)
         finally:
             shutil.rmtree(completed, ignore_errors=True)
+
+    def _retain_verified(self, completed, manifest):
+        load_and_verify_contribution(
+            completed,
+            expected_parent_id=self.network_parent_id,
+            expected_model_config_hash=sha256_bytes(canonical_json(self.base_metadata["model_config"])),
+            expected_architecture_version=self.model_config.architecture_version,
+            expected_tokenizer_id=self.tokenizer.tokenizer_id,
+            expected_context_length=self.model_config.context_length,
+            base_state=self.base_state,
+            max_update_norm=self.max_update_norm,
+        )
+        destination = self.output / manifest["contribution_id"][7:]
+        if not destination.exists():
+            os.rename(completed, destination)
+        self.store.register(destination)
 
 
 def sync_contributions(
@@ -1169,14 +1184,18 @@ def run_peer_node(
     learning: Any = None,
     synchronization: Any = None,
     evolution: bool = False,
+    experts: bool = False,
 ) -> None:
     network_parent_id = None
+    if experts and not evolution:
+        raise ValueError("expert replication requires local evolution")
     if evolution:
         from .evolution import address
         from .generations import model_identity
         if (not open_network or not base_run or active_registry or synchronization or learning or trusted_agent_ids):
             raise ValueError("evolution requires a fixed seed and open peer transfers only")
-        network_parent_id = address(model_identity(Path(base_run).expanduser()))
+        seed = model_identity(Path(base_run).expanduser())
+        network_parent_id = address(seed)
     if active_registry is not None and synchronization is None:
         from .generations import ActiveModelRegistry
 
@@ -1258,6 +1277,10 @@ def run_peer_node(
             shared_dir=shared_dir, holochain=holochain, trusted_agent_ids=trusted_agent_ids,
             open_network=open_network, max_update_norm=max_update_norm, network_parent_id=network_parent_id,
         )
+    replicas = None
+    if experts:
+        from .expert_exchange import ReplicaInbox
+        replicas = ReplicaInbox(seed, own_agent_id, base_run, identity_path, shared_dir, holochain)
     stop_reader = threading.Event()
 
     def read_signals(process: Any) -> None:
@@ -1277,7 +1300,8 @@ def run_peer_node(
             if event.get("event") == "checkpoint" and synchronization is not None:
                 synchronization.handle(event)
             elif event.get("event") in {"transfer", "request", "ack"} and inbox is not None:
-                inbox.handle_event(event)
+                receiver = replicas if replicas and replicas.handles(event) else inbox
+                receiver.handle_event(event)
 
     def start_signal_listener() -> tuple[Any, threading.Thread]:
         process = holochain.start_transfer_signal_listener()
@@ -1400,6 +1424,11 @@ def run_peer_node(
                 )
                 if inbox is None:
                     raise RuntimeError("no verified checkpoint is available")
+                if replicas is not None:
+                    try:
+                        replicas.sync(connected)
+                    except Exception as exc:
+                        print(f"Expert discovery failed: {str(exc)[:240]}", flush=True)
                 inbox.store.refresh()
                 if (trusted_agent_ids or open_network) and not (synchronization and synchronization.policy.rounds
                                                                and not (learning and learning.validator)):

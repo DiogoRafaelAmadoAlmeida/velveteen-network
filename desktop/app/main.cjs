@@ -140,7 +140,7 @@ async function switchMode(mode) {
       defaultId: 1, cancelId: 1, title: name,
       message: sharing ? "Join the Velveteen network?" : "Disconnect from other participants?",
       detail: (sharing
-        ? "This publishes a signed public profile and lets peers exchange signed models through Holochain. Updates may include earlier local learning and reveal training information. Your chats stay private."
+        ? "This publishes a signed public profile. While connected, this computer can store and serve copies of expert shards through Holochain, even when training is off. Training can share signed models and expert shards that reveal earlier local learning. Chat stays on this computer."
         : "The desktop peer and its conductor will stop. Previously shared records stay public. Starting training again still checks the approved book mirror.")
         + "\n\nThis closes the current conversation and stops training. Your model and learning history are kept. Training stays off until you start it again.",
     });

@@ -85,6 +85,8 @@ class VelveteenLM(nn.Module):
         self.token_embedding = nn.Embedding(config.vocab_size, config.d_model)
         self.embedding_dropout = nn.Dropout(config.dropout)
         self.blocks = nn.ModuleList(DecoderBlock(config) for _ in range(config.n_layers))
+        # Optional inference snapshot. Dense checkpoints keep their original keys and initialization.
+        self.experts: nn.Module | None = None
         self.final_norm = nn.LayerNorm(config.d_model)
         self.apply(self._initialize)
         for block in self.blocks:
@@ -120,6 +122,8 @@ class VelveteenLM(nn.Module):
         x = self.embedding_dropout(self.token_embedding(token_ids))
         for block in self.blocks:
             x = block(x)
+        if self.experts is not None:
+            x = self.experts(x)
         x = self.final_norm(x)
         return F.linear(x, self.token_embedding.weight)
 
