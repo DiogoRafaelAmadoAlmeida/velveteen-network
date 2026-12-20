@@ -291,6 +291,43 @@ def test_new_tied_host_fetches_a_trained_head_before_install(sessions, tmp_path)
     assert b.model["generation"] == 1 and b.model["previous"] == a.pipe.tip
 
 
+def test_missing_cold_backup_is_checked_and_repaired_without_reassignment(sessions):
+    a, b, _ = sessions
+    online(a, b)
+    state = a.pipe.state
+    index = next(i for i, row in enumerate(state["placements"]) if a.pipe.owner in row)
+    digest = state["digests"][index]
+    cold = b.worker._path(b.pipe.space, digest)
+    assert cold.is_file() and a.status()["backed_up"]
+    cold.unlink()
+    a.refresh(a.wire.refresh())
+    assert cold.is_file() and a.status()["backed_up"] and a.pipe.state is state
+    assert b.worker.read(b.pipe.space, digest) == a.worker.read(a.pipe.space, digest)
+    b.wire.calls.clear()
+    b.refresh(b.wire.refresh())
+    assert not any(op == "shared/backup" for op, _, _ in b.wire.calls)
+
+
+def test_rejoin_can_verify_newer_tip_when_an_old_layer_is_unavailable(sessions, tmp_path):
+    a, b, _ = sessions
+    online(a, b)
+    assert a.train_once(tmp_path / "lesson")["generation"] == 1
+    online(a, b)
+    digest = b.pipe.state["digests"][1]
+    online(a)
+    assert a.train_once(tmp_path / "lesson")["generation"] == 2
+    assert digest != a.pipe.state["digests"][1]
+    # Simulate the remaining copies of one obsolete digest being unreachable.
+    for peer in (a, b):
+        peer.worker._path(peer.pipe.space, digest).unlink()
+    returning = restart(b)
+    assert not returning.pipe.ready and returning.model["generation"] == 1
+    returning.wire.instances[returning.pipe.owner] = returning
+    returning.refresh(returning.wire.refresh())
+    assert returning.pipe.ready and returning.pipe.tip == a.pipe.tip
+    assert returning.model["generation"] == 2 and returning.status()["backed_up"]
+
+
 def test_loopback_only_and_no_static_traversal(sessions):
     with ThreadingHTTPServer(("127.0.0.1", 0), ParallelHandler) as server:
         server.pool = sessions[0]

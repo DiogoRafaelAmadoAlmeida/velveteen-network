@@ -54,7 +54,6 @@ class SharedPipeline(Pipeline):
         self.tip = self.space
         self.backed_up = False
         self.ready = False
-        self._score = None
         if self.path.exists():
             selected = json.loads(self.path.read_bytes())
             pointer = selected["body"]
@@ -62,6 +61,9 @@ class SharedPipeline(Pipeline):
                 raise ValueError("invalid local model selection")
             self.tip = pointer["tip"]
         body = self.journal.verify(self.tip)
+        # A previously selected, locally signed tip already passed our exam.
+        # Its old holders need not reappear to verify a newer candidate.
+        self._score = body["loss"]
         self.config = checked_config(body["config"])
         self.state = dict(body, placements=[[] for _ in body["digests"]])
         try:
@@ -76,7 +78,7 @@ class SharedPipeline(Pipeline):
         return self.journal.read(tip)
 
     def serve(self, agent, op, meta, payload):
-        if op not in {"capacity", "forget", "put", "check", "read", "backup", "forward", "backward"}:
+        if op not in {"capacity", "forget", "put", "check", "read", "stored", "backup", "forward", "backward"}:
             raise ValueError("unknown shared operation")
         if op not in {"capacity", "forget"}:
             cfg = checked_config(meta["config"])
@@ -86,6 +88,20 @@ class SharedPipeline(Pipeline):
             if not _id(meta["step"]):
                 raise ValueError("invalid learner step")
             meta = dict(meta, step=en.digest([agent, meta["step"]]))
+        if op == "stored":
+            # Hash the disk file without loading it into the resident weight cache.
+            digest = meta["digest"]
+            if not _id(digest):
+                raise ValueError("invalid backup digest")
+            try:
+                self.worker.read(self.space, digest)
+            except FileNotFoundError:
+                return {"present": False}, b""
+            except ValueError:
+                if self.worker._path(self.space, digest).exists():
+                    raise
+                return {"present": False}, b""
+            return {"present": True, "digest": digest}, b""
         if op == "backup":
             i = meta["index"]
             if type(i) is not int or not 0 <= i <= cfg.n_layers or content(payload) != meta["digest"]:
@@ -144,6 +160,9 @@ class SharedPipeline(Pipeline):
             candidates = sorted(set(self.capacities) - set(hosts))
             backup = candidates[i % len(candidates)]
             digest = state["digests"][i]
+            receipt, _ = self._call(backup, "stored", self._meta(i, digest))
+            if receipt.get("present") is True and receipt.get("digest") == digest:
+                continue
             data = self._read(i, digest, hosts)
             ack, _ = self._call(backup, "backup", self._meta(i, digest), data)
             if ack.get("digest") != digest:
@@ -177,11 +196,11 @@ class SharedPipeline(Pipeline):
 
     def rebalance(self):
         with self.lock:
-            previous = set(self.capacities)
+            previous = self.state
             try:
                 result = super().rebalance()
-                if previous != set(self.capacities) and len(self.capacities) == 1:
-                    self.backed_up = False
+                if previous is self.state:
+                    self.backed_up = self._protect(self.state)
                 self.ready = True
                 return result
             except FAULT:
@@ -238,10 +257,14 @@ class SharedPipeline(Pipeline):
             if rank(tip, body) >= rank(self.tip, self.state):
                 return False
             old = self.config
-            if body["loss"] is not None and self._score is None:
-                self._score = self._measure(self.state)
-            self.config = checked_config(body["config"])
             try:
+                if body["loss"] is not None and self._score is None:
+                    # Before the first learned step all added blocks implement
+                    # the identity, so the pinned seed gives the same baseline.
+                    self.config = self.base
+                    seed = self.journal.read(self.space)
+                    self._score = self._measure(dict(seed, placements=[[self.owner] for _ in seed["digests"]]))
+                self.config = checked_config(body["config"])
                 plan = self._plan(self.config)
                 candidate = dict(body, placements=plan)
                 if body["loss"] is not None:
