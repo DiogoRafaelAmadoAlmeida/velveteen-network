@@ -95,13 +95,17 @@ def trial(payload, data, seed, url):
             assert runtime.api(local, "/api/training", dict(old, confirm_experts=True))["id"]
 
             def cycle():
-                status = runtime.api(local, "/api/training")
+                status = runtime.api(local, "/api/training", timeout=10)
                 job = status.get("job", {})
                 assert job.get("status") != "failed", job.get("message")
-                return job.get("reader", {}).get("discovered", 0) >= 3 and status["experts"]["local"] > 0
+                # Dense and expert improvements can happen in different rounds.
+                # Only compare the journal and reader ledger after both commits.
+                return (job.get("phase") == "between_rounds" and job.get("generation", 0) > 0
+                        and job.get("reader", {}).get("discovered", 0) >= 3 and status["experts"]["local"] > 0)
 
             until(cycle, timeout=1080)
             runtime.stop_learning(local)
+            assert runtime.api(local, "/api/training", timeout=10)["job"]["status"] == "cancelled"
             db = sqlite3.connect(library.as_uri() + "?mode=ro", uri=True)
             try:
                 assert db.execute("SELECT COUNT(*) FROM schedule").fetchone()[0] > 3
@@ -110,8 +114,8 @@ def trial(payload, data, seed, url):
             finally:
                 db.close()
             history = json.loads((root / "active.json").read_text())["history"]
-            assert history and all(entry["body"]["book"]["source_id"] in {f"pg-book-{n}" for n in books}
-                                   for entry in history)
+            sources = {entry["body"]["book"]["source_id"] for entry in history}
+            assert history and sources <= {f"pg-book-{n}" for n in books}, (len(history), sources, books)
             print("Catalog discovery and training on three distinct new books passed.", flush=True)
             learned = runtime.api(local, "/api/health")
             reply = runtime.api(local, "/api/chat", {"message": "Hello", "max_new_tokens": 4, "seed": 7}, timeout=30)
@@ -156,7 +160,8 @@ def trial(payload, data, seed, url):
                     def published():
                         job = runtime.api(web, "/api/training").get("job", {})
                         assert job.get("status") != "failed", job.get("message")
-                        return job.get("rounds_shared", 0) >= 1 and job.get("experts_shared", 0) >= 1
+                        return (job.get("phase") == "between_rounds" and job.get("rounds_shared", 0) >= 1
+                                and job.get("experts_shared", 0) >= 1 and job["reader"]["discovered"] > len(books))
 
                     until(published, timeout=720)
                     runtime.stop_learning(web)
