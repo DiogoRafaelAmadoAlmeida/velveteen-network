@@ -2,6 +2,7 @@
 """Exercise a staged desktop payload with disposable data and loopback Kitsune."""
 import argparse
 import json
+import os
 from pathlib import Path
 import queue
 import re
@@ -16,8 +17,7 @@ import time
 import runtime
 
 
-# Override the network only in this test process. No test flag, endpoint
-# override or environment switch is exposed by the shipped application.
+# Legacy workspace upgrade checks use their own disposable private seed.
 WORKER = """
 import sys
 sys.path.insert(0, sys.argv.pop(1))
@@ -93,7 +93,7 @@ def parallel_trial(child, events, data, preserved, previous_web, previous_app):
         assert state["job"]["status"] == "idle"
         assert not any(root.rglob("books.sqlite3"))
         model = state["model"]
-        assert model["generation"] == 0 and len(model["placements"]) > 1
+        assert state["network_generation"] == model["generation"] == 0 and len(model["placements"]) > 1
         assert all(len(row) == 1 for row in model["placements"])
         assert {row[0] for row in model["placements"]} == {state["agent"]}
         assert model["capacity_bytes"] >= model["weight_bytes"], "solo placement not ready"
@@ -160,7 +160,7 @@ def trial(payload, data, seed, url):
                 assert job.get("status") != "failed", job.get("message")
                 # Dense and expert improvements can happen in different rounds.
                 # Only compare the journal and reader ledger after both commits.
-                return (job.get("phase") == "between_rounds" and job.get("generation", 0) > 0
+                return (job.get("rounds_completed", 0) >= 3 and job.get("generation", 0) > 0
                         and job.get("reader", {}).get("discovered", 0) >= 3 and status["experts"]["local"] > 0)
 
             until(cycle, timeout=1080)
@@ -220,7 +220,7 @@ def trial(payload, data, seed, url):
                     def published():
                         job = runtime.api(web, "/api/training").get("job", {})
                         assert job.get("status") != "failed", job.get("message")
-                        return (job.get("phase") == "between_rounds" and job.get("rounds_shared", 0) >= 1
+                        return (job.get("rounds_completed", 0) >= 1 and job.get("rounds_shared", 0) >= 1
                                 and job.get("experts_shared", 0) >= 1 and job["reader"]["discovered"] > len(books))
 
                     until(published, timeout=720)
@@ -240,7 +240,9 @@ def trial(payload, data, seed, url):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--payload", type=Path, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--payload", type=Path)
+    target.add_argument("--window", type=Path)
     parser.add_argument("--kitsune", type=Path, required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="Velveteen desktop trial ") as directory:
@@ -249,8 +251,16 @@ def main():
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as kit:
             try:
                 until(lambda: kit.poll() is None and listening(port), timeout=20)
-                trial(args.payload.resolve(), Path(directory) / "Private profile",
-                      "desktop-test-" + secrets.token_hex(24), f"http://127.0.0.1:{port}/")
+                url = f"http://127.0.0.1:{port}/"
+                if args.window:
+                    # The installed app uses a fresh profile and a random test
+                    # DNA. A normal launch never receives these overrides.
+                    subprocess.run([args.window.resolve(), "--desktop-smoke-test"],
+                                   env=dict(os.environ, VELVETEEN_SMOKE_NETWORK=url, TMPDIR=directory),
+                                   timeout=720, check=True)
+                else:
+                    trial(args.payload.resolve(), Path(directory) / "Private profile",
+                          "desktop-test-" + secrets.token_hex(24), url)
             finally:
                 kit.terminate()
                 kit.wait(timeout=10)

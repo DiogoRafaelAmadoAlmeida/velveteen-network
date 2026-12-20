@@ -163,8 +163,28 @@ def local_service(head):
         thread.join(3)
 
 
+def pause_second_round(head, monkeypatch):
+    """Keep the first completed selection stable while the test uses the real Stop API."""
+    ready = Event()
+    train = head.train
+    first = True
+
+    def controlled(steps, threads, cancel, **kwargs):
+        nonlocal first
+        if first:
+            first = False
+            return train(steps, threads, cancel, **kwargs)
+        ready.set()
+        assert cancel.wait(10)
+        raise InterruptedError
+
+    monkeypatch.setattr(head, "train", controlled)
+    return ready
+
+
 def test_local_dashboard_consent_stop_and_next_message(lab, monkeypatch):
     head = lab.head()
+    ready = pause_second_round(head, monkeypatch)
     pacer = pacing.AdaptivePacer(sample=pacing.ResourceSample)
     monkeypatch.setattr(pacing, "AdaptivePacer", lambda: pacer)
     with local_service(head) as (server, service):
@@ -175,11 +195,10 @@ def test_local_dashboard_consent_stop_and_next_message(lab, monkeypatch):
         status, _, raw = _request(server.server_port, "/api/training", {"confirm_train": True})
         assert status == 202
         job_id = json.loads(raw)["id"]
-        deadline = time.monotonic() + 30
-        while service.status()["job"]["phase"] != "between_rounds":
-            assert time.monotonic() < deadline and service.status()["job"]["status"] != "failed", service.status()
-            time.sleep(.025)
+        assert ready.wait(30), service.status()
+        assert service.status()["job"]["phase"] == "training"
         assert _request(server.server_port, "/api/training/stop", {"job_id": job_id})[0] == 202
+        deadline = time.monotonic() + 5
         while service.status()["job"]["status"] != "cancelled":
             assert time.monotonic() < deadline
             time.sleep(.025)
@@ -278,3 +297,31 @@ def test_offline_publication_failure_does_not_block_incoming_or_local_training(l
         service._job = dict(id="test", status="queued")
         service._run("test", lab.cancel)
         assert lab.cancel.is_set() and service._job["status"] == "cancelled"
+
+
+def test_network_generation_requires_fresh_matching_sharing_status_and_keeps_chat_local(lab):
+    from urllib.request import urlopen
+    head = lab.head()
+    with local_service(head) as (server, service):
+        now = int(time.time())
+        live = dict(schema_version=1, connected_nodes=2, checkpoint_id=head.seed["checkpoint_id"],
+                    updated_at_unix_seconds=now, valid_until_unix_seconds=now + 120, network_generation=17)
+
+        def health(**changes):
+            server.network_status_file.write_text(json.dumps(dict(live, **changes)))
+            with urlopen(f"http://127.0.0.1:{server.server_port}/api/health", timeout=5) as reply:
+                info = json.load(reply)
+            assert info["generation"] == info["pilot"]["generation"] == 0
+            return info["network"]
+
+        assert "network_generation" not in health()
+        service.token_file = lab.root / "token"
+        assert health()["network_generation"] == 17
+        assert health(connected_nodes=1, network_generation=0)["network_generation"] == 0
+        for changes in (dict(checkpoint_id=None), dict(checkpoint_id="sha256:" + "a" * 64),
+                        dict(valid_until_unix_seconds=now), dict(updated_at_unix_seconds=now + 60),
+                        *(dict(network_generation=x) for x in (None, -1, True, 2.5, 2**53, "8"))):
+            assert "network_generation" not in health(**changes)
+        service.token_file = None
+        assert "network_generation" not in health()
+        assert service.status()["job"]["status"] == "idle" and not head.read()["history"]

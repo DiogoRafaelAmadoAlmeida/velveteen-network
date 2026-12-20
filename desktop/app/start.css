@@ -1,33 +1,85 @@
-* { box-sizing: border-box }
+* { box-sizing: border-box; }
+[hidden] { display: none; }
+:root {
+  color-scheme: light;
+  --accent: linear-gradient(115deg, #23c6b2, #5d8ff0 48%, #8058f6);
+  color: #181a2b;
+  font: 15px/1.6 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
 body {
   margin: 0;
-  height: 100vh;
+  min-height: 100vh;
   display: grid;
   place-items: center;
-  font: 15px/1.6 system-ui, sans-serif;
-  color: #242843;
-  background: radial-gradient(ellipse at 18% 0, #def8f5, transparent 60%),
-              radial-gradient(ellipse at 93% 86%, #e6e2fc, transparent 60%), #f8f9fe;
+  background:
+    radial-gradient(ellipse at 82% 10%, #7758f71a, transparent 38%),
+    radial-gradient(ellipse at 8% 50%, #24bfae17, transparent 42%), #f5f7fb;
 }
 body::before {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle, #717cb329 1px, transparent 1.2px) 50% 50%/24px 24px;
-  mask-image: radial-gradient(ellipse, transparent 28%, black 92%);
-  content: "";
-  pointer-events: none;
+  position: fixed; inset: 0;
+  background: radial-gradient(circle, #717cb329 .7px, transparent .8px) 50% 50%/24px 24px;
+  mask-image: linear-gradient(#000, transparent 85%);
+  opacity: .46; content: ""; pointer-events: none;
 }
-main { text-align: center; max-width: 520px; padding: 22px }
-.symbol img { filter: drop-shadow(0 13px 15px #505ac32e) }
-h1 { margin: 12px 0 0; font-size: 34px; letter-spacing: -.05em }
-.version { font-size: 10px; font-weight: 720; letter-spacing: .16em; color: #6654c1 }
-.progress { margin: 36px auto 16px; height: 4px; background: #e2e8f4; width: 235px; border-radius: 2px; overflow: hidden }
-.progress::before { content: ""; display: block; width: 50%; height: 100%; background: linear-gradient(90deg, #23c6b2,#648cf5,#8058f6); animation: slide 1.3s infinite alternate ease-in-out }
-@keyframes slide { to { transform: translateX(100%) } }
-@media (prefers-reduced-motion: reduce) { .progress::before { animation: none; width: 100% } }
-p { color: #4b536b; min-height: 2em; max-width: 48ch; overflow-wrap: anywhere }
-button { margin: 4px; padding: 10px 16px; border-radius: 10px; border: 1px solid #cdd1e6; background: white; font: 600 14px system-ui; color: #535679; cursor: pointer }
-button:first-child { color: white; background: #614cdc; border-color: #614cdc }
-button:hover { box-shadow: 0 4px 14px #9691cb44 }
-footer { position: absolute; bottom: 36px; font-size: 13px; color: #667089 }
-[hidden] { display: none }
+main { position: relative; width: min(1050px, 90vw); padding: 28px 0; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 30%; gap: 12px; align-items: center; }
+.version { font-size: 11px; font-weight: 750; letter-spacing: .13em; color: #564fb1; }
+h1 { margin: 12px 0 16px; font-size: clamp(36px, 5.3vw, 68px); font-weight: 730; line-height: 1.07; letter-spacing: -.06em; }
+h1 em { font-style: normal; color: transparent; background: var(--accent); background-clip: text; }
+p { margin: 0; color: #505b74; }
+.lead { font-size: clamp(15px, 1.5vw, 18px); max-width: 53ch; text-wrap: pretty; }
+.symbol {
+  position: relative; display: grid; place-items: center; justify-self: center;
+  width: min(100%, 34vh); aspect-ratio: 1;
+  background: radial-gradient(circle, #dee5ff 0 29%, transparent 30% 42%, #b8c5f1 42.2%, transparent 42.8% 60%, #c1d9e7 60.2%, transparent 60.9%);
+}
+.symbol::before {
+  position: absolute; inset: 0; content: "";
+  background:
+    radial-gradient(circle at 16% 24%, #28bba8 0 5px, transparent 6px),
+    radial-gradient(circle at 71% 28%, #568ee0 0 4px, transparent 5px),
+    radial-gradient(circle at 75% 84%, #8058f6 0 6px, transparent 7px),
+    radial-gradient(circle at 29% 72%, #568ee0 0 4px, transparent 5px);
+}
+.symbol img { width: 52%; height: auto; filter: drop-shadow(0 13px 15px #505ac32e); transform: rotate(-7deg); }
+#permissions:not([hidden]) {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 24px 0;
+  border: 1px solid #363f721a; border-radius: 15px; padding: 24px 0;
+  background: var(--accent) top / 100% 3px no-repeat, #fffffff2;
+  box-shadow: 0 10px 30px #242f560e;
+}
+#permissions > div { padding: 0 clamp(16px, 2vw, 24px); }
+#permissions > div + div { border-left: 1px solid #1f26481a; }
+h2 { margin: 0 0 8px; font-size: 16px; line-height: 1.3; letter-spacing: -.02em; }
+#permissions p { font-size: 14px; line-height: 1.6; }
+#actions { display: flex; flex-wrap: wrap; gap: 12px; }
+button {
+  padding: 12px 20px; border-radius: 9px; border: 1px solid #bcbfe7;
+  background: white; font: 650 15px system-ui, sans-serif; color: #433c8d; cursor: pointer;
+}
+#join, #retry { color: white; background: linear-gradient(112deg, #5053cd, #673cdb); border-color: transparent; box-shadow: 0 7px 17px #5651c62b; }
+button:focus-visible { outline: 3px solid #5548cd; outline-offset: 3px; }
+button:hover { box-shadow: 0 4px 14px #9691cb44; }
+#join:hover, #retry:hover { background: linear-gradient(112deg, #4446b6, #5933bf); }
+footer { margin-top: 14px; color: #59627a; font-size: 13px; }
+body:not([data-state="consent"]) .lead, body:not([data-state="consent"]) footer { display: none; }
+#status:not(:empty) { margin: 18px 0; font-size: 16px; overflow-wrap: anywhere; }
+[data-state="error"] #status { color: #91354a; }
+.progress { margin: 24px 0 16px; height: 4px; background: #dfe4f1; width: min(320px, 100%); border-radius: 2px; overflow: hidden; }
+.progress::before { content: ""; display: block; width: 50%; height: 100%; background: var(--accent); animation: slide 1.3s infinite alternate ease-in-out; }
+@keyframes slide { to { transform: translateX(100%); } }
+@media (max-height: 700px) {
+  main { padding-block: 18px; }
+  .symbol { width: min(100%, 29vh); }
+  #permissions:not([hidden]) { margin: 16px 0; padding-block: 18px; }
+  #permissions p { font-size: 13px; line-height: 1.5; }
+}
+@media (max-width: 740px) {
+  .hero { display: block; }
+  .symbol { display: none; }
+  #permissions:not([hidden]) { display: block; padding: 18px; }
+  #permissions > div { padding: 0; }
+  #permissions > div + div { margin-top: 12px; padding-top: 12px; border-left: none; border-top: 1px solid #1f26481a; }
+}
+@media (prefers-reduced-motion: reduce) { .progress::before { animation: none; width: 100%; } }
+@media (forced-colors: active) { h1 em { color: CanvasText; } }

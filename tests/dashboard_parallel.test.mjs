@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-function dashboard() {
+function dashboard(script = "dashboard.js") {
   const elements = new Map();
   const requests = [];
   function element() {
@@ -39,19 +39,19 @@ function dashboard() {
     return elements.get(selector);
   }
   const api = vm.createContext({
-    crypto, AbortController, TextDecoder,
-    document: { querySelector: get, querySelectorAll: () => [], createElement: element },
+    crypto, AbortController, AbortSignal, TextDecoder, setTimeout() {},
+    document: { getElementById: id => get("#" + id), querySelector: get, querySelectorAll: () => [], createElement: element },
     window: { clearTimeout() {}, setTimeout() {}, setInterval() {} },
     fetch: path => { requests.push(path); return new Promise(() => {}); },
   });
-  vm.runInContext(readFileSync(new URL("../src/velveteen/static/dashboard.js", import.meta.url), "utf8"), api);
+  vm.runInContext(readFileSync(new URL("../src/velveteen/static/" + script, import.meta.url), "utf8"), api);
   return { api, get, requests, details: () => get("#education-details").children.map(node => node.textContent).join(" | ") };
 }
 
 test("the dashboard keeps training and chat without loading experiment snapshots", async () => {
   const html = readFileSync(new URL("../src/velveteen/static/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /Velveteen Learning Progress|learning-progress-title|evolution-results/);
-  for (const id of ["training-button", "pilot-model", "message-input", "generation-history"]) {
+  for (const id of ["training-button", "pilot-model", "message-input", "generation-history", "network-generation"]) {
     assert.ok(html.includes('id="' + id + '"'));
   }
   const { api, requests, get } = dashboard();
@@ -200,28 +200,27 @@ function trainingPanel() {
   } };
 }
 
-test("active polls show the selected interval, reason, storage and zero without a second clock", async () => {
+test("publishing flows straight into training while the completed count, storage and Stop stay visible", async () => {
   const { api, data, get, status } = trainingPanel();
-  const job = { status: "running", phase: "between_rounds", message: "Waiting to start the next training round.",
-    remaining_seconds: 6, interval_seconds: 10, wait_reason: "Resources available", rounds_shared: 2,
-    aggregation: { message: "Candidate checkpoint saved for review." },
+  const job = { status: "running", phase: "sharing", message: "Publishing the signed update from round 2.", rounds_shared: 1,
     storage: { used_bytes: 12582912, limit_bytes: 268435456, archived: 2,
       history_bytes: 25165824, history_limit_bytes: 536870912 } };
   const delays = [];
   api.window.setTimeout = (_, delay) => delays.push(delay);
   api.fetch = async () => ({ ok: true, json: async () => ({ ...data, job }) });
   await api.loadContributionStatus();
-  assert.match(status.textContent, /Next training round in 6s · 10s interval · Resources available/);
+  assert.match(status.textContent, /^Publishing the signed update from round 2\. 1 signed update published\./);
+  assert.equal(status.firstElementChild, null);
+  Object.assign(job, { phase: "training", message: "Training round 3 on this machine.", rounds_shared: 2,
+    aggregation: { message: "Candidate checkpoint saved for review." } });
+  await api.loadContributionStatus();
+  assert.match(status.textContent, /^Training round 3 on this machine\./);
   assert.match(status.textContent, /2 signed updates published\. Candidate checkpoint saved for review\./);
   assert.match(status.textContent, /Shared 12 \/ 256 MiB · history 24 \/ 512 MiB · 2 archived/);
   assert.equal(get("span:first-child").textContent, "Stop training now");
   assert.equal(get("#training-button").disabled, false);
-  const timer = status.firstElementChild;
-  assert.equal(timer.role, "timer");
-  job.remaining_seconds = 0;
-  await api.loadContributionStatus();
-  assert.equal(status.firstElementChild, timer);
-  assert.match(status.textContent, /Next training round in 0s/);
+  assert.equal(status.firstElementChild, null);
+  assert.doesNotMatch(status.textContent, /interval|next training round in/i);
   assert.deepEqual(delays, [1000, 1000]);
 });
 
@@ -234,6 +233,10 @@ test("resource pressure counts down to a recheck only, then clears on Stop", () 
   assert.doesNotMatch(status.textContent, /next training|40s interval/i);
   assert.equal(status.children.filter(node => typeof node !== "string").length, 1);
   assert.equal(get("#training-button").disabled, false);
+  const timer = status.firstElementChild;
+  assert.equal(timer.role, "timer");
+  assert.match(show({ ...job, remaining_seconds: 0 }), /Next resource check in 0s/);
+  assert.equal(status.firstElementChild, timer);
   assert.equal(show({ ...job, phase: "stopping", message: "Stopping local training…" }),
     "Stopping local training… 1 signed update published.");
   assert.equal(get("#training-button").disabled, true);
@@ -256,11 +259,14 @@ test("managed cooldown uses its own clock and falls back when missing or stopped
 
 test("older or malformed job fields keep the original message and never invent a wait", () => {
   const { show } = trainingPanel();
-  const job = { phase: "between_rounds", message: "Waiting for the next round.", rounds_shared: 0 };
+  const job = { phase: "resource_wait", message: "Low disk space.", rounds_shared: 0 };
   for (const remaining_seconds of [undefined, null, -1, 1.25, "5", Infinity]) {
     assert.equal(show({ ...job, remaining_seconds, storage: { used_bytes: -2, limit_bytes: 0 } }),
-      "Waiting for the next round. 0 signed updates published.");
+      "Low disk space. 0 signed updates published.");
   }
+  assert.equal(show({ phase: "between_rounds", message: "Local update passed evaluation.",
+    remaining_seconds: 40, interval_seconds: 39.9, rounds_shared: 1 }),
+    "Local update passed evaluation. 1 signed update published.");
   assert.equal(show({ ...job, phase: "training", message: "Training round 1.", remaining_seconds: 4,
     storage: { used_bytes: 0, limit_bytes: 1048576, retired: 0 } }),
     "Training round 1. 0 signed updates published. Shared 0 / 1 MiB.");
@@ -268,9 +274,9 @@ test("older or malformed job fields keep the original message and never invent a
 
 test("Stop wins over a delayed countdown poll from the previous session", async () => {
   const { api, status, show } = trainingPanel();
-  const job = { id: "original", status: "running", phase: "between_rounds", remaining_seconds: 18,
-    interval_seconds: 20, wait_reason: "Cooling after a warm round", rounds_shared: 4 };
-  assert.match(show(job), /18s · 20s interval · Cooling/);
+  const job = { id: "original", status: "running", phase: "resource_wait", remaining_seconds: 18,
+    wait_reason: "Low storage for local learning", rounds_shared: 4 };
+  assert.match(show(job), /Next resource check in 18s · Low storage/);
   let deliver;
   const late = new Promise(resolve => { deliver = resolve; });
   api.fetch = async (url, options) => {
@@ -430,6 +436,85 @@ function pilotHealth(status, generation) {
     network: { status: "local", connected_nodes: 1 }, model: { context_length: 128, parameters: 1000 } };
 }
 
+test("sharing shows signed published progress separately from the local checkpoint, even before training", async () => {
+  const { api, get } = dashboard();
+  api.window.location = { port: "8000" };
+  const row = get("#network-generation");
+  const poll = async (local, network, status = "evolving") => {
+    api.fetch = async () => jsonReply({ ...pilotHealth(status, local),
+      network: { status: "online", connected_nodes: 2, ...network } });
+    await api.loadHealth();
+  };
+  await poll(0, { network_generation: 156 });
+  assert.equal(row.hidden, false);
+  assert.equal(row.textContent, "Network generation 156");
+  assert.equal(get("#model-step").textContent, "Local generation 0 · step 17");
+  assert.match(get("#pilot-model").textContent, /^Seed model/);
+  await poll(3, { network_generation: 157 });
+  assert.equal(row.textContent, "Network generation 157");
+  assert.equal(get("#pilot-model").textContent, "Generation 3 · Verified on this computer");
+  await poll(4, { network_generation: 0, connected_nodes: 1 });
+  assert.equal(row.textContent, "Network generation 0");
+  assert.equal(get("#model-step").textContent, "Local generation 4 · step 17");
+  for (const bad of [{ status: "offline" }, { status: "stale" }, { status: "incompatible" }, { connected_nodes: 0 },
+    ...[undefined, null, true, "7", -1, 0.5, 2 ** 53].map(network_generation => ({ network_generation }))]) {
+    await poll(4, { network_generation: 157, ...bad });
+    assert.equal(row.hidden, true);
+    assert.equal(row.textContent, "");
+  }
+  await poll(4, { network_generation: 157 }, "approved");
+  assert.equal(row.hidden, true);
+  await poll(4, { network_generation: 157 });
+  api.fetch = async () => jsonReply({}, 503);
+  await api.loadHealth();
+  assert.equal(row.hidden, true);
+  await poll(4, { network_generation: 157 });
+  api.renderContributionStatus({ evolution: true, sharing: false, peer: { status: "local" } });
+  assert.equal(row.hidden, true);
+  await poll(4, { network_generation: 157 });
+  assert.equal(row.hidden, true);
+});
+
+test("online chat tracks signed network history independently of the selected model and individual replies", async () => {
+  const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
+  assert.match(html, /Network generation<\/dt><dd id="generation"/);
+  assert.match(html, /Local generation <span id="chat-generation"/);
+  const { api, get, requests } = dashboard("parallel.js");
+  assert.deepEqual(requests, ["/api/pool"]);
+  const data = { job: { status: "idle" }, agent: "me", peers: 1, readers: 0, connected: true,
+    synced: true, model: { generation: 0, assigned_bytes: {}, placements: [] }, network_generation: 0 };
+  api.fetch = async () => jsonReply(data);
+  await api.refresh();
+  assert.equal(get("#generation").textContent, "0");
+  assert.equal(get("#chat-generation").textContent, "0");
+  assert.match(get("#generation-note").textContent, /Solo/);
+  Object.assign(data, { peers: 2, network_generation: 156, synced: false });
+  await api.refresh();
+  assert.equal(get("#generation").textContent, "156");
+  assert.equal(get("#chat-generation").textContent, "0");
+  assert.match(get("#generation-note").textContent, /latest verified generation/);
+  api.message("Velveteen", "sample", { generation: 0, network_generation: 156, peers: 2, revision: "seed" });
+  assert.match(get("#chat").textContent, /Fallback while generation 156 is unavailable/);
+  data.model.generation = 156;
+  data.synced = true;
+  await api.refresh();
+  assert.equal(get("#chat-generation").textContent, "156");
+  assert.match(get("#chat").textContent, /Generation 0 · Revision seed/);
+  Object.assign(data, { peers: 1, connected: false });
+  await api.refresh();
+  assert.equal(get("#generation").textContent, "156");
+  assert.match(get("#generation-note").textContent, /Offline/);
+  api.fetch = async () => jsonReply({}, 503);
+  await api.refresh();
+  assert.match(get("#generation-note").textContent, /last known/);
+  for (const network_generation of [undefined, null, true, -1, "157", 155, 156.5, 2 ** 53]) {
+    api.fetch = async () => jsonReply({ ...data, network_generation });
+    await api.refresh();
+    assert.equal(get("#generation").textContent, "—");
+    assert.equal(get("#chat-generation").textContent, "156");
+  }
+});
+
 test("local learning stays opt-in when alone or disconnected and shows the latest local selection", async () => {
   for (const sharing of [false, true]) {
     const { api, get } = dashboard();
@@ -464,6 +549,27 @@ const readerMode = {
   evolution: true, internet_education: true, configured: true, enabled: true, sharing: false,
   peer: { status: "local" }, job: { status: "idle" },
 };
+
+test("the next round keeps the last evaluation and publication result visible without a routine wait", () => {
+  const { api, get } = dashboard();
+  const status = get("#contribution-status");
+  const result = "Local update passed evaluation. Could not publish this update. Local learning continues.";
+  const show = job => api.renderContributionStatus({ ...readerMode, sharing: true,
+    peer: { status: "connected", agent_id: "me" },
+    job: { status: "running", rounds_shared: 2, last_round: result, ...job } });
+  show({ phase: "reading", message: "Verifying each book before use." });
+  assert.equal(status.textContent, "Verifying each book before use. 2 updates shared. Last round · " + result);
+  assert.equal(status.firstElementChild, null);
+  show({ phase: "reader_wait", message: "Mirror unavailable.", remaining_seconds: 7 });
+  assert.equal(status.textContent, "Retrying in 7s · Mirror unavailable. · 2 updates shared. Last round · " + result);
+  show({ phase: "training", message: "Learning from the current local model." });
+  assert.equal(status.textContent, "Learning from the current local model. 2 updates shared. Last round · " + result);
+  assert.equal(status.firstElementChild, null);
+  assert.equal(get("#training-button").disabled, false);
+  show({ phase: "stopping", message: "Stopping local training…" });
+  assert.equal(status.textContent, "Stopping local training… 2 updates shared.");
+  assert.equal(get("#training-button").disabled, true);
+});
 
 test("book downloads require an informed start, with distinct local and Holochain consent", async () => {
   for (const sharing of [false, true]) {
@@ -663,8 +769,8 @@ test("reading progress follows the current book, verified cache, retries and inv
   assert.match(detail.textContent, /Verified cache · 2 of 3 books/);
   assert.equal(warning.textContent, "Skipped Aesop <offline>.");
   assert.equal(warning.firstElementChild, null);
-  show(next, { phase: "between_rounds", remaining_seconds: 3, message: "Keeping the current model." });
-  assert.match(get("#contribution-status").textContent, /Next training round in 3s · Keeping the current model/);
+  show(next, { phase: "sharing", message: "Local update passed evaluation." });
+  assert.equal(get("#contribution-status").textContent, "Local update passed evaluation.");
   assert.doesNotMatch(title.textContent, /Training on CPU/);
   assert.equal(warning.hidden, true);
   show({ ...next, status: "retrying" }, { phase: "reader_wait", message: "Mirror unavailable.", remaining_seconds: 8 });

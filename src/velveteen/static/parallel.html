@@ -11,7 +11,6 @@
   <header>
     <div class="wrap row">
       <div class="brand"><span class="brand-mark" aria-hidden="true">v</span>velveteen <small>NETWORK</small></div>
-      <button id="desktop-back" hidden>← Return to local mode</button>
     </div>
   </header>
   <main class="wrap">
@@ -25,15 +24,20 @@
     <p id="warning" role="alert" hidden></p>
     <section class="panel overview" aria-label="Distributed model">
       <dl class="metrics">
+        <div aria-live="polite" aria-atomic="true"><dt>Network generation</dt><dd id="generation">—</dd></div>
         <div><dt>Computers</dt><dd id="computers">—</dd></div>
         <div><dt>Decoder layers</dt><dd id="layers">—</dd></div>
         <div><dt>Unique weights</dt><dd id="weights">—</dd></div>
         <div><dt>Replicas</dt><dd id="replicas">—</dd></div>
         <div><dt>Weight capacity</dt><dd id="capacity">—</dd></div>
-        <div><dt>Generation</dt><dd id="generation">—</dd></div>
       </dl>
+      <p class="fine generation-context" role="status" aria-atomic="true">
+        <strong>Local generation <span id="chat-generation">—</span></strong>
+        <span id="generation-note">Checking signed model history…</span>
+      </p>
       <details>
         <summary>Distributed model · Layer placement and growth</summary>
+        <p>Network generation counts accepted training steps along the longest signed history seen here. Local generation is the shared model ready for chat on this computer. Each reply uses the newest generation whose layers are available and pass verification.</p>
         <div class="row heading">
           <p>Last saved assignments · <span id="peak"></span></p>
           <button id="refresh" disabled>Check placement</button>
@@ -112,7 +116,7 @@
       </aside>
     </div>
     <footer class="row">
-      <span id="activity" role="status"></span><span id="version">v0.1.5-alpha</span>
+      <span id="activity" role="status"></span><span id="version">v0.1.6-alpha</span>
     </footer>
   </main>
   <dialog id="consent" aria-labelledby="question" aria-describedby="detail">
@@ -121,7 +125,7 @@
       <div id="detail">
         <p>This computer will repeatedly download eligible public books from Project Gutenberg and use them to train the shared model. The mirror at gutenberg.pglaf.org can see your IP address, which books you request and when.</p>
         <p>The catalog marks books as public domain in the U.S. Check your local rights before downloading. Participants exchange weights, activations and gradients through Holochain. These can reveal training text. Chat is excluded from training.</p>
-        <p>Stop training turns off this computer’s reader. Return to local mode to stop contributing computation as well.</p>
+        <p>Stop training turns off this computer’s reader. Disconnect and quit to stop contributing computation as well.</p>
       </div>
       <div class="actions"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary">Train</button></div>
     </form>

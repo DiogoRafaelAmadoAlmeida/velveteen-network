@@ -426,7 +426,7 @@ class ContributionService:
     def status(self) -> dict[str, Any]:
         with self._lock:
             job = dict(self._job)
-            if self._round_deadline is not None and job.get("phase") in {"between_rounds", "resource_wait", "reader_wait"}:
+            if self._round_deadline is not None and job.get("phase") in {"resource_wait", "reader_wait"}:
                 job["remaining_seconds"] = max(0, math.ceil(self._round_deadline - time.monotonic()))
             join_job = dict(self._join_job)
         control = self.learner
@@ -707,7 +707,7 @@ class ContributionService:
         exchange = Exchange(head, self.shared_dir)
         bank = self.experts
         shard_exchange = pending_shard = None
-        sent = accepted = 0
+        sent = accepted = completed = 0
         pacer = AdaptivePacer()
 
         def report_reader(progress):
@@ -747,7 +747,6 @@ class ContributionService:
                     message = "Chat stays on the current model until evaluation passes."
                 if not self._advance_round(cancel, "training", message):
                     break
-                started = time.monotonic()
                 if rotation:
                     active = head.train(self.steps, self.num_threads, cancel, reader=reader)
                 else:
@@ -759,7 +758,6 @@ class ContributionService:
                 if rotation:
                     rotation.complete()
                     self._set_job(job_id, reader=rotation.current)
-                trained = time.monotonic()
                 message = ("Local update passed evaluation." if active else
                            "The base model stayed unchanged after evaluation.")
                 if self.token_file is not None and self._advance_round(cancel, "sharing", message):
@@ -816,12 +814,11 @@ class ContributionService:
                         if client is not None:
                             client.close()
                             client = None
-                pacer.observe(trained - started, time.monotonic() - trained)
-                delay = pacer.decision().delay
-                self._set_job(job_id, generation=head.read()["active"]["generation"])
-                if self._advance_round(cancel, "between_rounds", message,
-                                       deadline=time.monotonic() + delay, interval=delay):
-                    cancel.wait(delay)
+                # The next iteration rechecks Stop, capacity and reader
+                # availability immediately. Keep the result visible while it runs.
+                completed += 1
+                self._set_job(job_id, generation=head.read()["active"]["generation"],
+                              rounds_completed=completed, last_round=message)
         except Exception as exc:
             if not isinstance(exc, InterruptedError) or not cancel.is_set():
                 self._set_job(job_id, status="failed", phase="failed", message=str(exc)[:400])
@@ -853,7 +850,6 @@ class ContributionService:
                                    standalone=standalone and self.aggregation_dataset is None)
             pacer = AdaptivePacer()
             store = None
-            last_publication = None
             round_number = 0
             while not cancel.is_set():
                 base_run = self.base_run
@@ -870,23 +866,17 @@ class ContributionService:
                 capacity = storage.prepare((checkpoint / "model.safetensors").stat().st_size)
                 self._set_job(job_id, storage=capacity.storage)
                 pace = pacer.decision(storage_fraction=1.0 if capacity.blocked else capacity.fraction)
-                if pace.blocked or last_publication is not None:
-                    # Check the active parent and resource limits again just before
-                    # training. Time spent aggregating already counts toward rest.
-                    start = time.monotonic() if pace.blocked else last_publication
-                    deadline = start + pace.delay
-                    last_publication = None
-                    phase = "resource_wait" if pace.blocked else "between_rounds"
+                if pace.blocked:
+                    deadline = time.monotonic() + pace.delay
                     reason = capacity.blocked or pace.reason
                     if deadline > time.monotonic() and self._advance_round(
-                        cancel, phase, reason, deadline=deadline, interval=pace.delay,
+                        cancel, "resource_wait", reason, deadline=deadline, interval=pace.delay,
                     ):
                         cancel.wait(max(0, deadline - time.monotonic()))
                     continue
                 round_number += 1
                 if not self._advance_round(cancel, "training", f"Training round {round_number} on this machine."):
                     break
-                started = time.monotonic()
                 bundle_dir = self.output_dir / f"{job_id}-{round_number}"
                 bundle = create_contribution(
                     base_run=base_run,
@@ -903,7 +893,6 @@ class ContributionService:
                     break
                 if isinstance(self.model_registry, PilotHead) and self.model_registry.read() != state:
                     raise ValueError("the verified pilot parent changed during training")
-                sharing = time.monotonic()
                 if store is None:
                     store = PeerBundleStore(self.shared_dir)
                 existing = os.path.lexists(self.shared_dir / bundle["contribution_id"][7:])
@@ -914,8 +903,6 @@ class ContributionService:
                     share_dir=self.shared_dir,
                     holochain=client, cancel=cancel, store=store,
                 )
-                last_publication = time.monotonic()
-                pacer.observe(sharing - started, last_publication - sharing)
                 self._set_job(
                     job_id,
                     rounds_shared=round_number,
@@ -1253,8 +1240,18 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     "updated_at_unix_seconds": updated,
                     "checkpoint_id": checkpoint_id,
                 }
+            # Only the connected evolution workspace has published generation
+            # reports. A private launch can still find the last status file.
+            reported = data.get("network_generation")
+            registry = self.server.model_registry
+            service = self.server.contribution_service if isinstance(registry, Evolution) else None
+            sharing = (service is not None
+                       and service.token_file is not None and checkpoint_id == registry.seed["checkpoint_id"]
+                       and type(reported) is int and 0 <= reported < 2**53
+                       and updated <= int(time.time()))
             return {
                 "status": "online",
+                **({"network_generation": reported} if sharing else {}),
                 "connected_nodes": count,
                 "known_profiles": data.get("known_profiles"),
                 "sampled_peers": data.get("sampled_peers"),
@@ -1980,6 +1977,9 @@ def serve(
         except Exception:
             server.server_close()
             raise
+    if isinstance(registry, Evolution) and app_token_file is not None:
+        from .evolution_generation import restore_receipt
+        restore_receipt(registry, service.shared_dir)
     print(f"Velveteen dashboard: http://127.0.0.1:{port}", flush=True)
     if isinstance(registry, (PilotHead, Evolution)):
         try:

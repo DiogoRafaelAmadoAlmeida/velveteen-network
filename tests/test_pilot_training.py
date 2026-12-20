@@ -1,5 +1,6 @@
 """Standalone dashboard storage and scheduling, using disposable signed bundles."""
 import os
+from threading import Event
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -7,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from test_pilot_archive import signed_bundle
-from velveteen import federation, pacing, peer_transport as peer, pilot_storage as disk
+from velveteen import federation, pacing, peer_transport as peer, pilot_storage as disk, server
 from velveteen.holochain_bridge import HolochainClient
 from velveteen.server import ContributionService, RequestError
 
@@ -144,6 +145,10 @@ def test_resource_wait_keeps_stop_available_and_writes_nothing(service, monkeypa
     try:
         job = wait_phase(service, "resource_wait")
         assert 0 < job["remaining_seconds"] <= 30 and "disk" in job["wait_reason"]
+        assert "_round_deadline" not in job
+        with service._lock:
+            service._round_deadline -= 1
+        assert service.status()["job"]["remaining_seconds"] < job["remaining_seconds"]
         assert job["rounds_shared"] == 0
         with pytest.raises(RequestError):
             service.start()
@@ -159,26 +164,63 @@ def test_resource_wait_keeps_stop_available_and_writes_nothing(service, monkeypa
     service._client.return_value.close.assert_called_once()
 
 
-def test_countdown_uses_server_clock_and_stop_prevents_second_round(service, monkeypatch):
+@pytest.mark.parametrize("stop_during_upload", [False, True])
+def test_slow_upload_finishes_before_next_round_without_a_delay(service, monkeypatch, stop_during_upload):
     cid = "sha256:" + "1" * 64
-    create = Mock(return_value={"contribution_id": cid})
-    publish = Mock(return_value={"contribution_id": cid, "already_published": True})
+    uploading, uploaded, second, release = Event(), Event(), Event(), Event()
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 100
+    clock.sleep.side_effect = AssertionError("unexpected sleep")
+    monkeypatch.setattr(server, "time", clock)
+    order = []
+
+    def create(**kwargs):
+        order.append("train")
+        if len(order) == 1:
+            clock.monotonic.return_value += 120
+            return {"contribution_id": cid}
+        second.set()
+        assert release.wait(5)
+        raise InterruptedError
+
+    def publish(**kwargs):
+        order.append("sharing")
+        uploading.set()
+        assert uploaded.wait(5)
+        clock.monotonic.return_value += 90
+        order.append("published")
+        return {"contribution_id": cid}
+
     monkeypatch.setattr(federation, "create_contribution", create)
     monkeypatch.setattr(peer, "publish_contribution_bundle", publish)
+    monkeypatch.setattr(disk.PilotStorage, "confirmed", lambda *_: order.append("confirmed"))
     session = service.start()
     try:
-        job = wait_phase(service, "between_rounds")
-        assert job["rounds_shared"] == 1 and 2 <= job["interval_seconds"] < 5
-        assert job["wait_reason"] and 0 < job["remaining_seconds"] <= 3
-        assert "_round_deadline" not in job
-        with service._lock:
-            service._round_deadline -= 1
-        assert service.status()["job"]["remaining_seconds"] < job["remaining_seconds"]
+        assert uploading.wait(5)
+        assert order == ["train", "sharing"] and service.status()["job"]["rounds_shared"] == 0
+        with pytest.raises(RequestError):
+            service.start()
+        wait = Mock(side_effect=AssertionError("unexpected wait after publication"))
+        monkeypatch.setattr(service._cancel_training, "wait", wait)
+        if stop_during_upload:
+            service.stop(session["id"])
+        uploaded.set()
+        if not stop_during_upload:
+            assert second.wait(5), service.status()["job"]
+            job = service.status()["job"]
+            assert job["phase"] == "training" and job["rounds_shared"] == 1
+            assert job["contribution_id"] == cid
+            assert not {"interval_seconds", "wait_reason", "remaining_seconds"}.intersection(job)
+            service.stop(session["id"])
+        assert service._cancel_training.is_set()
     finally:
-        service.stop(session["id"])
-    assert "remaining_seconds" not in wait_phase(service, "cancelled")
-    create.assert_called_once()
-    publish.assert_called_once()
+        service._cancel_training.set()
+        uploaded.set()
+        release.set()
+    assert wait_phase(service, "cancelled")["rounds_shared"] == 1
+    assert order == ["train", "sharing", "published", "confirmed"] + ([] if stop_during_upload else ["train"])
+    wait.assert_not_called()
+    clock.sleep.assert_not_called()
     service._client.assert_called_once_with(contribution_session=True)
     service._client.return_value.close.assert_called_once()
 
@@ -207,8 +249,6 @@ def test_publication_session_keeps_credentials_and_never_retries_writes(tmp_path
 
 
 def test_rechecks_after_hot_start_and_stop_during_training_prevents_publication(service, monkeypatch):
-    from threading import Event
-
     decisions = iter((pacing.Pace(.03, "Hot CPU", True), pacing.Pace(2, "Ready", False)))
     sample = Mock(side_effect=lambda **kw: next(decisions))
     monkeypatch.setattr(pacing, "AdaptivePacer", lambda: SimpleNamespace(decision=sample))

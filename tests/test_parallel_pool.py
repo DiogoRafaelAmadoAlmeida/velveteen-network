@@ -84,6 +84,51 @@ def restart(p):
 CHAT = {"prompt": "One public apple", "max_new_tokens": 2}
 
 
+def test_offline_profile_does_not_delay_each_newcomer_probe(sessions, monkeypatch):
+    a, b, newcomer = sessions
+    clock = [1000.]
+    monkeypatch.setattr(parallel_pool.time, "monotonic", lambda: clock[0])
+    a.wire.instances.update({p.pipe.owner: p for p in sessions})
+    send = a.wire.call
+    attempts = []
+
+    def call(agent, op, *args, **kwargs):
+        attempts.append(agent)
+        if agent == b.pipe.owner:
+            raise TimeoutError
+        return send(agent, op, *args, **kwargs)
+
+    monkeypatch.setattr(a.wire, "call", call)
+    a._probe(a.wire.refresh())
+    a._probe(a.wire.refresh())
+    assert attempts.count(b.pipe.owner) == 1
+    assert attempts.count(newcomer.pipe.owner) == 2
+    assert set(a.members()) == {newcomer.pipe.owner}
+    clock[0] += 31
+    a._probe(a.wire.refresh())
+    assert attempts.count(b.pipe.owner) == 2
+    # The returning computer can establish contact without waiting for a retry.
+    b._probe(a.wire.refresh())
+    monkeypatch.setattr(a.wire, "call", send)
+    a._probe(a.wire.refresh())
+    assert set(a.members()) == {b.pipe.owner, newcomer.pipe.owner}
+    assert not a._probe_retry
+
+
+def test_incoming_status_survives_simultaneous_outbound_timeout(sessions, monkeypatch):
+    a, b, _ = sessions
+    a.wire.instances.update({p.pipe.owner: p for p in (a, b)})
+
+    def timeout(*args, **kwargs):
+        b._probe(b.wire.refresh())
+        raise TimeoutError
+
+    monkeypatch.setattr(a.wire, "call", timeout)
+    a._probe(a.wire.refresh())
+    assert set(a.members()) == {b.pipe.owner}
+    assert not a._probe_retry
+
+
 def test_automatic_growth_convergence_and_online_chat(sessions):
     a, b, c = sessions
     for p in sessions:
@@ -273,6 +318,7 @@ def test_real_reader_only_contacts_mirror_on_the_computer_that_pressed_train(ses
     b.training_thread.join(45)
     assert b.job["status"] == "cancelled" and b.job["progress"]["status"] == "completed"
     assert b.job["progress"]["provenance"]["book"]["source_id"] == "pg-book-123"
+    assert b.job["reader"]["key"] == "pg-book-123" and b.job["reader"]["title"]
     assert mirror.fetch.call_count == 1 and b.pipe.root in mirror.fetch.call_args.args[1].parents
     assert (b.pipe.root / "books.sqlite3").is_file()
     assert not (a.pipe.root / "books.sqlite3").exists() and a.job["status"] == "idle"
@@ -338,7 +384,11 @@ def test_loopback_only_and_no_static_traversal(sessions):
             for path in ("/", "/parallel.js", "/parallel.css", "/api/pool", "/api/health"):
                 with urlopen(base + path, timeout=5) as reply:
                     assert "frame-ancestors 'none'" in reply.headers["Content-Security-Policy"]
-                    assert reply.read()
+                    data = reply.read()
+                    assert data
+                    if path == "/api/pool":
+                        info = json.loads(data)
+                        assert info["network_generation"] == info["model"]["generation"] == 0
             for path, headers, expected in (("/../identity", {}, 404), ("/api/peer", {}, 404),
                                             ("/api/health", {"Host": "example.invalid"}, 403)):
                 with pytest.raises(HTTPError) as err:
@@ -371,3 +421,168 @@ def test_solo_restart_and_isolation_from_previous_workspace(sessions):
     assert isinstance(again.post("/api/chat", CHAT)["text"], str)
     assert legacy.read_text() == "untouched"
     again.close()
+
+
+def test_network_generation_precedes_weights_and_survives_disconnection(sessions, tmp_path, monkeypatch):
+    source, newcomer, relay = sessions
+    online(source)
+    for generation in (1, 2):
+        assert source.train_once(tmp_path / "lesson")["generation"] == generation
+        assert source.status()["network_generation"] == generation
+    saved = source.pipe.tip
+    with monkeypatch.context() as m:
+        def unavailable(*args):
+            raise ValueError("unavailable shards")
+        m.setattr(newcomer.pipe, "adopt", unavailable)
+        newcomer.wire.instances[newcomer.pipe.owner] = newcomer
+        newcomer.refresh(newcomer.wire.refresh())
+    state = newcomer.status()
+    assert state["network_generation"] == 2 and state["model"]["generation"] == 0
+    assert state["job"]["status"] == "idle" and not state["readers"]
+    assert not (newcomer.pipe.root / "books.sqlite3").exists()
+    assert newcomer.pipe.journal.verify(saved)["generation"] == 2
+
+    # A peer with only the signed records can relay this progress even
+    # after a restart. Its counter must never nominate a model for chat.
+    restored = restart(newcomer)
+    online(restored, relay)
+    assert restored.status()["network_generation"] == relay.status()["network_generation"] == 2
+    assert relay.model["generation"] == restored.model["generation"] == 0
+    assert relay.post("/api/chat", CHAT)["generation"] == 0
+    assert relay.pipe.journal.verify(saved)["generation"] == 2
+    online(relay)
+    assert relay.status()["network_generation"] == 2
+    online(source, relay)
+    assert relay.status()["network_generation"] == relay.model["generation"] == 2
+
+
+def test_replayed_announcement_replicas_and_growth_do_not_increment_progress(sessions, tmp_path):
+    a, b, c = sessions
+    online(a, b)
+    assert a.train_once(tmp_path / "lesson")["accepted"]
+    assert b.status()["network_generation"] == 1 and b.model["generation"] == 0
+    a.announce(a.pipe.tip, a.pipe.journal.raw(a.pipe.tip))
+    assert b.status()["network_generation"] == 1
+    online(a, b, c)
+    assert all(p.status()["network_generation"] == 1 and p.model["layers"] == 5 for p in sessions)
+    assert c.train_once(tmp_path / "lesson")["accepted"]
+    assert all(p.status()["network_generation"] == 2 for p in sessions)
+
+
+def test_progress_rejects_bare_numbers_malformed_history_and_invalid_cache(sessions, tmp_path, monkeypatch):
+    from velveteen import enrollment as en
+    from velveteen.dataset import canonical_json
+    from velveteen.shared_history import DOMAIN
+    from velveteen.parallel_worker import content
+    a, b, _ = sessions
+    online(a)
+    a.train_once(tmp_path / "lesson")
+    forged = dict(a.pipe.journal.read(a.pipe.tip), generation=999)
+    raw = canonical_json(dict(body=forged, signature=en.sign(a.pipe.key, DOMAIN, forged)))
+    tip = content(raw)
+    # Even a correctly signed event cannot skip its intervening parents.
+    with monkeypatch.context() as m:
+        original = a.pipe.journal.page
+        m.setattr(a.pipe.journal, "page", lambda key, stop: raw if key == tip else original(key, stop))
+        m.setattr(a, "_hello", lambda: dict(b._hello(), history_tip=tip, network_generation=123456))
+        b.wire.instances[b.pipe.owner] = b
+        b.refresh(b.wire.refresh())
+        assert any(op == "shared/record" and meta["tip"] == tip for op, meta, _ in b.wire.calls)
+        assert b.status()["network_generation"] == 0
+        assert not b.pipe.journal._path(tip).exists()
+    online(a, b)
+    assert b.status()["network_generation"] == 1
+    for invalid in [123456, {"generation": 999}, tip, "../unsafe", "x" * 256]:
+        b._progress_path.write_text(json.dumps(invalid))
+        assert restart(b).status()["network_generation"] == 1
+
+
+def test_chat_uses_latest_verified_generation_even_when_shorter_branch_scores_better(sessions, tmp_path):
+    a, b, c = sessions
+    online(a)
+    for _ in range(2):
+        assert a.train_once(tmp_path / "lesson", lr=.001)["accepted"]
+    online(b)
+    assert b.train_once(tmp_path / "lesson", lr=.02)["accepted"]
+    assert b.pipe.state["loss"] < a.pipe.state["loss"]
+    older = b.pipe.tip
+    a.wire.instances[a.pipe.owner] = a
+    reply = b.post("/api/chat", CHAT)
+    assert reply["network_generation"] == reply["generation"] == 2
+    assert b.pipe.journal.verify(older)["generation"] == 1
+    online(a, b)
+    assert a.model["generation"] == b.model["generation"] == 2
+    assert a.status()["network_generation"] == b.status()["network_generation"] == 2
+    online(restart(a), c)
+    assert c.status()["network_generation"] == 2 and c.post("/api/chat", CHAT)["generation"] == 2
+
+
+def test_long_relayed_history_is_paged_and_counted_without_adopting_synthetic_weights(sessions, tmp_path):
+    from velveteen import enrollment as en
+    from velveteen.shared_history import MAX_PAGE_RECORDS, MAX_RECORD
+    a, b, _ = sessions
+    online(a, b)
+    assert a.train_once(tmp_path / "lesson")["accepted"]
+    online(a, b)
+    start = tip = a.pipe.tip
+    journal = a.pipe.journal
+    parent = journal.read(start)
+    # Synthetic signed evidence exercises long replay only. Never supply
+    # these non-existent weights as a candidate for the selected model.
+    for i in range(2, 157):
+        evidence = dict(parent["evidence"], before=parent["loss"], after=parent["loss"] - .0001)
+        state = dict(parent, generation=i, digests=[en.digest([i, j]) for j in range(len(parent["digests"]))])
+        tip, parent = journal.append(tip, state, "train", a.pipe.key, **evidence)
+    assert len(journal.page(tip, start).split(b"\n")) == MAX_PAGE_RECORDS
+    assert len(journal.page(tip, start)) <= MAX_RECORD
+    a._observe(tip, journal.verify(tip))
+    b.wire.calls.clear()
+    b.refresh(b.wire.refresh())
+    calls = [meta for op, meta, _ in b.wire.calls if op == "shared/record"]
+    assert len(calls) == 3 and all(m["until"] == start for m in calls)
+    assert b.status()["network_generation"] == 156 and b.model["generation"] == 1
+    assert b.pipe.tip == start and b.pipe.journal.verify(tip)["generation"] == 156
+
+
+def test_history_only_timeouts_are_off_the_chat_path_and_retried_with_backoff(sessions, monkeypatch):
+    a, b, c = sessions
+    online(a, b, c)
+    missing = "sha256:" + "f" * 64
+    meta = dict(a._hello(), history_tip=missing)
+    monkeypatch.setattr(a, "_hello", lambda: meta)
+    original = b.wire.call
+    attempts = []
+    def measured(agent, op, meta, *args, **kwargs):
+        if op == "shared/record" and meta["tip"] == missing:
+            assert not b.operation.locked() and kwargs["timeout"] == 4
+            attempts.append(agent)
+            raise TimeoutError
+        return original(agent, op, meta, *args, **kwargs)
+    monkeypatch.setattr(b.wire, "call", measured)
+    assert b.post("/api/chat", CHAT)["generation"] == 0 and not attempts
+    b.refresh(b.wire.refresh())
+    b.refresh(b.wire.refresh())
+    assert attempts == [a.pipe.owner]
+    assert b.status()["synced"] and b.status()["network_generation"] == 0
+
+
+def test_old_and_new_record_formats_interoperate(sessions, tmp_path, monkeypatch):
+    a, b, _ = sessions
+    online(a)
+    for _ in range(2):
+        a.train_once(tmp_path / "lesson")
+    tip = a.pipe.tip
+    a._remember(b.pipe.owner, b._hello())
+    request = dict(genesis=a.pipe.space, tip=tip)
+    assert a.handle(b.pipe.owner, "shared/record", request) == ({}, a.pipe.journal.raw(tip))
+    original = a.handle
+
+    def old_handler(agent, op, meta, data=b""):
+        if op == "shared/record":
+            meta = {k: v for k, v in meta.items() if k != "until"}
+        return original(agent, op, meta, data)
+    monkeypatch.setattr(a, "handle", old_handler)
+    b.wire.instances[b.pipe.owner] = b
+    b.refresh(b.wire.refresh())
+    assert b.status()["network_generation"] == b.model["generation"] == 2
+    assert len([op for op, _, _ in b.wire.calls if op == "shared/record"]) == 2

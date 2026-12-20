@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Velveteen Network
-Comment=Chat with Velveteen and manage learning on this computer
+Comment=Chat with and train a shared language model through Holochain
 Exec=/usr/bin/velveteen-network
 Icon=velveteen-network
 Terminal=false

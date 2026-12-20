@@ -20,7 +20,7 @@ ICON = HERE / "assets/icon.png"
 APP = json.loads((HERE / "app/package.json").read_text())
 NAME, SLUG, VERSION = APP["productName"], APP["name"], APP["version"]
 PREFIX = f"{NAME.replace(' ', '-')}-{VERSION}"
-PACKAGE_VERSION = VERSION.replace("-", "~", 1)  # prereleases sort before 0.1.0
+PACKAGE_VERSION = VERSION.replace("-", "~", 1)  # prereleases sort before the final version
 BUNDLE_ID = "org.velveteen.network"
 COMMANDS = ("python/bin/python3.12", "bin/node", "bin/hc", "bin/holochain")
 DEB_DEPENDS = (
@@ -85,7 +85,7 @@ def linux(tmp: Path, payload: Path, output: Path) -> None:
         "Maintainer: Velveteen Network contributors <noreply@github.com>\n"
         "Homepage: https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network\n"
         f"Installed-Size: {size}\nDepends: {DEB_DEPENDS}\n"
-        "Description: Local Velveteen chat and opt-in learning with optional Holochain exchange\n"
+        "Description: Chat with and train a shared language model through Holochain\n"
     )
     run("dpkg-deb", "--root-owner-group", "-Zzstd", "-z5", "--build", root,
         output / f"{PREFIX}-linux-amd64.deb")

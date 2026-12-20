@@ -1,4 +1,5 @@
 """Check installer layouts with disposable files, without signing or installing anything."""
+import json
 from pathlib import Path
 import plistlib
 import stat
@@ -6,6 +7,13 @@ import stat
 import pytest
 
 from desktop import package
+
+
+def test_desktop_version_matches_build_and_locked_dependency_manifest():
+    manifest = json.loads((package.HERE / "package.json").read_text())
+    lock = json.loads((package.HERE / "package-lock.json").read_text())
+    assert manifest["version"] == lock["version"] == lock["packages"][""]["version"] == package.VERSION
+    assert package.PACKAGE_VERSION == package.VERSION.replace("-alpha", "~alpha")
 
 
 @pytest.fixture
@@ -69,6 +77,9 @@ def test_linux_launcher_permissions_and_payload(distribution, tmp_path, monkeypa
     assert "Exec=/usr/bin/velveteen-network\n" in (root / "usr/share/applications/velveteen-network.desktop").read_text()
     control = (root / "DEBIAN/control").read_text()
     assert "Architecture: amd64" in control and "libc6 (>= 2.34)" in control
+    assert f"Version: {package.PACKAGE_VERSION}\n" in control
+    assert f"app_version {package.PACKAGE_VERSION}" in next(call for call in calls if call[0] == "rpmbuild")
+    assert (tmp_path / f"{package.PREFIX}-linux-x86_64.rpm").is_file()
     spec = (package.HERE / "packaging/velveteen-network.spec").read_text()
     assert "glibc >= 2.34" in spec
     assert "--root-owner-group" in next(call for call in calls if call[0] == "dpkg-deb")
@@ -105,6 +116,7 @@ def test_apple_helpers_and_inside_out_signing(distribution, tmp_path, monkeypatc
     for bundle in (app, helper):
         info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
         assert info["CFBundleExecutable"] == info["CFBundleName"] == bundle.stem
+        assert info["CFBundleVersion"] == info["CFBundleShortVersionString"] == package.VERSION.removesuffix("-alpha")
         assert (bundle / "Contents/MacOS" / bundle.stem).is_file()
         assert "ElectronAsarIntegrity" not in info
         if bundle == app:

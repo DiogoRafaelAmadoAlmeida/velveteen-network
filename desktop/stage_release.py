@@ -93,6 +93,9 @@ def verify_linux(deb, rpm):
     sources.update({"app/" + f.name: f for f in Path("desktop/app").iterdir() if f.is_file()})
     sources["app/icon.png"] = Path("desktop/assets/icon.png")
     sources["payload/runtime.py"] = Path("desktop/runtime.py")
+    for name in ("bridge.mjs", "endpoint.mjs", "serialization.mjs", "check-apps.mjs",
+                 "package.json", "package-lock.json"):
+        sources["payload/holochain/client/" + name] = Path("holochain/client", name)
     for happ in ("velveteen_sync.happ", "velveteen_network.happ"):
         sources["payload/holochain/happ/" + happ] = Path("holochain/happ", happ)
     for target, source in sources.items():
@@ -104,7 +107,9 @@ def stage(work, repo, run_id, sha):
     require(re.fullmatch(r"[0-9]+", run_id) and re.fullmatch(r"[0-9a-f]{40}", sha), "invalid build reference")
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], check=True)
     subprocess.run(["git", "diff", "--exit-code", "--quiet", sha, "HEAD", "--", "desktop/app",
-                    "desktop/runtime.py", "desktop/assets", "src/velveteen", "holochain/happ",
+                    "desktop/runtime.py", "desktop/assets", "desktop/build_payload.py", "desktop/package.py",
+                    "desktop/package.json", "desktop/package-lock.json", "desktop/packaging",
+                    "src/velveteen", "holochain/happ", "holochain/client",
                     ".github/workflows/desktop-alpha.yml"], check=True)
     path = f"actions/runs/{run_id}"
     verify_run(api(repo, path), sha, repo)

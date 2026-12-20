@@ -12,7 +12,7 @@ import pytest
 
 from test_evolution import lab, local_service
 from test_server_streaming import _request
-from velveteen import catalog, internet_learning, pacing
+from velveteen import catalog, evolution_exchange, internet_learning, pacing
 from velveteen.internet_learning import ReaderRotation
 from velveteen.language_data import APPROVED_SOURCES, prepare_approved_source
 
@@ -156,6 +156,61 @@ def wait_for_phase(service, phase):
             return job
         assert job["status"] != "failed" and time.monotonic() < deadline, job
         time.sleep(.01)
+
+
+@pytest.mark.parametrize("stop_during_upload", [False, True])
+def test_next_book_follows_publication_without_overlap_or_rest(lab, monkeypatch, stop_during_upload):
+    head = lab.head()
+    pacer = pacing.AdaptivePacer(sample=pacing.ResourceSample)
+    monkeypatch.setattr(pacing, "AdaptivePacer", lambda: pacer)
+    monkeypatch.setattr(head, "space_available", lambda: True)
+    monkeypatch.setattr(catalog, "acquire_reader", lambda cache, key, *_: key)
+    uploading, finish = Event(), Event()
+    order = []
+
+    def train(steps, threads, cancel, *, reader):
+        order.append(reader)
+        if reader == BOOKS[0]:
+            return {"generation": 1}
+        cancel.set()  # Observe entry into the next lesson without saving another result.
+        raise InterruptedError
+
+    def publish(*args):
+        uploading.set()
+        assert finish.wait(5)
+        order.append("published")
+        return {"contribution_id": "sha256:" + "1" * 64}
+
+    monkeypatch.setattr(head, "train", train)
+    monkeypatch.setattr(evolution_exchange, "publish", publish)
+    monkeypatch.setattr(evolution_exchange.Exchange, "receive", lambda *_: order.append("checked peers"))
+    with local_service(head) as (server, service):
+        service.internet_education = True
+        service.token_file = lab.root / "fixture"
+        monkeypatch.setattr(service, "_client", Mock(return_value=Mock()))
+        monkeypatch.setattr(service, "_managed_peer_status", lambda: {"status": "connected"})
+        status, _, raw = _request(server.server_port, "/api/training", dict(confirm_internet=True, confirm_share=True))
+        assert status == 202
+        try:
+            assert uploading.wait(5), service.status()
+            sharing = service.status()["job"]
+            assert sharing["phase"] == "sharing" and sharing["rounds_shared"] == 0
+            assert order == [BOOKS[0]] and sharing["reader"]["completed"] == 1
+            wait = Mock(side_effect=AssertionError("unexpected wait between two available readers"))
+            monkeypatch.setattr(service._cancel_training, "wait", wait)
+            if stop_during_upload:
+                assert _request(server.server_port, "/api/training/stop", {"job_id": json.loads(raw)["id"]})[0] == 202
+        finally:
+            finish.set()
+        final = wait_for_phase(service, "cancelled")
+        wait.assert_not_called()
+        assert final["rounds_shared"] == 1
+        if stop_during_upload:
+            assert order[:2] == [BOOKS[0], "published"] and BOOKS[1] not in order
+        else:
+            assert order == [BOOKS[0], "published", "checked peers", BOOKS[1]]
+            assert final["rounds_completed"] == 1 and final["last_round"]
+        service._client.return_value.close.assert_called_once()
 
 
 def test_api_requires_internet_consent_and_stops_wait_without_sample_fallback(lab, monkeypatch):

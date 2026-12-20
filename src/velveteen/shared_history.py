@@ -33,6 +33,7 @@ from .parallel_worker import MAX_PACKET, checked_config, content
 
 DOMAIN = "velveteen-shared-decoder-history-v1"
 MAX_RECORD = 512 * 1024
+MAX_PAGE_RECORDS = 64
 MAX_JOURNAL = 512 * 1024**2
 LOSS_TOLERANCE = 1e-5
 MIN_IMPROVEMENT = 1e-6
@@ -41,7 +42,7 @@ MIN_IMPROVEMENT = 1e-6
 def rank(tip: str, body: dict) -> tuple:
     """Smaller wins. Apply only after independently checking the candidate's score."""
     loss = body["loss"]
-    return (math.inf if loss is None else loss, -body["generation"], -body["config"]["n_layers"], tip)
+    return (-body["generation"], math.inf if loss is None else loss, -body["config"]["n_layers"], tip)
 
 
 def _number(value):
@@ -227,6 +228,26 @@ class Journal:
         raw = self._bytes(tip)
         self._decode(tip, raw)
         return raw
+
+    def page(self, tip: str, stop: str) -> bytes:
+        """Return a bounded suffix of canonical, newline-free records, newest first."""
+        records, size = [], 0
+        while len(records) < MAX_PAGE_RECORDS:
+            try:
+                raw = self._bytes(tip)
+                if size + len(raw) > MAX_RECORD:
+                    break
+                body = self._decode(tip, raw)
+            except (OSError, ValueError):
+                if not records:
+                    raise
+                break  # Another holder may have the rest of the history.
+            records.append(raw)
+            size += len(raw) + 1
+            tip = body["previous"]
+            if tip in (None, self.genesis, stop):
+                break
+        return b"\n".join(records)
 
     def read(self, tip: str) -> dict:
         """Check one record. Use verify before restoring a tip from disk."""

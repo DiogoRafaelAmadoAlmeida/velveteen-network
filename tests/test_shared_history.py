@@ -136,12 +136,12 @@ def test_real_accepted_training_receipt_omits_local_assignments_and_owner(lab, t
     assert h.verify(tip) == body and "placements" not in body
 
 
-def test_lower_score_then_generation_depth_and_digest_give_a_total_order(tmp_path, keys):
+def test_generation_then_lower_score_depth_and_digest_give_a_total_order(tmp_path, keys):
     h = journal(tmp_path)
     root = h.genesis
     a, old = step(h, root, keys[0], after=4.8)
     b, better = step(h, root, keys[1], after=4.7)
-    c, longer = step(h, a, keys[0], before=4.8, after=4.7)
+    c, longer = step(h, a, keys[0], before=4.8, after=4.75)
     d, deeper = grow(h, c, keys[1])
     e, fork = grow(h, c, keys[0])
     assert rank(d, deeper) < rank(c, longer) < rank(b, better) < rank(a, old) < rank(root, h.read(root))

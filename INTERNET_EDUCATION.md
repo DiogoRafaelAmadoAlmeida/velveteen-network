@@ -2,11 +2,15 @@
 
 ## Train Velveteen in the desktop app
 
-The [desktop app](desktop/README.md) starts idle. Chat works offline. Opening the app, loading a model and chatting never request a book. In v0.1.2-alpha, **Train Velveteen now** starts a session that automatically looks for new English books on PGLAF’s Project Gutenberg mirror. A new workspace needs internet access for its first book. The mirror at `gutenberg.pglaf.org` can see your IP address, requested books and request times. It receives no chat text, keys or checkpoints.
+The [desktop app](desktop/README.md) uses one shared model for every conversation. Review the disclosure each time you open it. **Join Velveteen Network** publishes a signed profile and lets other computers use your processor, memory and storage through Holochain. Your computer can help train for others while its own book reader is off. Choose **Quit** to leave without joining.
+
+**Use public text only.** Chat messages stay out of training, but intermediate values and gradients can reveal prompts and training text. If no other computers are online, yours can still answer with the saved shared layers when it has enough memory and a copy of every layer. Other computers can reconnect automatically.
+
+**To start the reader**, choose **Train** and confirm on each computer allowed to download books. Opening the app, joining and chatting never request a book. A new workspace needs internet access for its first book. The reader looks for new English books on PGLAF’s Project Gutenberg mirror. The mirror at `gutenberg.pglaf.org` can see your IP address, requested books and request times. It receives no chat text, keys or checkpoints.
 
 **Before downloading**, check your local rights and review the Project Gutenberg [license](https://www.gutenberg.org/policy/license.html) and [robot policy](https://www.gutenberg.org/policy/robot_access.html). The app checks U.S. public domain metadata automatically. It cannot verify rights in your jurisdiction or identify every contributor. Historical texts can contain errors, prejudice and harmful descriptions.
 
-Review and select the consent box before each session. It covers discovery, downloads, CPU training and local expert training until you stop. If connected to Holochain, it also covers sharing signed updates and evaluating peer models. **Stop training now**, closing the desktop app or changing connection mode ends the session. Starting again requires fresh consent. Private chats stay out of training.
+**Stop training** turns off this computer’s reader. The computer can still contribute to other readers. Choose **Disconnect and quit** or close the app to stop participating. Starting the reader again requires fresh consent.
 
 ### How Velveteen picks the next book
 
@@ -17,26 +21,32 @@ Review and select the consent box before each session. It covers discovery, down
 
 ### Reading progress and chat
 
-Each round samples passages from one book and may cover only part of it. **New books tried** counts distinct discovered books with completed attempts. **Rounds completed** also includes repeated attempts, earlier three-book rounds and updates that failed evaluation. An interrupted round can resume with its verified book.
+Each round samples one passage from one book. The next round starts as soon as any upload and required checks finish. A completed attempt only advances the shared generation if it improves the result on separate test passages and passes the model checks. Before replying, chat uses the latest fully verified generation available. [Network generation and Local generation](MODEL_PARALLEL.md#how-progress-is-counted) can differ while layers are unavailable or still being verified.
+
+### Legacy browser learning
+
+The following local checkpoint and update-sharing controls belong to the separate [browser dashboard](README.md#learn-on-one-computer-and-add-peers). For this workflow, review and select the consent box before each session. It covers discovery, downloads and CPU training, including local experts when enabled. If connected to Holochain, it also covers sharing signed updates and evaluating peer models. Choose **Train Velveteen now** to start and **Stop training now** to stop. Private chats stay out of training.
+
+**New books tried** counts distinct discovered books with completed attempts. **Rounds completed** also includes repeated attempts, earlier three-book rounds and updates that failed evaluation. An interrupted round can resume with its verified book.
 
 Each attempt starts from the selected local checkpoint. Chat switches to a new training result only if it passes the safety checks and improves next-token loss on the separate *Wonderful Wizard of Oz* holdout. A rejected decoder update can still be followed by a useful [expert](EXPERTS.md) trained on that book. Each computer evaluates both the expert and the routed result independently. Open **Verified generation history** to see the title behind each accepted local reading update. A lower loss on this book does not establish better conversation.
 
 Holochain is optional for learning and is the only way participants exchange updates. A signed update describes the latest accepted training round and carries cumulative weight changes from the common seed. It can include earlier offline learning and reveal training information. Book text stays local. A receiving computer checks the peer model and a 50/50 blend with its own model separately. It adopts the blend only if both pass local evaluation. Computers can keep different models. While connected, the peer can also store and serve other authors’ verified expert shards even when training is off. Disconnect to stop replication.
 
-### Download recovery
+### Download recovery for both readers
 
 | Dashboard status or problem | What happens next |
 | --- | --- |
 | Skipped book | The learner skips missing, duplicate or ineligible editions and checks up to five candidates per batch. If all five fail verification, it pauses for ten seconds before looking again. |
 | Mirror unavailable | The learner retries automatically, with delays from ten seconds to five minutes. If a refresh fails, the learner can keep checking IDs from the previous schedule. During an outage the learner can reuse verified cached books, including previously installed three-book splits. Without a usable copy it waits. |
 | Waiting for new books | The current catalog has no eligible unseen books left. The learner waits for the next refresh instead of cycling through the cache. You can stop during the wait. |
-| Storage paused | Stop the session and check available disk space. Local learning defaults to 2 GiB. Select 4 or 8 GiB before starting again if you have room. The service keeps existing checkpoints and resets the choice at restart. |
+| Storage paused | Stop training and check available disk space. In the legacy browser workflow, local learning defaults to 2 GiB. Select 4 or 8 GiB before starting again if you have room. The service keeps existing checkpoints and resets the choice at restart. |
 
-Discovery never falls back to the CC0 sample. It keeps up to five prepared books in `evolution/books.sqlite3`. The schedule, receipts and attempt counts survive ordinary cache eviction. Keep the [whole workspace](desktop/README.md#keep-your-workspace-safe) together when upgrading or backing up. Never delete the database to clear the cache or edit a hash to accept a changed book.
+Discovery never falls back to the CC0 sample. It keeps up to five prepared books in the reader’s `books.sqlite3` database. On desktop this lives under `workspace/parallel/shared-v2/model`. In the browser workflow it lives in the evolution directory. The schedule, receipts and attempt counts survive ordinary cache eviction. Keep the [whole workspace](desktop/README.md#keep-your-workspace-safe) together when upgrading or backing up. Never delete the database to clear the cache or edit a hash to accept a changed book.
 
 ### Command-line reading modes
 
-For the [local evolution command](README.md#learn-on-one-computer-and-add-peers), keep `--evolution-dir`, the identity, seed, original training dataset and separate evaluation data. Append `--internet-education --discover-books` to `velveteen serve` for desktop discovery. Add `--experts` to the server for expert training and to the connected evolution peer for replication. Using `--internet-education` alone keeps the original three books from v0.1.1-alpha. Both modes require confirmation in the dashboard and work with or without Holochain. Closing a browser tab leaves the server running. Use **Stop training now** to end a session.
+For the [local evolution command](README.md#learn-on-one-computer-and-add-peers), keep `--evolution-dir`, the identity, seed, original training dataset and separate evaluation data. Append `--internet-education --discover-books` to `velveteen serve` for automatic discovery. Add `--experts` to the server for expert training and to the connected evolution peer for replication. Using `--internet-education` alone keeps the original three books from v0.1.1-alpha. Both modes require confirmation in the dashboard and work with or without Holochain. Closing a browser tab leaves the server running. Use **Stop training now** to end a session.
 
 The [original rotation](src/velveteen/internet_learning.py) downloads Alice, McGuffey and Aesop on demand, in that order. It checks the mirror once at session start when the first book is cached, verifies each split against its pinned ID, and advances `reading.json` after each completed attempt. It uses a dedicated 8 MiB cache, a 512 KiB limit per book and a 256 KiB/s transfer limit. Discovery preserves this cursor and can reuse verified copies during outages.
 

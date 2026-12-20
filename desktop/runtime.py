@@ -336,9 +336,14 @@ class Runtime:
         while self.children:
             stop_child(self.children.pop())
 
-    def run(self):
-        mode = "local"
+    def run(self, *, online=False):
+        # The installed window enters its existing shared workspace directly
+        # after consent. The compatibility drill can still exercise upgrades
+        # from a previous installation without exporting its private history.
+        mode = "parallel" if online else "local"
         while mode != "quit":
+            if online:
+                mode = "parallel"
             self.stage = "start sharing"
             try:
                 report("starting", mode, "Opening Velveteen…" if mode == "local" else "Connecting to Holochain…")
@@ -354,15 +359,25 @@ class Runtime:
                 pass
             finally:
                 self.close()
-            report("error", mode, f"Could not {self.stage}. Retry or continue without peers." if mode != "local"
+            report("error", mode, f"Could not {self.stage}. Check your connection and retry." if mode != "local"
                    else "Could not open the local model. Check storage and the app installation, then retry.")
             mode = self.commands.get()
 
 
 def main():
+    global NETWORK
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
-    data = parser.parse_args().data_dir
+    parser.add_argument("--online", action="store_true")
+    parser.add_argument("--smoke-network", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    data = args.data_dir
+    if args.smoke_network is not None:
+        # Never connect a test to an installed profile or to the public DNA.
+        match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{3,4})/", args.smoke_network)
+        if not (args.online and match and 1024 <= int(match[1]) <= 65535 and not os.path.lexists(data)):
+            parser.error("the desktop test requires a fresh workspace and loopback Kitsune")
+        NETWORK = ("desktop-window-" + secrets.token_hex(24), args.smoke_network, args.smoke_network)
     os.umask(0o077)
     sys.path.insert(0, str(PAYLOAD / "src"))
     commands = queue.SimpleQueue()
@@ -381,11 +396,12 @@ def main():
             # reader off sys.stdin's buffered lock during interpreter shutdown.
             source = os.fdopen(os.dup(sys.stdin.fileno()), "rb", buffering=0)
             threading.Thread(target=read_commands, args=(commands, source), daemon=True).start()
-            Runtime(data, commands).run()
+            Runtime(data, commands).run(online=args.online)
     except BrokenPipeError:
         return 0
     except (OSError, ValueError):
-        report("error", "local", "Cannot open the private data folder. Close other copies and check access.")
+        report("error", "parallel" if args.online else "local",
+               "Cannot open the private data folder. Close other copies and check access.")
         return 1
     return 0
 

@@ -41,8 +41,13 @@ button:hover:not(:disabled) { background: #f2effe }
 .primary:hover:not(:disabled) { background: #4936a4 }
 .panel, dialog { background: white; border: 1px solid var(--line); border-radius: 18px; padding: clamp(18px, 2vw, 26px); box-shadow: 0 4px 16px #33325e04; min-width: 0 }
 .overview { padding-block: 18px 14px }
-.metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; font-variant-numeric: tabular-nums }
-.metrics dd { font-size: clamp(17px, 1.85vw, 23px); font-weight: 680; letter-spacing: -.6px }
+.metrics { display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(5, minmax(0, 1fr)); gap: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.metrics > div { display: flex; flex-direction: column }
+.metrics dd { margin-top: auto; font-size: clamp(17px, 1.85vw, 23px); font-weight: 680; letter-spacing: -.6px }
+.metrics > div:first-child dt, #generation { color: var(--violet) }
+.metrics > div:first-child dt { font-weight: 600 }
+.generation-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px }
+.generation-context strong { color: #343857; font-variant-numeric: tabular-nums }
 summary { color: var(--violet); font-weight: 600; cursor: pointer }
 details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px }
 .heading { margin: 12px 0 }
@@ -87,7 +92,7 @@ dialog { width: min(448px, 92vw); color: inherit; box-shadow: 0 15px 50px #24233
 dialog::backdrop { background: #18142f52 }
 dialog .actions { justify-content: flex-end; margin-top: 20px }
 @media (max-width: 910px) {
-  .metrics { grid-template-columns: repeat(3, 1fr) }
+  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .intro p { max-width: 50ch }
 }
 @media (max-width: 770px) {
@@ -97,7 +102,7 @@ dialog .actions { justify-content: flex-end; margin-top: 20px }
   .machine div { grid-row: 2; grid-column: 1/-1 }
 }
 @media (max-width: 510px) {
-  .metrics { grid-template-columns: 1fr 1fr }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .metrics dd { font-size: 16px }
   .overview, .panel { padding: 16px }
   .intro { margin-top: 19px }

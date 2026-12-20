@@ -11,8 +11,8 @@ from .checkpoint_sync import _durable_json
 from .generations import _id
 from .model_parallel import FAULT
 from .parallel_learning import train
-from .parallel_worker import MIB
-from .shared_history import rank
+from .parallel_worker import MIB, content
+from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank
 from .shared_model import SharedPipeline
 
 
@@ -32,10 +32,24 @@ class Pool:
         self.warning = self.network_error = self.activity = ""
         self.operation, self.directory, self.probing = Lock(), Lock(), Lock()
         self.online = {}
+        self._probe_retry = {}
+        self._relay_retry = {}
         pending = self.root / "pending.json"
         self.pending = json.loads(pending.read_bytes()) if pending.exists() else {}
         if not isinstance(self.pending, dict) or not all(_id(a) and _id(t) for a, t in self.pending.items()):
             raise ValueError("invalid pending history")
+        # A complete signed history can arrive before its weights. Retain the
+        # latest observed depth separately from the model ready for chat.
+        self._progress_path = self.root / "network-tip.json"
+        self._progress = (0, self.pipe.space)
+        try:
+            if not self._progress_path.is_symlink() and self._progress_path.stat().st_size <= 128:
+                tip = json.loads(self._progress_path.read_bytes())
+                body = self.pipe.state if tip == self.pipe.tip else self.pipe.journal.verify(tip)
+                self._observe(tip, body, save=False)
+        except FAULT:
+            # An optional index cannot prevent startup or authorize a model.
+            pass
         self.cursor = 0
         self._snapshot()
         if not self.pipe.ready:
@@ -48,6 +62,20 @@ class Pool:
             "replica_bytes", "assigned_bytes", "placements", "growth_peak")}
         self.model["previous"] = self.pipe.state["previous"]
         self.model["replica_bytes"] = max(0, self.model["replica_bytes"])
+        self._observe(self.pipe.tip, self.pipe.state)
+
+    def _observe(self, tip, body, *, save=True):
+        """Only accept results of local selection or a complete journal replay."""
+        with self.directory:
+            if body["generation"] <= self._progress[0]:
+                return
+            self._progress = (body["generation"], tip)
+            if save:
+                try:
+                    # Persist a content address, never an unchecked counter.
+                    _durable_json(self._progress_path, tip)
+                except OSError:
+                    pass  # The journal and local selection remain authoritative.
 
     def connect(self, wire):
         if wire.agent_id != self.pipe.owner:
@@ -65,8 +93,12 @@ class Pool:
                 self.worker.current_bytes -= self.worker.cache.popitem(last=False)[1][2]
 
     def _hello(self):
-        return dict(genesis=self.pipe.space, tip=self.pipe.tip, budget=self.worker.budget,
-                    training=self.worker.training, reader=self.job["status"] == "running")
+        row = dict(genesis=self.pipe.space, tip=self.pipe.tip, budget=self.worker.budget,
+                   training=self.worker.training, reader=self.job["status"] == "running")
+        generation, tip = self._progress
+        if generation > self.pipe.state["generation"]:
+            row["history_tip"] = tip
+        return row
 
     def members(self):
         with self.directory:
@@ -87,6 +119,7 @@ class Pool:
         current = set(peers) | {self.pipe.owner}
         placed = set(self.model["assigned_bytes"]) == current and self.pipe.ready
         return dict(agent=self.pipe.owner, model=self.model, activity=self.activity,
+                    network_generation=self._progress[0],
                     warning=self.warning or self.network_error, budget=self.worker.budget,
                     resident=self.worker.current_bytes, storage=self.worker.used,
                     storage_limit=self.worker.disk_budget, job=self.job,
@@ -107,6 +140,8 @@ class Pool:
         if agent not in self.members():
             raise ValueError("refresh membership first")
         if method == "record":
+            if _id(meta.get("until")):
+                return {}, self.pipe.journal.page(meta["tip"], meta["until"])
             return {}, self.pipe.journal.raw(meta["tip"])
         if method == "announce":
             # Make the newly signed suffix durable even if its author disappears
@@ -116,17 +151,18 @@ class Pool:
                 if record != tip:
                     raise ValueError("missing earlier history")
                 return data
-            self.pipe.journal.sync(tip, received)
+            body = self.pipe.journal.sync(tip, received)
+            self._observe(tip, body)
             with self.directory:
                 self.pending[agent] = tip
                 _durable_json(self.root / "pending.json", self.pending)
             return {}, b""
         return self.pipe.serve(agent, method, meta, data)
 
-    def call(self, agent, op, meta, payload=b""):
+    def call(self, agent, op, meta, payload=b"", *, timeout=20):
         if self.stop.is_set() or agent not in self.members():
             raise ValueError("participant no longer online")
-        return self.wire.call(agent, "shared/" + op, dict(meta, genesis=self.pipe.space), payload, timeout=20)
+        return self.wire.call(agent, "shared/" + op, dict(meta, genesis=self.pipe.space), payload, timeout=timeout)
 
     def announce(self, tip, data):
         for agent in self.members():
@@ -138,7 +174,14 @@ class Pool:
     def _probe(self, profiles):
         with self.probing:
             known = self.members()
-            new = sorted(p for p in profiles if _id(p) and p != self.pipe.owner and p not in known)
+            # A signed Holochain profile can outlive its computer. Repeated
+            # timeouts share the same sender as replies to newly arrived peers.
+            # Keep looking for others, and accept incoming status immediately.
+            now = time.monotonic()
+            candidates = {p for p in profiles if _id(p) and p != self.pipe.owner and p not in known}
+            self._probe_retry = {p: due for p, due in self._probe_retry.items()
+                                 if p in candidates and due > now}
+            new = sorted(candidates - self._probe_retry.keys())
             if new:
                 self.cursor %= len(new)
                 new = (new[self.cursor:] + new[:self.cursor])[:4]
@@ -146,12 +189,64 @@ class Pool:
             for agent in [*known, *new]:
                 if self.stop.is_set():
                     return
+                with self.directory:
+                    prior = self.online.get(agent)
                 try:
                     row, _ = self.wire.call(agent, "shared/status", self._hello(), timeout=4)
                     self._remember(agent, row)
-                except FAULT:
+                except FAULT as exc:
                     with self.directory:
+                        if self.online.get(agent) is not prior:
+                            continue  # An inbound status renewed this lease during the probe.
                         self.online.pop(agent, None)
+                    if isinstance(exc, TimeoutError):
+                        self._probe_retry[agent] = time.monotonic() + 30
+
+    def _history(self, tip, agents, *, timeout=20):
+        """Batch long histories. Old peers ignore 'until' and return one record."""
+        page = {}
+        until = self.pipe.tip
+        def fetch(record):
+            if record in page:
+                return page.pop(record)
+            for peer in agents:
+                try:
+                    _, raw = self.call(peer, "record", {"tip": record, "until": until}, timeout=timeout)
+                    if not raw or len(raw) > MAX_RECORD:
+                        continue
+                    parts = raw.split(b"\n", MAX_PAGE_RECORDS)
+                    if len(parts) > MAX_PAGE_RECORDS or content(parts[0]) != record:
+                        continue
+                    # The journal requests each parent by hash, checks its
+                    # signature and replays every transition before we count.
+                    page.clear()
+                    page.update((content(part), part) for part in parts[1:])
+                    return parts[0]
+                except FAULT:
+                    continue
+            raise ValueError("missing shared model history")
+        body = self.pipe.journal.sync(tip, fetch)
+        self._observe(tip, body)
+        return body
+
+    def _relay_progress(self):
+        """Check optional histories on the heartbeat, outside both model locks."""
+        offers = {}
+        for agent, row in self.members().items():
+            tip = row.get("history_tip")
+            if _id(tip) and tip not in (row["tip"], self._progress[1]):
+                offers.setdefault(tip, []).append(agent)
+        self._relay_retry = {t: due for t, due in self._relay_retry.items() if t in offers}
+        # Try one advertised history per tick. Unavailable relays cannot
+        # trigger requests to unrelated participants or delay chat selection.
+        if offers:
+            tip = min(offers, key=lambda t: self._relay_retry.get(t, 0))
+            if self._relay_retry.get(tip, 0) <= time.monotonic():
+                try:
+                    self._history(tip, offers[tip], timeout=4)
+                    self._relay_retry[tip] = float("inf")
+                except FAULT:
+                    self._relay_retry[tip] = time.monotonic() + 30
 
     def _sync(self):
         """Compare *verified* revisions, independent of discovery order or who came online first."""
@@ -164,19 +259,12 @@ class Pool:
             sources.setdefault(row["tip"], []).append(agent)
         for tip in tips.values():
             sources.setdefault(tip, [])
-        def fetch(record):
-            for peer in dict.fromkeys(preferred + list(live)):
-                try:
-                    return self.call(peer, "record", {"tip": record})[1]
-                except FAULT:
-                    continue
-            raise ValueError("missing shared model history")
         candidates = []
         unresolved = False
         for tip, preferred in sources.items():
             if tip != pipe.tip:
                 try:
-                    body = pipe.journal.sync(tip, fetch)
+                    body = self._history(tip, dict.fromkeys(preferred + list(live)))
                     candidates.append((rank(tip, body), tip, body))
                 except FAULT:
                     unresolved = True
@@ -214,6 +302,7 @@ class Pool:
                     self.pipe.lock.release()
         finally:
             self.operation.release()
+        self._relay_progress()
 
     def _latest(self):
         if self.wire:
@@ -237,6 +326,8 @@ class Pool:
     def _learn(self, job_id):
         def report(event):
             self.job = dict(self.job, progress=event)
+            if event.get("status") == "training" and event.get("book_id"):
+                self.job = dict(self.job, reader={"key": event["book_id"], "title": event["title"]})
             if event.get("status") == "completed":
                 with self.pipe.lock:
                     self._snapshot()
@@ -290,7 +381,7 @@ class Pool:
                 self.activity = "Generating a reply"
                 text = self.pipe.generate(prompt, count, cancel=self.stop)
                 return dict(text=text, revision=self.pipe.tip, generation=self.model["generation"],
-                            peers=len(self.model["assigned_bytes"]))
+                            network_generation=self._progress[0], peers=len(self.model["assigned_bytes"]))
         if path == "/api/pool/refresh":
             with self.pipe.lock:
                 self._latest()

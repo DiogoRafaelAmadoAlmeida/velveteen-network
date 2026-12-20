@@ -31,21 +31,14 @@ def peer(home):
 
     class LabRuntime(runtime.Runtime):
         def spawn(self, args, **options):
-            # Match Holochain 0.7.2's SweetConductor test intervals. A fresh
-            # install needs native gossip of both the author's profile and the
-            # signed offer after that author is gone. Keep CI time bounded.
+            # Use the same private Kitsune discovery and gossip intervals as
+            # the shared desktop drill. A late install must discover both the
+            # author's profile and the signed offer after that author is gone.
             if "--config-path" in args:
+                from run_model_parallel import configure_gossip
                 config = Path(args[args.index("--config-path") + 1])
                 assert config == home / "holochain/local/conductor-config.yaml"
-                original = config.read_text()
-                assert original.count("  advanced:\n") == 1
-                config.write_text(original.replace("  advanced:\n", """  advanced:
-    k2Gossip:
-      initiateIntervalMs: 1000
-      initiateJitterMs: 100
-      minInitiateIntervalMs: 1000
-      roundTimeoutMs: 10000
-"""))
+                configure_gossip(config)
             if "peer" in args and "run" in args:
                 assert "--experts" in args and "--evolution" in args and "--open-network" in args
                 args = [*args, "--poll-interval", "15"]
@@ -75,11 +68,13 @@ def peer(home):
 
 
 def train_and_publish(author, cancel):
-    from velveteen import expert_exchange
+    from velveteen import evolution_exchange, expert_exchange
 
     head = author.head
     active = head.train(5, 1, cancel)
     assert active and active["weight_hash"] != head.seed["weight_hash"]
+    publication = evolution_exchange.publish(head, active, author.shared, author.client, cancel)
+    assert publication["transport"] == "holochain-p2p"
     learned = head.experts.learn(None, 20, cancel)
     assert learned and head.experts.summary(active)["local"] == 1
     tensors, evidence = learned
@@ -87,6 +82,24 @@ def train_and_publish(author, cancel):
     print("Author trained and published a signed expert", flush=True)
     assert published["transport"] == "holochain-p2p" and not published["already_published"]
     return published["contribution_id"], tensors
+
+
+def check_generation(recipient, author):
+    """Only the running peers may convey progress. The receiver never starts its reader."""
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        for participant in (recipient, author):
+            participant.node.check()
+        path = recipient.node.network / "status.json"
+        if path.is_file():
+            status = json.loads(path.read_bytes())
+            if status.get("network_generation") == 1 and status["valid_until_unix_seconds"] > time.time():
+                assert status["connected_nodes"] == 2
+                assert recipient.head.read()["active"]["generation"] == 0
+                print("Idle sharing peer saw published generation 1 while its local model stayed at 0.", flush=True)
+                return
+        time.sleep(2)
+    raise TimeoutError("the idle peer did not receive the signed generation report")
 
 
 def receive(recipient, source, cancel):
@@ -138,6 +151,7 @@ def drill(root):
             assert author.head.agent != replica.head.agent
             cid, tensors = train_and_publish(author, cancel)
             result = receive(replica, author, cancel)
+            check_generation(replica, author)
             first = verify(replica, result, author, cid, tensors, cancel)
         # No directory, identity or conductor for the third participant existed
         # before the author's client, peer process and conductor had all exited.

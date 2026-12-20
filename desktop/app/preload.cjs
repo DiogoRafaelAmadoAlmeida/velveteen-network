@@ -8,83 +8,84 @@ function click(element, action) {
   });
 }
 
+function element(tag, className, text) {
+  const item = document.createElement(tag);
+  item.className = className;
+  if (text) item.textContent = text;
+  return item;
+}
+
+// Keep the original live elements, status regions and form handlers from
+// the web dashboard. The renderer never receives access to Electron APIs.
 let installed = false;
-function installDashboard(mode, image, version) {
+function installDashboard(image, version) {
   if (installed) return;
   installed = true;
-  const logo = document.createElement("img");
+  document.body.classList.add("desktop-shared");
+
+  const rail = document.querySelector("header .wrap");
+  rail.className = "rail";
+  const logo = element("img", "desktop-icon");
   logo.src = image;
-  logo.className = "desktop-icon";
   logo.alt = "";
-  document.querySelector(".brand-mark").replaceWith(logo);
-  if (mode === "parallel") {
-    byId("version").textContent = "v" + version;
-    byId("desktop-back").hidden = false;
-    click(byId("desktop-back"), "switch");
-    return;
-  }
-  const sharing = mode === "share";
-  document.querySelector(".brand-copy small").textContent = "NETWORK · DESKTOP";
-  const control = document.createElement("button");
-  control.id = "desktop-mode";
-  control.type = "button";
-  control.className = "nav-item";
-  control.textContent = sharing ? "Disconnect Holochain" : "Connect to Holochain";
-  click(control, "switch");
-  const distributed = document.createElement("button");
-  distributed.id = "desktop-parallel";
-  distributed.type = "button";
-  distributed.className = "nav-item";
-  distributed.setAttribute("aria-label", "Online chat · Distributed model");
-  const label = document.createElement("span");
-  label.textContent = "Online chat";
-  const subtitle = document.createElement("small");
-  subtitle.textContent = "Distributed model";
-  label.append(subtitle);
-  distributed.append(label);
-  click(distributed, "parallel");
-  const hint = document.createElement("p");
-  hint.className = "desktop-hint";
-  hint.textContent = sharing
-    ? "Holochain can copy model components while connected. Disconnecting stops training and exchange."
-    : "Peer sharing is off. Training can still download approved books with your consent.";
-  const local = document.querySelector(".nav-item.active");
-  local.querySelector(".nav-icon + span").textContent = "Private local chat";
-  local.before(distributed);
-  local.after(control, hint);
-  document.querySelector(".intro-copy").textContent =
-    "Choose Online chat to use the latest shared model available from other computers. Private local chat uses the checkpoint on this computer.";
-  document.querySelector(".privacy-card p").textContent =
-    "Closing this window stops training and keeps your saved model. Chat transcripts aren’t saved.";
-  document.querySelector(".sidebar-footer").lastElementChild.textContent = "v" + version;
-  document.querySelector(".brand").addEventListener("click", event => {
-    event.preventDefault();
-    window.scrollTo({ top: 0 });
-  });
-  local.addEventListener("click", () => byId("message-input").focus());
-  document.title = "Velveteen Network";
+  const wordmark = element("span", "brand-copy");
+  wordmark.append(element("strong", "", "velveteen"), element("small", "", "NETWORK · DESKTOP"));
+  const brand = rail.querySelector(".brand");
+  brand.replaceChildren(logo, wordmark);
+
+  const chat = element("button", "nav-item");
+  chat.id = "desktop-parallel";
+  chat.type = "button";
+  chat.setAttribute("aria-current", "page");
+  chat.setAttribute("aria-label", "Online chat · Distributed model");
+  const label = element("span", "", "Online chat");
+  label.append(element("small", "", "Distributed model"));
+  chat.append(label);
+  chat.addEventListener("click", () => byId("prompt").focus());
+
+  const status = element("section", "model-card");
+  const depth = element("dl", "depth");
+  depth.append(byId("generation").parentElement);
+  status.append(byId("connection"), depth, document.querySelector(".generation-context"));
+
+  const privacy = element("section", "privacy-card");
+  privacy.append(element("strong", "", "Use public text only"),
+    element("p", "", "Intermediate values sent to other computers can reveal your prompt."));
+  const disconnect = element("button", "nav-item", "Disconnect and quit");
+  disconnect.id = "desktop-disconnect";
+  disconnect.type = "button";
+  click(disconnect, "quit");
+  const footer = element("div", "sidebar-footer");
+  byId("version").textContent = "v" + version;
+  footer.append(element("span", "preview-tag", "DESKTOP ALPHA"), byId("version"));
+  rail.replaceChildren(brand, element("div", "sidebar-label", "WORKSPACE"), chat,
+    element("div", "sidebar-label section-gap", "MODEL STATUS"), status,
+    element("div", "sidebar-spacer"), privacy, disconnect, footer);
+
+  const title = document.querySelector("h1");
+  title.before(element("p", "eyebrow", "SHARED MODEL · HOLOCHAIN"));
+  title.replaceChildren("Online ", element("em", "", "chat"));
 }
 
 ipcRenderer.on("desktop:state", (_event, view, image) => {
   if (location.protocol === "file:") {
-    const failed = view.state === "error";
-    document.querySelector(".version").textContent = "DESKTOP · " + view.version;
-    document.querySelector("footer").textContent = view.mode === "parallel"
-      ? "Your computer helps run the shared model. Only send public text."
-      : "Choose Online chat for the shared model or keep your prompts in private local chat.";
+    const consent = view.state === "consent";
+    document.body.dataset.state = view.state;
+    document.querySelector(".version").textContent = "DESKTOP · v" + view.version;
+    byId("permissions").hidden = !consent;
+    byId("join").hidden = !consent;
+    byId("retry").hidden = view.state !== "error";
     byId("status").textContent = view.message;
-    document.querySelector(".progress").hidden = failed;
-    byId("actions").hidden = !failed && view.mode === "local";
-    byId("retry").hidden = !failed;
-    byId("offline").hidden = view.mode === "local";
-    byId("quit").hidden = !failed;
-  } else if (view.state === "ready") installDashboard(view.mode, image, view.version);
+    document.querySelector(".progress").hidden = view.state !== "starting";
+  } else if (view.state === "ready" && view.mode === "parallel") {
+    installDashboard(image, view.version);
+  }
 });
 
 window.addEventListener("DOMContentLoaded", () => {
   if (location.protocol === "file:") {
+    click(byId("join"), "join");
     click(byId("retry"), "retry");
-    click(byId("offline"), "local");
     click(byId("quit"), "quit");
   }
   ipcRenderer.send("desktop:loaded");

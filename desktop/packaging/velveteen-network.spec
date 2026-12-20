@@ -8,7 +8,7 @@
 Name: velveteen-network
 Version: %{app_version}
 Release: 1
-Summary: Local Velveteen chat and opt-in learning with optional Holochain exchange
+Summary: Chat with and train a shared language model through Holochain
 License: MIT
 URL: https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network
 BuildArch: x86_64
@@ -19,8 +19,9 @@ Requires: libX11, libXcomposite, libXdamage, libXext, libXfixes, libXrandr
 Requires: libxcb, libxkbcommon, mesa-libgbm, nspr, nss, pango, systemd-libs
 
 %description
-Velveteen Network runs a local language model with an optional Holochain peer.
-The application includes its Python and Node.js runtimes.
+Join Velveteen Network to run one shared model across computers.
+Online chat shares model layers and computation through Holochain.
+The application includes its Python, Node.js and Holochain runtimes.
 
 %install
 cp -a "%{_topdir}/stage/opt" "%{_topdir}/stage/usr" "%{buildroot}/"

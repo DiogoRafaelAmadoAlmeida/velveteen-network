@@ -23,6 +23,7 @@ const elements = {
   newChat: document.querySelector("#new-chat"),
   modelDot: document.querySelector("#model-dot"),
   modelStatus: document.querySelector("#model-status"),
+  networkGeneration: document.querySelector("#network-generation"),
   modelStep: document.querySelector("#model-step"),
   modelDetail: document.querySelector("#model-detail"),
   pilotModel: document.querySelector("#pilot-model"),
@@ -115,11 +116,24 @@ function renderHistory() {
   for (const message of state.messages) createMessage(message.role, message.content);
 }
 
+function renderNetworkGeneration(health) {
+  const row = elements.networkGeneration;
+  const network = health?.network;
+  const reported = network?.network_generation;
+  const visible = health?.pilot?.status === "evolving" && state.contribution?.sharing !== false &&
+    network?.status === "online" && Number.isSafeInteger(network.connected_nodes) && network.connected_nodes > 0 &&
+    Number.isSafeInteger(reported) && reported >= 0;
+  const text = visible ? "Network generation " + reported : "";
+  if (row.textContent !== text) row.textContent = text;
+  row.hidden = !visible;
+}
+
 function renderPilotModel(health) {
   const row = elements.pilotModel;
   if (!row) return;
   const pilot = health?.pilot;
   if (!pilot) {
+    renderNetworkGeneration(null);
     row.hidden = true;
     row.title = "";
     row.replaceChildren();
@@ -130,6 +144,7 @@ function renderPilotModel(health) {
   const matches = Number.isSafeInteger(generation) && generation >= 0 && generation === health.generation &&
     typeof model_id === "string" && model_id && model_id === health.network_model_id &&
     typeof checkpoint_id === "string" && checkpoint_id && checkpoint_id === health.checkpoint_id;
+  renderNetworkGeneration(matches ? health : null);
   const label = !matches ? "Chat model" : generation === 0 ? "Seed model" : "Generation " + generation;
   let detail = "Verification status unavailable";
   if (matches) {
@@ -167,7 +182,8 @@ async function loadHealth() {
     elements.modelStatus.textContent = "Ready on this machine";
     elements.modelStep.textContent = health.generation == null
       ? `Checkpoint · step ${health.step}`
-      : `Generation ${health.generation} · step ${health.step}`;
+      : health.pilot?.status !== "evolving" && elements.networkGeneration.hidden ? `Generation ${health.generation} · step ${health.step}`
+      : `Local generation ${health.generation} · step ${health.step}`;
     elements.modelStep.title = health.network_model_id || health.checkpoint_id || "";
     elements.modelDetail.textContent = `${health.model.parameters.toLocaleString()} parameters · ${health.model.context_length} token context`;
     elements.footerModel.textContent = `Checkpoint step ${health.step} · context ${health.model.context_length}`;
@@ -412,8 +428,7 @@ function pilotStorage(storage) {
 function renderJobStatus(job, extra = "") {
   const status = elements.contributionStatus;
   const seconds = job.remaining_seconds;
-  const label = job.phase === "between_rounds" ? "Next training round in"
-    : job.phase === "resource_wait" ? "Next resource check in"
+  const label = job.phase === "resource_wait" ? "Next resource check in"
     : job.phase === "reader_wait" ? "Retrying in"
     : job.managed && job.phase === "cooldown" ? "Cooldown ends in" : null;
   if (!label || job.status !== "running" || job.enabled === false ||
@@ -423,9 +438,6 @@ function renderJobStatus(job, extra = "") {
     return;
   }
   const notes = [];
-  if (job.phase === "between_rounds" && Number.isFinite(job.interval_seconds) && job.interval_seconds > 0) {
-    notes.push(job.interval_seconds.toLocaleString(undefined, {maximumFractionDigits: 1}) + "s interval");
-  }
   if (typeof job.wait_reason === "string" && job.wait_reason.trim()) notes.push(job.wait_reason.trim());
   else if ((job.phase === "resource_wait" || job.phase === "reader_wait" || job.reader) && job.message) notes.push(job.message);
   if (extra) notes.push(extra);
@@ -463,6 +475,7 @@ function renderContributionStatus(data) {
     elements.shareConsent.checked = false;
   }
   state.contribution = data;
+  if (data.evolution && data.sharing === false) renderNetworkGeneration(null);
   if (data.network) updateNetworkStatus(data.network);
   const peer = data.peer || { status: "not_configured" };
   const join = data.join || { status: "idle" };
@@ -523,7 +536,10 @@ function renderContributionStatus(data) {
     const shared = data.sharing && job.rounds_shared
       ? job.rounds_shared + (job.rounds_shared === 1 ? " update shared." : " updates shared.") : "";
     if (active || job.status === "cancelled" || job.status === "failed") {
-      renderJobStatus(job, shared);
+      const previous = job.status === "running" && job.phase !== "stopping" &&
+        typeof job.last_round === "string" && job.last_round.trim()
+        ? "Last round · " + job.last_round.trim() : "";
+      renderJobStatus(job, [shared, previous].filter(Boolean).join(" "));
     } else {
       elements.contributionStatus.textContent = data.sharing && !state.peerConnected
         ? "You can train locally now. Connect Holochain to exchange models."

@@ -7,7 +7,7 @@ import time
 import pytest
 import torch
 
-from test_evolution import lab, local_service
+from test_evolution import lab, local_service, pause_second_round
 from test_pilot_chat import chat
 from test_server_streaming import _request
 from velveteen import enrollment as en, evolution, expert_bank, expert_exchange, experts, pacing
@@ -179,6 +179,7 @@ def test_dashboard_requires_fresh_consent_and_chat_tracks_expert_only_change(lab
     monkeypatch.setattr(pacing, "AdaptivePacer", lambda: pacer)
     active = head.read()["active"]
     monkeypatch.setattr(head, "train", lambda *args, **kwargs: None)
+    ready = pause_second_round(head, monkeypatch)
     monkeypatch.setattr(expert_bank.secrets, "randbelow", lambda n: 135)
     with local_service(head) as (server, service):
         original = server.runtime
@@ -189,11 +190,13 @@ def test_dashboard_requires_fresh_consent_and_chat_tracks_expert_only_change(lab
         assert not head.experts.path.exists()
         status, _, body = _request(server.server_port, "/api/training", dict(confirm_train=True, confirm_experts=True))
         assert status == 202
-        deadline = time.monotonic() + 45
-        while service.status()["job"]["phase"] != "between_rounds":
-            assert time.monotonic() < deadline and service.status()["job"]["status"] != "failed", service.status()
-            time.sleep(.025)
+        assert ready.wait(45), service.status()
+        assert service.status()["job"]["phase"] == "training"
         assert _request(server.server_port, "/api/training/stop", {"job_id": json.loads(body)["id"]})[0] == 202
+        deadline = time.monotonic() + 5
+        while service.status()["job"]["status"] != "cancelled":
+            assert time.monotonic() < deadline, service.status()
+            time.sleep(.025)
         selected = server.runtime
         assert selected is not original and selected.model.experts is not None and original.model.experts is None
         assert chat(server, active) == chat(server, active, stream=True)

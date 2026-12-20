@@ -13,7 +13,9 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50
+    # Allow for cold native builds, three reader lessons and a fresh Holochain
+    # installation joining after disconnect and recovery on each platform.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v6
         with:
@@ -38,6 +40,8 @@ jobs:
         run: python desktop/build_payload.py --output "$RUNNER_TEMP/offline payload"
       - name: Build native installers
         run: python desktop/package.py --payload "$RUNNER_TEMP/offline payload" --output dist
+      - name: Build private loopback Kitsune for the installed window and runtime checks
+        run: cargo +stable build --locked --jobs 3 --manifest-path scripts/ci/local-kitsune/Cargo.toml --target-dir "$RUNNER_TEMP/kitsune"
       - name: Install and launch the DEB and RPM packages
         if: runner.os == 'Linux'
         shell: bash
@@ -48,7 +52,7 @@ jobs:
             test "$(realpath /usr/bin/velveteen-network)" = /opt/velveteen-network/velveteen-network
             test "$(stat -c '%u:%a' /opt/velveteen-network/chrome-sandbox)" = 0:4755
             desktop-file-validate /usr/share/applications/velveteen-network.desktop
-            timeout 360 xvfb-run -a /usr/bin/velveteen-network --desktop-smoke-test | tee "$RUNNER_TEMP/desktop-result"
+            xvfb-run -a python desktop/runtime_smoke.py --kitsune "$RUNNER_TEMP/kitsune/debug/local-kitsune" --window /usr/bin/velveteen-network | tee "$RUNNER_TEMP/desktop-result"
             grep -q '^VELVETEEN_DESKTOP_OK linux x64' "$RUNNER_TEMP/desktop-result"
           }
           test_installed_application
@@ -80,13 +84,12 @@ jobs:
           ditto "$mount/Velveteen Network.app" "$app"
           hdiutil detach "$mount"
           codesign --verify --deep --strict --verbose=2 "$app"
-          "$app/Contents/MacOS/Velveteen Network" --desktop-smoke-test | tee "$RUNNER_TEMP/desktop-result"
+          python desktop/runtime_smoke.py --kitsune "$RUNNER_TEMP/kitsune/debug/local-kitsune" --window "$app/Contents/MacOS/Velveteen Network" | tee "$RUNNER_TEMP/desktop-result"
           grep -q '^VELVETEEN_DESKTOP_OK darwin arm64' "$RUNNER_TEMP/desktop-result"
       - name: Exercise packaged training and Holochain on a private loopback network
         shell: bash
         run: |
           set -euo pipefail
-          cargo +stable build --locked --jobs 3 --manifest-path scripts/ci/local-kitsune/Cargo.toml --target-dir "$RUNNER_TEMP/kitsune"
           payload=/opt/velveteen-network/resources/payload
           if [[ "$RUNNER_OS" = macOS ]]; then payload="$RUNNER_TEMP/Applications/Velveteen Network.app/Contents/Resources/payload"; fi
           python desktop/runtime_smoke.py --payload "$payload" --kitsune "$RUNNER_TEMP/kitsune/debug/local-kitsune"

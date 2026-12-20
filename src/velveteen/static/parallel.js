@@ -39,6 +39,7 @@ async function refresh() {
     if (ticket !== latest) return;
     unavailable = true;
     write("connection", "Reconnecting…");
+    write("generation-note", current ? "Showing the last known generations while reconnecting." : "Waiting for model history.");
     $("connection").classList.remove("ready");
     controls();
   }
@@ -124,7 +125,7 @@ function render() {
   const { model, agent, job, synced, connected, readers } = current;
   const online = connected && current.peers > 1;
   const placed = model.placements.every(row => row.length);
-  const route = online ? "Online" : "Solo · Local fallback";
+  const route = online ? "Online" : "Online · One computer";
   write("connection", !connected ? "Offline" : !synced ? "Synchronizing…" : route);
   $("connection").classList.toggle("ready", online && synced && placed);
   if (!placed) write("route", "Waiting for enough memory and a valid copy of every layer.");
@@ -134,7 +135,14 @@ function render() {
   write("identity", agent);
   write("computers", current.peers);
   write("readers", readers + (readers === 1 ? " reader" : " readers"));
-  write("generation", model.generation);
+  const known = current.network_generation;
+  const network = Number.isSafeInteger(known) && known >= model.generation ? known : null;
+  write("generation", network ?? "—");
+  write("chat-generation", model.generation);
+  const scope = !connected ? "Offline · Showing saved network history." :
+    !online ? "Solo · Showing network history saved here." : "Network generation is the highest seen in signed model records.";
+  write("generation-note", network === null ? "Network history unavailable." :
+    scope + (network > model.generation ? " Newer weights are unavailable or still being verified. Chat uses the latest verified generation." : ""));
   write("layers", model.layers);
   write("weights", size(model.weight_bytes));
   write("replicas", placed ? size(model.replica_bytes) : "—");
@@ -148,7 +156,8 @@ function render() {
   write("storage", size(current.storage) + " of " + size(current.storage_limit));
   write("backup", current.backed_up ? "Redundant copies" : "Limited redundancy");
   write("reader", ["running", "stopping"].includes(job.status) ?
-    "This computer’s book reader is active." : "Select Train to download public books on this computer.");
+    (job.reader?.title ? "Verified book · " + job.reader.title : "This computer’s book reader is active.") :
+    "Select Train to download public books on this computer.");
   write("progress", progress(job));
   controls();
 }
@@ -191,10 +200,12 @@ function message(author, text, reply) {
   article.className = reply ? "message answer" : "message";
   article.append(make("strong", author), make("p", text));
   if (reply) {
-    const source = reply.peers > 1 ? "Online · " + reply.peers + " computers" : "Solo · Local fallback";
+    const source = reply.peers > 1 ? "Online · " + reply.peers + " computers" : "Shared model · One computer";
     const revision = String(reply.revision);
+    const fallback = Number.isSafeInteger(reply.network_generation) && reply.network_generation > reply.generation
+      ? " · Fallback while generation " + reply.network_generation + " is unavailable" : "";
     const detail = make("p", source + " · Generation " + reply.generation + " · Revision " +
-      revision.replace(/^sha256:/, "").slice(0, 10));
+      revision.replace(/^sha256:/, "").slice(0, 10) + fallback);
     detail.className = "revision";
     detail.title = revision;
     article.append(detail);

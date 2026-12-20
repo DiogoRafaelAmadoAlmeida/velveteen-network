@@ -635,6 +635,7 @@ def _write_network_status(
     connected_contributors: int | None = None,
     known_profiles: int | None = None,
     sampled_peers: int | None = None,
+    network_generation: int | None = None,
 ) -> None:
     path = Path(status_file).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -643,6 +644,7 @@ def _write_network_status(
     now = int(time.time())
     payload = {
         "schema_version": 1,
+        **({"network_generation": network_generation} if online and network_generation is not None else {}),
         "connected_validators": connected_validators, "connected_contributors": connected_contributors,
         "known_profiles": known_profiles, "sampled_peers": sampled_peers,
         "checkpoint_id": checkpoint_id,
@@ -1078,6 +1080,7 @@ def sync_contributions(
     open_network: bool = False,
     inbox: PeerTransferInbox | None = None,
     replica_ids: set[str] | None = None,
+    indexed_records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     del max_update_norm  # Incoming artifacts are validated by PeerTransferInbox after assembly.
     if open_network and trusted_agent_ids:
@@ -1099,7 +1102,7 @@ def sync_contributions(
     output.mkdir(parents=True, exist_ok=True)
     if output.is_symlink() or not output.is_dir():
         raise ValueError("incoming contribution path must be a real directory")
-    records = holochain.list_contributions(base_id)
+    records = holochain.list_contributions(base_id) if indexed_records is None else indexed_records
     requested: list[str] = []
     skipped: list[str] = []
     rejected: list[dict[str, str]] = []
@@ -1278,6 +1281,10 @@ def run_peer_node(
             open_network=open_network, max_update_norm=max_update_norm, network_parent_id=network_parent_id,
         )
     replicas = None
+    generations = None
+    if evolution:
+        from .evolution_generation import GenerationReports
+        generations = GenerationReports(seed, own_agent_id, identity, shared_dir, poll_interval)
     if experts:
         from .expert_exchange import ReplicaInbox
         replicas = ReplicaInbox(seed, own_agent_id, base_run, identity_path, shared_dir, holochain)
@@ -1296,6 +1303,8 @@ def run_peer_node(
             if not isinstance(event, dict):
                 continue
             if pilot and pilot.votes and pilot.votes.handle(event):
+                continue
+            if generations and generations.handle(event):
                 continue
             if event.get("event") == "checkpoint" and synchronization is not None:
                 synchronization.handle(event)
@@ -1405,6 +1414,14 @@ def run_peer_node(
                     base_run = next_base
                     base_checkpoint_id = active["checkpoint_id"]
                 submitting = None
+                indexed_records = None
+                if generations:
+                    try:
+                        indexed_records = holochain.list_contributions(network_parent_id)
+                        observed["network_generation"] = generations.poll(holochain, discovered, connected, indexed_records)
+                    except (OSError, RuntimeError, ValueError):
+                        # The presence file and ordinary transfer loop remain independent.
+                        pass
                 if synchronization and synchronization.policy.rounds:
                     indexed = holochain.list_contributions(active["model_id"])
                     submitting = {row["contribution"]["agent_id"] for row in indexed
@@ -1441,6 +1458,7 @@ def run_peer_node(
                         max_update_norm=max_update_norm,
                         open_network=open_network,
                         inbox=inbox,
+                        indexed_records=indexed_records,
                         replica_ids=synchronization.policy.members if synchronization and synchronization.policy.rounds else None,
                     )
                     if sync_result["requested"] or sync_result["rejected"] or sync_result["limited"]:

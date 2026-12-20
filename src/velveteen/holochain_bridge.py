@@ -292,6 +292,9 @@ class HolochainClient:
             # Never widen or replace a signing grant of an existing installation.
             config["signing_credentials_file"] = str(self.signing_credentials_path.with_suffix(".profiles-v1.token"))
         request = {"operation": operation, **payload}
+        if operation == "evolution-generation-v1":
+            # An optional status announcement must give way to ordinary transfers.
+            return call_holochain({**config, **request}, timeout=6)
         if self.contribution_session and operation in {
             "local-agent", "list-peer-profiles", "list-datasets", "publish-dataset",
             "list-contributions", "publish-contribution",

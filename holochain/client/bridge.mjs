@@ -374,6 +374,30 @@ async function dispatch(cellId, input) {
       },
     });
   }
+  if (input.operation === "evolution-generation-v1") {
+    // A small, reserved signal on the original transfer hApp. No DHT writes.
+    const target = "sha256:5ee3fc75f02d78f686dc9f725e52c4439bb34abb16f93d4969275b9f4aa788a2";
+    if (input.contribution_id !== target || !Array.isArray(input.peers) ||
+        !input.peers.length || input.peers.length > 16 || typeof input.frame_json !== "string" ||
+        Buffer.byteLength(input.frame_json) > 2048 ||
+        JSON.parse(input.frame_json)?.domain !== "velveteen-evolution-generation-v1") {
+      throw new Error("Invalid evolution generation announcement.");
+    }
+    const signal = {
+      type: "chunk", contribution_id: target, chunk_index: 0, total_chunks: 1,
+      bytes: toRustByteVector(Buffer.from(input.frame_json, "utf8")),
+    };
+    return Promise.all(input.peers.map(async peer => {
+      try {
+        await callZome(cellId, "send_contribution_transfer_signal", {
+          remote_agent: decodeHashFromBase64(peer), signal,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }));
+  }
   if (input.operation === "push-contribution-transfer") {
     const manifestInfo = lstatSync(input.manifest_path);
     if (!manifestInfo.isFile() || manifestInfo.isSymbolicLink()

@@ -67,9 +67,16 @@ def publish(head, active, shared, client, cancel):
         cid = en.digest(dict(manifest=manifest, signature=signature))
         (path / "manifest.json").write_bytes(canonical_json(dict(manifest, signature=signature, contribution_id=cid)))
         _check_stop(cancel)
-        return peer.publish_contribution_bundle(bundle_dir=path, base_run=head.seed_run,
+        result = peer.publish_contribution_bundle(bundle_dir=path, base_run=head.seed_run,
                 identity_path=head.identity, share_dir=shared, holochain=client, network_parent_id=parent,
                 max_update_norm=MAX_NORM, cancel=cancel)
+        if isinstance(result, dict) and result.get("contribution_id") == cid:
+            from .evolution_generation import _record
+            try:
+                _record(head, shared, active, cid, manifest["delta_sha256"])
+            except (OSError, ValueError):
+                pass  # The update is already published. Startup can recover its receipt.
+        return result
 
 
 class Exchange:

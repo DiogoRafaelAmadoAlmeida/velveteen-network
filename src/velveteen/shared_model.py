@@ -64,6 +64,7 @@ class SharedPipeline(Pipeline):
         # A previously selected, locally signed tip already passed our exam.
         # Its old holders need not reappear to verify a newer candidate.
         self._score = body["loss"]
+        self._seed_score = None
         self.config = checked_config(body["config"])
         self.state = dict(body, placements=[[] for _ in body["digests"]])
         try:
@@ -258,20 +259,25 @@ class SharedPipeline(Pipeline):
                 return False
             old = self.config
             try:
-                if body["loss"] is not None and self._score is None:
-                    # Before the first learned step all added blocks implement
-                    # the identity, so the pinned seed gives the same baseline.
+                # A newer branch can have a higher loss than our shorter one.
+                # It must still beat the actual pinned seed on our full holdout.
+                compare_seed = body["loss"] is not None and (
+                    self._score is None or body["loss"] > self._score)
+                if compare_seed and self._seed_score is None:
                     self.config = self.base
                     seed = self.journal.read(self.space)
-                    self._score = self._measure(dict(seed, placements=[[self.owner] for _ in seed["digests"]]))
+                    baseline = self._measure(dict(seed, placements=[[self.owner] for _ in seed["digests"]]))
+                    if not math.isfinite(baseline):
+                        raise ValueError("invalid seed evaluation")
+                    self._seed_score = baseline
                 self.config = checked_config(body["config"])
                 plan = self._plan(self.config)
                 candidate = dict(body, placements=plan)
                 if body["loss"] is not None:
                     measured = self._measure(candidate)
-                    if (abs(measured - body["loss"]) > LOSS_TOLERANCE
-                            or measured > self._score + LOSS_TOLERANCE
-                            or self.state["loss"] is None and measured >= self._score):
+                    if (not math.isfinite(measured) or abs(measured - body["loss"]) > LOSS_TOLERANCE
+                            or compare_seed and measured >= self._seed_score
+                            or not compare_seed and measured > self._score + LOSS_TOLERANCE):
                         raise ValueError("incoming model failed local evaluation")
                 # Verify every hash even if the claimed growth carries no training score.
                 for i, digest in enumerate(body["digests"]):

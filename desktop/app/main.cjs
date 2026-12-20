@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, nativeImage, session } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -22,8 +22,8 @@ const localFiles = new Set(["start.html", "start.css", "icon.png"].map(
   file => pathToFileURL(path.join(__dirname, file)).href
 ));
 let window, backend, origin, icon, watchdog;
-let closing = false, confirming = false;
-let view = { state: "starting", mode: "local", message: "Preparing your local workspace…" };
+let closing = false;
+let view = { state: "consent", mode: "parallel", message: "" };
 
 function command(action) {
   if (backend?.stdin.writable) backend.stdin.write(JSON.stringify({ command: action }) + "\n");
@@ -103,8 +103,18 @@ function launch() {
   for (const key of ["HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "XDG_RUNTIME_DIR", "SSL_CERT_FILE"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  const child = spawn(path.join(payload, "python/bin/python3.12"),
-    ["-B", "-s", "-u", path.join(payload, "runtime.py"), "--data-dir", path.join(profile, "workspace")],
+  const args = ["-B", "-s", "-u", path.join(payload, "runtime.py"),
+    "--data-dir", path.join(profile, "workspace"), "--online"];
+  if (smoke) {
+    // The test can only connect to a disposable local Kitsune network.
+    const network = process.env.VELVETEEN_SMOKE_NETWORK;
+    const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})\/$/.exec(network || "");
+    if (!match || Number(match[1]) < 1024 || Number(match[1]) > 65535) {
+      return fail("Desktop smoke requires a private loopback network.");
+    }
+    args.push("--smoke-network", network);
+  }
+  const child = spawn(path.join(payload, "python/bin/python3.12"), args,
     { cwd: profile, env, stdio: ["pipe", "pipe", "ignore"] });
   backend = child;
   child.stdin.on("error", () => {}); // The exit handler handles a closed pipe.
@@ -114,59 +124,43 @@ function launch() {
   });
   child.on("exit", () => {
     backend = undefined;
-    if (!closing && view.state !== "error") fail("The local service stopped. Your saved checkpoints are still on disk.");
+    if (!closing && view.state !== "error") fail("The shared model service stopped. Your saved checkpoints are still on disk.");
   });
   readline.createInterface({ input: child.stdout }).on("line", line => {
     if (closing || child !== backend) return;
     let update;
     try { update = JSON.parse(line); } catch { return; }
-    if (!["local", "share", "parallel"].includes(update.mode)) return;
+    if (update.state === "error") return fail(update.message);
+    if (update.mode !== "parallel") return fail("The shared model could not start.");
     if (update.state === "ready") {
       ready(update).catch(error => {
         if (smoke) console.error(error.message);
-        fail("Could not display the local dashboard. Try opening it again.");
+        fail("Could not display the shared model dashboard. Try opening it again.");
       });
     } else if (update.state === "starting") loading(update);
-    else if (update.state === "error") fail(update.message);
   });
 }
 
-async function switchMode(mode) {
-  // The packaged window smoke test is offline with respect to Holochain.
-  if (smoke || closing || confirming || view.state !== "ready" || view.mode === mode) return;
-  confirming = true;
-  try {
-    const distributed = mode === "parallel";
-    const prompt = {
-      parallel: {
-        button: "Open online chat",
-        message: "Contribute to the shared model?",
-        detail: "This publishes a separate signed public profile on Holochain. Velveteen automatically finds participants and shares your processor, memory and disk space to run and train one model while connected."
-          + "\n\nUse public text only. Participants exchange weights, activations and gradients that may reveal prompts or training text. Other computers may keep copies after you disconnect."
-          + "\n\nThis computer downloads books from Project Gutenberg only if you choose Train. Stopping your book reader still allows computation for others. Return to local mode to stop contributing.",
-      },
-      share: {
-        button: "Connect to Holochain",
-        message: "Connect to share model updates?",
-        detail: "This publishes a signed public profile. While connected, this computer can store and share copies of model components through Holochain, even when training is off. Training can share signed models and components that reveal earlier local learning. Chat stays on this computer.",
-      },
-      local: {
-        button: view.mode === "parallel" ? "Return to local mode" : "Disconnect Holochain",
-        message: "Disconnect from other participants?",
-        detail: "This stops your network connection and any work for other participants. Published records stay public and other participants may keep previously shared data. Private local chat uses the model saved on this computer.",
-      },
-    }[mode];
-    const result = await dialog.showMessageBox(window, {
-      type: distributed ? "warning" : "question", buttons: [prompt.button, "Cancel"],
-      defaultId: 1, cancelId: 1, title: name, message: prompt.message,
-      detail: prompt.detail + "\n\nSwitching closes this conversation and stops your current training. Your saved models and history are kept."
-        + (distributed ? "" : " Your own training stays off until you start it."),
-    });
-    if (result.response === 0 && !closing && view.state === "ready") {
-      loading({ state: "starting", mode, message: "Saving your workspace…" });
-      command(mode);
-    }
-  } finally { confirming = false; }
+function join() {
+  if (closing || !["consent", "error"].includes(view.state)) return;
+  loading({ state: "starting", mode: "parallel", message: "Connecting to Holochain…" });
+  if (backend) command("parallel");
+  else launch();
+}
+
+async function verifyConsent() {
+  // Exercise the same entry point as a click, with no services running yet.
+  const visible = await window.webContents.executeJavaScript(`(() => {
+    const join = document.getElementById("join");
+    const permissions = document.getElementById("permissions");
+    return join?.getClientRects().length && !join.disabled &&
+      join.textContent === "Join Velveteen Network" &&
+      permissions?.getClientRects().length && permissions.innerText.includes("Use public text only") &&
+      document.getElementById("quit")?.getClientRects().length &&
+      document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1;
+  })()`);
+  if (!visible || backend || view.state !== "consent") return fail("Missing network consent or early launch.");
+  join();
 }
 
 function trusted(event) {
@@ -197,19 +191,14 @@ function start() {
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
-    { label: "Workspace", submenu: [
-      { label: "Online chat · Distributed model…", click: () => switchMode("parallel") },
-      { label: "Connect to Holochain…", click: () => switchMode("share") },
-      { label: "Disconnect Holochain…", click: () => switchMode("local") },
-      { type: "separator" }, { role: "quit" },
-    ] },
+    ...(process.platform !== "darwin" ? [{ role: "fileMenu" }] : []),
     { role: "editMenu" },
     { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
   const content = window.webContents;
   const styles = fs.readFileSync(path.join(__dirname, "workspace.css"), "utf8");
   content.on("dom-ready", () => {
-    if (view.mode !== "parallel" && origin && content.getURL() === origin + "/") {
+    if (origin && content.getURL() === origin + "/") {
       content.insertCSS(styles).catch(() => {});
     }
   });
@@ -224,23 +213,14 @@ function start() {
   ipcMain.on("desktop:loaded", event => { if (trusted(event)) showState(); });
   ipcMain.on("desktop:action", (event, action) => {
     if (!trusted(event)) return;
-    if (event.senderFrame.url !== splash) {
-      if (action === "switch") switchMode(view.mode === "local" ? "share" : "local");
-      if (action === "parallel") switchMode("parallel");
-      return;
-    }
     if (action === "quit") return stop();
-    if (view.state !== "error" && !(view.mode !== "local" && action === "local")) return;
-    if (action !== "retry" && action !== "local") return;
-    const mode = action === "local" || !backend ? "local" : view.mode;
-    loading({ state: "starting", mode, message: "Opening your workspace…" });
-    if (backend) command(mode);
-    else launch();
+    if (event.senderFrame.url !== splash) return;
+    if ((action === "join" && view.state === "consent") || (action === "retry" && view.state === "error")) join();
   });
   if (smoke) {
-    watchdog = setTimeout(() => fail("Desktop discovery test timed out."), 320000);
+    watchdog = setTimeout(() => fail("Desktop discovery test timed out."), 650000);
   }
-  window.loadURL(splash).then(() => { if (!closing) launch(); })
+  window.loadURL(splash).then(() => { if (!closing && smoke) return verifyConsent(); })
     .catch(() => fail("Could not open the start screen."));
 }
 

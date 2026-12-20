@@ -85,10 +85,18 @@ def reference(home, *, compare_step=True):
 
 
 def configure_gossip(config):
-    # Holochain's SweetConductor timings, scoped to this disposable config.
+    # Keep private Kitsune discovery frequent even after a long failover
+    # drill. The default bootstrap poll interval can grow to five minutes.
+    # These settings apply only to our disposable loopback network.
     original = config.read_text()
     assert original.count("  advanced:\n") == 1
     config.write_text(original.replace("  advanced:\n", """  advanced:
+    coreSpace:
+      reSignFreqMs: 500
+      reSignExpireTimeMs: 1194000
+    coreBootstrap:
+      backoffMinMs: 1000
+      backoffMaxMs: 5000
     k2Gossip:
       initiateIntervalMs: 1000
       initiateJitterMs: 100
@@ -200,6 +208,8 @@ def participant(home, admin, app, *, shared=False):
                 self.failed.add(agent_id)
                 raise
             self.calls[agent_id, op] += 1
+            if op == "shared/record":
+                self.calls[agent_id, "history-records"] += 1 + reply[1].count(b"\n")
             return reply
 
     torch.set_num_threads(1)
@@ -280,13 +290,16 @@ def settled(pool, wire, generation, peers, *, child=None, timeout=420):
     while time.monotonic() < deadline:
         if child is not None and child.poll() is not None:
             raise RuntimeError("other desktop stopped before synchronization")
-        pool.refresh(wire.refresh())
+        profiles = wire.refresh()
+        pool.refresh(profiles)
         status = pool.status()
         model = status["model"]
         if time.monotonic() >= report_at:
             print(json.dumps(dict(waiting_for_generation=generation, expected_peers=peers, peers=status["peers"],
+                                  signed_profiles=len(profiles), failed_contacts=len(wire.failed),
                                   synced=status["synced"], backed_up=status["backed_up"],
-                                  generation=model["generation"], layers=model["layers"],
+                                  generation=model["generation"], network_generation=status["network_generation"],
+                                  layers=model["layers"],
                                   assigned=len(model["assigned_bytes"]), warning=bool(status["warning"]))),
                   file=sys.stderr, flush=True)
             report_at = time.monotonic() + 30
@@ -295,6 +308,7 @@ def settled(pool, wire, generation, peers, *, child=None, timeout=420):
                 and len(model["assigned_bytes"]) == peers):
             assert all(0 < size <= POOL_BUDGET for size in model["assigned_bytes"].values())
             assert status["agent"] == wire.agent_id
+            assert status["network_generation"] == generation
             return model
         time.sleep(2)
     raise TimeoutError(f"desktop did not synchronize generation {generation} across {peers} computers")
@@ -317,6 +331,7 @@ def train_once(home, pool, generation):
     result = pool.train_once(home / "lesson", lr=LR, start=0)
     assert result["generation"] == generation and result["accepted"]
     assert math.isfinite(result["after"]) and result["before"] - result["after"] >= 1e-6
+    assert pool.status()["network_generation"] == generation
     return result
 
 
@@ -341,6 +356,7 @@ def first_desktop(home, admin, app):
             assert {"shared/forward", "shared/backward"} <= {op for _, op in wire.calls}
         else:
             assert generation == 1, "the first desktop did not reopen its previous learning"
+            assert pool.status()["network_generation"] == 1
             first_tip, _ = verify_learning(pool, pool.status()["model"], wire.agent_id)
             current = settled(pool, wire, 2, 2)
             other, = set(current["assigned_bytes"]) - {wire.agent_id}
@@ -349,6 +365,32 @@ def first_desktop(home, admin, app):
             chat(pool)
         while not stop.wait(2):
             pool.refresh(wire.refresh())
+
+
+def late_desktop(home, admin, app):
+    """Observe the public status during a normal sync, before switching the chat model."""
+    with participant(home, admin, app, shared=True) as (pool, wire):
+        initial = pool.status()
+        assert initial["network_generation"] == initial["model"]["generation"] == 0
+        assert initial["job"] == {"status": "idle"}
+        observations = set()
+        adopt = pool.pipe.adopt
+
+        def observe(tip, body):
+            status = pool.status()
+            observations.add((status["network_generation"], status["model"]["generation"]))
+            return adopt(tip, body)
+
+        pool.pipe.adopt = observe
+        current = settled(pool, wire, 2, 2)
+        assert (2, 0) in observations, "the counter did not advance before local model adoption"
+        other, = set(current["assigned_bytes"]) - {wire.agent_id}
+        assert wire.calls[other, "shared/record"] >= 1
+        assert wire.calls[other, "history-records"] >= 2
+        _, revision = verify_learning(pool, current, other)
+        assert pool.pipe.journal.read(revision["previous"])["generation"] == 1
+        assert pool.status()["job"] == {"status": "idle"} and pool.status()["readers"] == 0
+        assert pool.training_thread is None
 
 
 def shared_desktops(root, uri):
@@ -392,7 +434,28 @@ def shared_desktops(root, uri):
             assert final["model_id"] == learned["model_id"] and other in final["assigned_bytes"]
             assert pool.pipe.tip == second_tip and chat(pool) == continuation
         assert child.returncode == 0, "the returning desktop failed its recovery checks"
-    print("Both desktop identities converged at generation 2 and both private conductors stopped.", flush=True)
+        # Retire the returning desktop before introducing a fresh identity, so
+        # this is a late join with two online computers, not a third growth step.
+        settled(pool, wire, 2, 1, timeout=180)
+        assert pool.pipe.tip == second_tip
+        with shared_installation(root / "newcomer", seed, uri) as installation, \
+                worker_process(installation, "_newcomer") as child:
+            deadline = time.monotonic() + 480
+            report_at = 0
+            while child.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("the new desktop did not finish its generation checks")
+                profiles = wire.refresh()
+                pool.refresh(profiles)
+                if time.monotonic() >= report_at:
+                    print(json.dumps(dict(survivor_peers=pool.status()["peers"], signed_profiles=len(profiles),
+                                          failed_contacts=len(wire.failed))), file=sys.stderr, flush=True)
+                    report_at = time.monotonic() + 30
+                time.sleep(2)
+            assert child.returncode == 0, "the new desktop failed its generation checks"
+        assert pool.pipe.tip == second_tip
+    print("A fresh idle desktop saw network generation 2 at local generation 0 and caught up. "
+          "All private desktop conductors stopped.", flush=True)
 
 
 def discover(wire, children):
@@ -561,6 +624,8 @@ if __name__ == "__main__":
         desktop_fixture(Path.cwd())
     elif len(sys.argv) == 4 and sys.argv[1] == "_desktop":
         first_desktop(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "_newcomer":
+        late_desktop(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
     elif len(sys.argv) == 4 and sys.argv[1] == "_worker":
         serve(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
     else:

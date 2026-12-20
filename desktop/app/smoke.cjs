@@ -17,48 +17,43 @@ async function verifyPage() {
     throw new Error(message);
   }
   const health = await api("health");
-  const training = await api("training");
-  if (health.status !== "ready" || health.step !== 20 || health.generation !== 0 ||
-      !training.evolution || !training.internet_education || !training.book_discovery ||
-      training.experts?.active !== 0 || training.experts.damaged ||
-      training.sharing || training.job.status !== "idle" ||
-      health.checkpoint_id !== "sha256:4fa8211f7c4985468af30552d0fccaca1acaa5bde3e9871035fe82beac3d8da1") {
-    throw new Error("Unexpected initial profile or seed");
+  const pool = await api("pool");
+  if (health.status !== "ready" || !health.parallel || !pool.connected || pool.peers !== 1 ||
+      pool.model.generation !== 0 || pool.network_generation !== 0 || pool.job.status !== "idle" ||
+      pool.readers !== 0 || !pool.model.placements.every(row => row.length === 1 && row[0] === pool.agent)) {
+    throw new Error("Unexpected initial shared model or reader");
   }
-  // Verify the opt-in entry point without publishing a profile or joining a network.
-  await waitFor(() => get("desktop-mode") && get("peer-state").textContent === "Peer sharing off" &&
-    get("desktop-parallel")?.getAttribute("aria-label") === "Online chat · Distributed model" && !get("desktop-parallel").disabled &&
-    get("desktop-parallel").getClientRects().length &&
-    get("desktop-parallel").nextElementSibling?.textContent.includes("Private local chat"), "Missing desktop controls");
-  if (window.require || window.process || window.ipcRenderer || get("share-consent").checked ||
-      !get("training-button").disabled || getComputedStyle(document.querySelector(".join-action-row")).display !== "none") {
-    throw new Error("Check sandbox, consent or desktop interface");
+  await waitFor(() => get("desktop-disconnect")?.getClientRects().length &&
+    get("desktop-parallel")?.getAttribute("aria-current") === "page" &&
+    get("generation").innerText === "0" && get("chat-generation").innerText === "0" &&
+    get("generation").getClientRects().length && get("chat-generation").getClientRects().length &&
+    getComputedStyle(document.querySelector(".rail")).display === "flex", "Missing shared dashboard");
+  if (window.require || window.process || window.ipcRenderer || get("desktop-mode") || get("desktop-back") ||
+      get("consent").open || !get("stop").hidden || get("train").disabled ||
+      document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 ||
+      !get("detail").textContent.includes("gutenberg.pglaf.org")) {
+    throw new Error("Check sandbox, layout or network and reader consent");
   }
-  get("response-length-setting").value = "16";
-  get("message-input").value = "Once upon a time";
-  get("message-input").dispatchEvent(new Event("input", { bubbles: true }));
-  get("composer-form").requestSubmit();
-  await waitFor(() => document.querySelector(".message-row.assistant:not(.pending) .message-bubble")?.textContent.trim(),
-    "No visible answer from packaged model");
+  get("prompt").value = "Once upon a time";
+  get("prompt").dispatchEvent(new Event("input", { bubbles: true }));
+  get("composer").requestSubmit();
+  await waitFor(() => document.querySelector(".message.answer .revision")?.title === pool.model.revision &&
+    document.querySelector(".message.answer p")?.textContent.trim(), "No answer from the shared model");
   if ((await api("training")).job.status !== "idle") throw new Error("Unexpected learning during chat");
-  if (document.querySelector(".message-feedback") ||
-      document.querySelector("#expert-status:not([hidden])") ||
-      !get("training-description").textContent.includes("gutenberg.pglaf.org") ||
-      !document.querySelector(".share-consent span").textContent.includes("new English books")) {
-    throw new Error("Unexpected feedback controls or missing download disclosure");
+  // Exercise explicit reader consent, a verified live book download and Stop.
+  await waitFor(() => !get("train").disabled, "Reader did not become available");
+  get("train").click();
+  if (!get("consent").open || (await api("training")).job.status !== "idle") {
+    throw new Error("Reader started without permission");
   }
-  // Exercise the shipped checkbox, button, API, HTTPS adapter and Stop together.
-  get("share-consent").click();
-  get("training-button").click();
+  document.querySelector('#consent button[value="yes"]').click();
   await waitFor(async () => {
     const job = (await api("training")).job;
-    if (job.status === "failed") throw new Error(job.message);
-    return job.reader?.status === "downloaded" && /^pg-book-\d+$/.test(job.reader.key) &&
-      get("reader-title").textContent.includes(job.reader.title) && !get("reader-progress").hidden &&
-      get("reader-detail").textContent.includes("Verified download") &&
-      get("training-button").textContent.includes("Stop training now") && !get("training-button").disabled;
-  }, "Train did not discover, fetch and verify a book", 960);
-  get("training-button").click();
+    if (job.status === "failed") throw new Error("Book discovery failed");
+    return /^pg-book-\d+$/.test(job.reader?.key) && job.reader.title &&
+      get("reader").textContent.includes(job.reader.title) && !get("stop").hidden && !get("stop").disabled;
+  }, "Train did not discover and verify a book", 1200);
+  get("stop").click();
   await waitFor(async () => (await api("training")).job.status === "cancelled",
     "Stop did not end internet learning");
   return "ok";

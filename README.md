@@ -36,6 +36,8 @@ Use [Online chat](#run-one-model-across-computers) to ask the shared model acros
 
 This [distributed model](MODEL_PARALLEL.md) has its own identity and workspace. The upgrade keeps earlier distributed histories and local learning intact. It starts the common history from the same packaged checkpoint on each device and never publishes an older private workspace automatically.
 
+**Generation counters on GitHub main.** A new computer can see **Network generation** as soon as it checks the shared model’s signed history over Holochain. It can leave **Train** off. **Chat generation** identifies the model selected here. The two values can differ while layers arrive or when a shorter branch scores better. Disconnected computers can see different progress until they reconnect. See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted). The v0.1.5-alpha downloads still show a single counter.
+
 **Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.5-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.5-alpha/SHA256SUMS).
 
 ## About the project
@@ -181,12 +183,12 @@ The JSON API is served from the same origin:
 
 Generation options such as `max_new_tokens`, `temperature`, `top_k`, `top_p`, and `seed` are optional on both POST endpoints. Request sizes and token counts are bounded. The server does not enable CORS or listen on a network interface.
 
-### Training intervals and storage
+### Continuous training and storage
 
 After updating the software, restart the dashboard and peer service with the same settings, identity, shared directory and conductor. Refresh the browser. The standalone dashboard starts with training off. After you consent and select **Train Velveteen now**, the worker continues across browser refreshes until you stop it or it encounters an error.
 
-- **Next training round** counts down from a two-second minimum rest, adjusted for round duration, publication latency, temperature, CPU load, available memory and storage. Training and publication take additional time. Slow or busy devices can wait longer.
-- **Next resource check** means the machine needs to cool down or recover memory or disk space. The worker checks again automatically. **Stop training now** interrupts either wait. A Holochain operation already dispatched can finish.
+- **On GitHub main**, training starts the next round as soon as the current round finishes its upload and required checks. There is no routine countdown. The worker runs one round at a time. Book downloads and peer exchanges still take time, and continuous work can keep your CPU busy. The published v0.1.5-alpha desktop app retains its original pacing.
+- **Next resource check** means the machine needs to cool down or recover memory or disk space. The worker checks again automatically. **Stop training now** interrupts a resource check or book retry wait. A Holochain operation already dispatched can finish.
 - **Shared** shows the active peer store. **History** shows dashboard output. New confirmed standalone updates can share one immutable tensor allocation across both locations, so adding the numbers would double-count some data. Never edit these files in place. Older updates remain available by signed ID through the updated Holochain peer. Preserve both directories together when backing up.
 
 The active store allows 512 MiB and 2,000 bundles. The local dashboard history allows 2 GiB and 2,000 bundles. The worker keeps at least 512 MiB of free space in reserve and budgets for temporary training files. At a limit it pauses and retries, preserving signed history. If dashboard history fills up, stop the worker and back up older archived dashboard outputs to separate storage. Verify the backup before moving any originals. Keep the peer's shared directory, including its hidden history, intact. Hard links share one allocation, so keep an independent backup.

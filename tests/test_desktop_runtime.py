@@ -181,6 +181,32 @@ def test_owned_child_cannot_spoof_dashboard_binding(supervisor, monkeypatch):
     assert not supervisor.children
 
 
+def test_online_window_can_only_start_the_shared_model(supervisor, monkeypatch, capsys):
+    modes = []
+    def start(mode):
+        modes.append(mode)
+        supervisor.commands.put(("local", "share", "quit")[len(modes) - 1])
+        return "http://127.0.0.1:12457/"
+    monkeypatch.setattr(supervisor, "start", start)
+    supervisor.run(online=True)
+    assert modes == ["parallel"] * 3
+    assert all(json.loads(row)["mode"] == "parallel" for row in capsys.readouterr().out.splitlines())
+
+
+@pytest.mark.parametrize("endpoint", ["https://example.com/", "http://localhost:9090/",
+                                      "http://127.0.0.1:80/", "http://127.0.0.1:65536/",
+                                      "http://127.0.0.1:5555/?go=1", "http://127.0.0.1:5555/"])
+def test_window_trial_refuses_remote_urls_and_existing_data(tmp_path, monkeypatch, endpoint):
+    data = tmp_path / "workspace"
+    if endpoint == "http://127.0.0.1:5555/":
+        data.mkdir(mode=0o700)
+    monkeypatch.setattr(runtime.sys, "argv", ["runtime.py", "--data-dir", str(data),
+                                              "--online", "--smoke-network", endpoint])
+    with pytest.raises(SystemExit) as exc:
+        runtime.main()
+    assert exc.value.code == 2 and not (data / "runtime.lock").exists()
+
+
 def test_service_failure_redacts_logs_and_requires_manual_retry(supervisor, monkeypatch, capsys):
     modes = []
 

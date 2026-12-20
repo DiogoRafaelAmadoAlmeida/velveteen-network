@@ -1,18 +1,31 @@
 # One Velveteen model across computers
 
-**Online chat · Distributed model** in v0.1.5-alpha uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.6-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
-1. Open [Velveteen Network](desktop/README.md), choose **Online chat** and review the disclosure. **Open online chat** publishes a signed profile and connects you to the shared model. Leave this view open to contribute. You never need to exchange a code.
+1. Open [Velveteen Network](desktop/README.md) and review the disclosure. **Join Velveteen Network** publishes a signed profile and connects you to the shared model. Choose **Quit** to leave without joining. You make this choice at each launch.
 2. On the next computer, choose the same option. Wait for **Computers** to increase. Open **Distributed model · Layer placement and growth** to compare revisions and see which layers each computer runs. Discovery may take several minutes.
-3. Enter a public prompt. Before replying, the app checks online peers for a newer verified model. The reply identifies its generation, revision and number of participating computers. **Local fallback** means only this computer answered. The app can start from the packaged checkpoint or continue with a saved shared model if all layers are available here.
-4. Choose **Train** and confirm on each computer allowed to download public books. An idle reader never contacts the mirror. Connected computers can still calculate gradients, store layers and serve inference. Stop the local reader with **Stop training**. To stop contributing as well, choose **Return to local mode** or close the app.
+3. Enter a public prompt. Before replying, the app checks online peers and selects the latest fully verified generation available. The reply identifies its generation, revision and number of participating computers. If no other computers are online, yours can still answer using the saved shared layers or the packaged checkpoint on first use. It needs enough memory and a copy of every layer.
+4. Choose **Train** and confirm on each computer allowed to download public books. An idle reader never contacts the mirror. Connected computers can still calculate gradients, store layers and serve inference. Stop the local reader with **Stop training**. To stop contributing as well, choose **Disconnect and quit** or close the app.
 5. For learning to survive a disconnection, keep another reader running, enough memory available and at least one reachable copy of every layer. Check **Pool backups** before leaving. If the last reader stops, new lessons pause. Chat can keep working.
 
-**Use public text only.** Signed profiles can be publicly visible. The device accepting a prompt tokenizes it and runs the input and output projections. Other participants can see intermediate values and gradients that may reveal prompts or training text. Copies can persist after disconnection. Participants do not receive the original chat transcript as a training dataset. Use **Private local chat** for text that must stay on the device.
+**Use public text only.** Signed profiles can be publicly visible. The device accepting a prompt tokenizes it and runs the input and output projections. Other participants can see intermediate values and gradients that may reveal prompts or training text. Copies can persist after disconnection. Chat messages stay out of training. Other computers can reconnect automatically, so use public text even if yours is the only computer online.
 
 The [mirror and source policy](INTERNET_EDUCATION.md) applies independently to each reader. The catalog and books come from the approved mirror over HTTPS. All discovery, coordination, history, model weights, activations and gradients between participants travel exclusively through Holochain. The dashboard API is loopback-only.
+
+## How progress is counted
+
+Online chat shows two counters so you can follow network progress while the model on your computer catches up.
+
+- **Network generation** is the greatest number of accepted training steps along any signed branch this computer has verified back to the same seed. The seed starts at 0. An idle computer checks for updates automatically when it joins. It can see progress before downloading the weights or fetching any books.
+- **Local generation** identifies the model selected here for chat, even if other computers run some of its layers. Each reply keeps the generation and revision it actually used. Two revisions can have the same generation.
+
+If two computers each advance from 8 to 9 independently, the network shows 9. Copies, layer growth and reconnections add nothing. If the dashboard shows **Network generation 10** and **Local generation 9**, this computer has verified the signed history up to 10 but cannot yet reach or verify all its weights. Chat can keep using generation 9 while its layers are available. Velveteen checks the actual weights and independently evaluates the model before switching.
+
+Discovery takes time. A disconnected computer keeps the highest history it has already checked. When it reconnects, it can pass that history to other computers even if the original trainer is offline. A completely new computer needs a reachable participant with those records. A counter cannot recover lost weights or show progress on unreachable computers.
+
+The separate [legacy browser workflow](README.md#learn-on-one-computer-and-add-peers) has its own optional sharing network. There, **Network generation** shows the highest published generation reported by reachable authors, including this computer. These are signed author reports about individual models. They can expire. Private training stays separate, and local chat keeps using the selected local checkpoint.
 
 ## How progressive growth works
 
@@ -35,9 +48,9 @@ The [learning loop](src/velveteen/parallel_learning.py) samples a next-token win
 
 The [portable journal](src/velveteen/shared_history.py) starts at a common fingerprint of the original architecture, tokenizer, exact seed layers and evaluation set. Each accepted training or growth event links to its parent, with a signature from the participant that produced it. The [local selection](src/velveteen/shared_model.py) verifies the chain, every candidate layer and the held-out score before serving an incoming learned model. No other computer grants an approval. A signature does not establish model quality or exclude malicious computation.
 
-Two computers can propose improvements concurrently. When they reconnect, the lowest verified loss wins. Ties prefer the higher generation, then greater depth, then the lexicographically smaller revision identifier. The app keeps the histories and selects one whole branch. It does not merge competing gradients or guarantee immediate network-wide consensus. A reply is pinned to one revision until it finishes.
+Two computers can propose improvements concurrently. When they reconnect, Velveteen chooses the latest fully verified generation available. For versions in the same generation, it prefers lower loss on the held-out passages, then more layers, then the lexicographically smaller revision ID. The app keeps the histories and selects one whole branch. It does not merge competing gradients or guarantee immediate network-wide consensus. A reply is pinned to one revision until it finishes.
 
-Upgrades keep the existing distributed identity and Holochain installation. Shared model data goes under `workspace/parallel/shared-v2`. Earlier distributed histories and shard files are preserved separately and are never automatically advertised. The [local learner](EXPERTS.md) and command-line experiments retain their own models and controls.
+Upgrades keep the existing distributed identity and Holochain installation. Shared model data goes under `workspace/parallel/shared-v2`. Earlier distributed histories and shard files are preserved separately and are never automatically advertised. Earlier local training workspaces stay on disk. The [legacy local learner](EXPERTS.md) and command-line experiments retain their own models and controls.
 
 ## Source installation
 

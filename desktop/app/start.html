@@ -7,19 +7,38 @@
   <title>Velveteen Network</title>
   <link rel="stylesheet" href="start.css">
 </head>
-<body>
+<body data-state="consent">
   <main>
-    <div class="symbol"><img src="icon.png" alt="" width="110" height="110"></div>
-    <h1>Velveteen Network</h1>
-    <span class="version">DESKTOP ALPHA</span>
-    <div class="progress" role="progressbar" aria-label="Starting Velveteen"></div>
-    <p id="status" role="status">Opening your local workspace…</p>
-    <div id="actions" hidden>
-      <button id="retry">Try again</button>
-      <button id="offline" hidden>Return to local mode</button>
+    <div class="hero">
+      <div>
+        <span class="version">DESKTOP ALPHA</span>
+        <h1>Velveteen <em>Network</em></h1>
+        <p class="lead">Chat with a shared language model that learns across participating computers through Holochain.</p>
+      </div>
+      <div class="symbol"><img src="icon.png" alt="" width="140" height="140"></div>
+    </div>
+    <section id="permissions" aria-label="Before you join">
+      <div>
+        <h2>Share computing power</h2>
+        <p>Joining publishes a signed public profile on Holochain. While connected, this computer shares CPU, memory and disk space to run and train the model.</p>
+      </div>
+      <div>
+        <h2>Use public text only</h2>
+        <p>Participants exchange weights, activations and gradients. These can reveal prompts or training text. Others can keep copies after you disconnect.</p>
+      </div>
+      <div>
+        <h2>Choose when to read</h2>
+        <p>This computer downloads public books from Project Gutenberg only after you press <strong>Train</strong> and confirm. It can still compute for others while its reader is off.</p>
+      </div>
+    </section>
+    <div class="progress" role="progressbar" aria-label="Connecting to Holochain" hidden></div>
+    <p id="status" role="status"></p>
+    <div id="actions">
+      <button id="join" aria-describedby="permissions">Join Velveteen Network</button>
+      <button id="retry" hidden>Try again</button>
       <button id="quit">Quit</button>
     </div>
+    <footer>Quit at any time to disconnect and stop contributing.</footer>
   </main>
-  <footer>Choose Online chat for the shared model or keep your prompts in private local chat.</footer>
 </body>
 </html>

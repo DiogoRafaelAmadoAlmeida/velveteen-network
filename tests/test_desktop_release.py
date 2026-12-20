@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from desktop import stage_release as release
+from desktop import package, stage_release as release
 
 
 REPO = "example/network"
@@ -24,7 +24,7 @@ def test_untrusted_or_failed_build_is_rejected(change):
 
 
 def test_archive_is_pinned_before_unpacking_and_members_are_exact(tmp_path):
-    names = release.files("0.1.5-alpha")["desktop-Linux-X64"]
+    names = release.files(package.VERSION)["desktop-Linux-X64"]
     archive = tmp_path / "input.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as writer:
         for name in names:
@@ -51,6 +51,9 @@ def test_staging_rejects_bad_inputs_and_incomplete_matrix(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="incomplete"):
         release.stage(tmp_path, REPO, "1", SHA)
     assert all(call.args[0][0] == "git" for call in command.call_args_list)
+    comparison = command.call_args_list[-1].args[0]
+    assert {"desktop/app", "desktop/packaging", "desktop/package.py", "desktop/build_payload.py",
+            "desktop/package.json", "desktop/package-lock.json", "holochain/client"} <= set(comparison)
 
 
 def test_dispatch_is_manual_and_stops_at_an_unpublished_draft():

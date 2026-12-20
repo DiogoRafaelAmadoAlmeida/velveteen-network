@@ -184,7 +184,8 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
             window = tokens[start:start + context + 1].unsqueeze(0)
             provenance = dict(evidence, evaluation=evaluation_id, start=start)
             report(dict(status="training", attempt=completed + 1, completed=completed,
-                        title=data.manifest["source"], dataset=evidence["dataset"]))
+                        title=data.manifest["source"], dataset=evidence["dataset"],
+                        **({"book_id": evidence["book"]["source_id"]} if discover_books else {})))
             _check(cancel)
             with pipeline.lock:
                 if pipeline.wire is not None:
