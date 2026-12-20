@@ -1,0 +1,43 @@
+name: Verify and stage desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful desktop-alpha workflow run ID on main
+        required: true
+        type: string
+      build_sha:
+        description: Exact tested commit (40 lowercase hexadecimal characters)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: desktop-release-draft
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install package inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm dpkg-dev
+      - name: Verify native jobs and package contents, then create an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
+          BUILD_SHA: ${{ inputs.build_sha }}
+        run: python3 -I desktop/stage_release.py
