@@ -67,7 +67,7 @@ def test_local_start_uses_packaged_datasets_and_waits_for_verified_health(superv
                          ("--evaluation-dataset", "datasets/evaluation")):
         assert args[args.index(option) + 1] == runtime.PAYLOAD / name
     assert args[args.index("--evolution-dir") + 1] == supervisor.evolution
-    assert "--internet-education" in args
+    assert "--internet-education" in args and "--discover-books" in args
     assert not supervisor.network.exists() and not (supervisor.data / ".hc").exists()
     assert "NODE_OPTIONS" not in supervisor.env and supervisor.env["PYTHONPATH"] == str(runtime.PAYLOAD / "src")
     assert supervisor.env["SSL_CERT_FILE"] == str(runtime.PAYLOAD / "python/certifi.pem")

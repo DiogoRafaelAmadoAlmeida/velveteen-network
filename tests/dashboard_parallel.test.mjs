@@ -504,6 +504,79 @@ test("book downloads require an informed start, with distinct local and Holochai
   }
 });
 
+const discoveryMode = { ...readerMode, book_discovery: true };
+
+test("the storage selector keeps an idle choice across polls and locks it while training", async () => {
+  const { api, get } = dashboard();
+  const mode = { ...discoveryMode, storage_gib: 2 };
+  api.renderContributionStatus(mode);
+  assert.equal(get("#storage-control").hidden, false);
+  assert.equal(get("#storage-gib").value, "2");
+  get("#storage-gib").value = "4";
+  api.renderContributionStatus(mode);
+  let sent;
+  api.fetch = async (path, opts) => {
+    sent = JSON.parse(opts.body);
+    return jsonReply({ id: "discovery", status: "running" });
+  };
+  get("#share-consent").checked = true;
+  api.updateTrainingButton();
+  await api.changeTraining();
+  assert.equal(sent.storage_gib, 4);
+  api.renderContributionStatus({ ...mode, storage_gib: 4, job: { status: "running" } });
+  assert.equal(get("#storage-gib").disabled, true);
+  api.renderContributionStatus(readerMode);
+  assert.equal(get("#storage-control").hidden, true);
+});
+
+test("discovering new books requires explicit consent in both local and sharing mode", async () => {
+  for (const sharing of [false, true]) {
+    const { api, get } = dashboard();
+    const sent = [];
+    api.fetch = async (path, opts) => {
+      sent.push([path, JSON.parse(opts.body)]);
+      return jsonReply({ id: "discovery", status: sent.length === 1 ? "running" : "cancelled" });
+    };
+    api.renderContributionStatus({ ...discoveryMode, sharing });
+    const description = get(".contribution-heading h2 + p").textContent;
+    assert.match(description, /metadata locally.*U\.S\. public domain.*local rights/);
+    assert.match(description, /PGLAF.*Project Gutenberg.*gutenberg\.pglaf\.org.*IP address.*which books.*when/);
+    assert.match(description, /chats stay private.*never used for training/);
+    const consent = get(".share-consent span").textContent;
+    assert.match(consent, /new English books over HTTPS.*CPU until I stop.*verified cached books during outages/);
+    assert.match(consent, sharing ? /Holochain.*reveal training data/ : /Peer sharing stays off/);
+    await api.changeTraining();
+    assert.deepEqual(sent, []);
+    get("#share-consent").checked = true;
+    api.updateTrainingButton();
+    await api.changeTraining();
+    await api.changeTraining();
+    assert.deepEqual(sent, [
+      ["/api/training", { [sharing ? "confirm_share" : "confirm_train"]: true,
+        confirm_internet: true, confirm_discovery: true }],
+      ["/api/training/stop", { job_id: "discovery" }],
+    ]);
+    assert.equal(get("#share-consent").checked, false);
+  }
+});
+
+test("only explicit internet discovery enables the new choice, and switching resets consent", () => {
+  const { api, get } = dashboard();
+  for (const other of [readerMode, { ...readerMode, book_discovery: "true" },
+    { ...discoveryMode, internet_education: false }]) {
+    api.renderContributionStatus(other);
+    assert.doesNotMatch(get(".share-consent span").textContent, /new English books/);
+    for (const mode of [discoveryMode, other]) {
+      get("#share-consent").checked = true;
+      api.updateTrainingButton();
+      assert.equal(get("#training-button").disabled, false);
+      api.renderContributionStatus(mode);
+      assert.equal(get("#share-consent").checked, false);
+      assert.equal(get("#training-button").disabled, true);
+    }
+  }
+});
+
 test("a previous tick never authorizes newly enabled downloads or peer exchange", () => {
   const { api, get } = dashboard();
   for (const internet_education of [false, "true", undefined]) {
@@ -563,6 +636,30 @@ test("reading progress follows the current book, verified cache, retries and inv
   assert.equal(progress.hidden, true);
   api.renderContributionStatus(readerMode);
   assert.equal(progress.hidden, true);
+});
+
+test("discovery counts distinct new books separately from completed rounds and selected generations", async () => {
+  const { api, get } = dashboard();
+  const show = reader => api.renderContributionStatus({ ...discoveryMode,
+    job: { status: "running", phase: "reading", reader: { round: 7, completed: 6, available: 3, total: 3, ...reader } } });
+  show({ status: "discovering", title: "Looking for a new book", discovered: 0 });
+  assert.equal(get("#reader-title").textContent, "Round 7 · Looking for a new book");
+  assert.equal(get("#reader-detail").textContent, "Checking book metadata · 0 new books tried · 6 rounds completed");
+  assert.equal(get("#training-button").disabled, false);
+  const title = "The <em>Other</em> Book & Co.";
+  show({ status: "downloaded", title, discovered: 1 });
+  assert.equal(get("#reader-title").textContent, "Round 7 · " + title);
+  assert.equal(get("#reader-detail").textContent, "Verified download · 1 new book tried · 6 rounds completed");
+  show({ status: "cached", title, discovered: 2, warning: "Mirror unavailable." });
+  assert.equal(get("#reader-detail").textContent, "Verified cache · 2 new books tried · 6 rounds completed");
+  assert.equal(get("#reader-warning").textContent, "Mirror unavailable.");
+  show({ status: "retrying", discovered: -1 });
+  assert.equal(get("#reader-detail").textContent, "Waiting to retry · 6 rounds completed");
+  api.fetch = async () => jsonReply({ ...discoveryMode, managed: true, generation: 1,
+    history: [{ generation: 1, action: "train", model_id: "selected", reader: title, before: [4.5], after: [4.4] }] });
+  await api.refreshLearning();
+  assert.equal(get("#generation-history-text").textContent, "Generation 1 · Local training · " + title + "\nselected");
+  assert.ok(get("#learning-status").textContent.includes(title));
 });
 
 test("only accepted local training rows credit their book in model history", async () => {

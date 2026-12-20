@@ -216,7 +216,7 @@ function start() {
     else launch();
   });
   if (smoke) {
-    watchdog = setTimeout(() => fail("Desktop startup timed out."), 150000);
+    watchdog = setTimeout(() => fail("Desktop discovery test timed out."), 320000);
   }
   window.loadURL(splash).then(() => { if (!closing) launch(); })
     .catch(() => fail("Could not open the start screen."));

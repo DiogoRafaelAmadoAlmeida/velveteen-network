@@ -1,8 +1,8 @@
-"""Curated, checksummed language-corpus acquisition and preparation.
+"""Bounded acquisition and preparation from the approved educational mirror.
 
-Only explicitly reviewed source IDs are downloadable. Raw text remains a local
-input. Prepared splits carry provenance and content hashes and can be verified
-by the existing dataset loader and contribution protocol.
+Reviewed editions stay pinned for existing protocols. Desktop discovery uses
+separate metadata and text checks. Only prepared splits are retained for these
+new editions, with hashes for both inputs and the filtered output.
 """
 
 from __future__ import annotations
@@ -19,12 +19,13 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from .dataset import canonical_json, clean_document, sha256_bytes
+from .dataset import PreparedDataset, canonical_json, clean_document, load_prepared_dataset, sha256_bytes
 
 
 MIRROR_HOST = "gutenberg.pglaf.org"
@@ -142,6 +143,176 @@ class _ApprovedMirrorRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError("educational downloads forbid redirects")
 
 
+# The historical APPROVED_SOURCES catalog stays immutable during desktop discovery.
+DISCOVERY_LIMIT = 512 * 1024
+DISCOVERY_LICENSE = "Public domain in the USA. Check local rights before use. No redistribution of the raw eBook."
+_INDEX_PATH = "/cache/epub/feeds/pg_catalog.csv.gz"
+_RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+_NAMESPACES = {"rdf": _RDF[1:-1], "pg": "http://www.gutenberg.org/2009/pgterms/",
+               "dc": "http://purl.org/dc/terms/"}
+
+
+def discovery_id(key: str) -> int:
+    """Only fresh numeric Gutenberg IDs can become desktop book keys."""
+    match = re.fullmatch(r"pg-book-([1-9][0-9]{0,5})", key) if isinstance(key, str) else None
+    if not match or int(match[1]) in {11, 21, 55, 14668}:
+        raise ValueError("invalid or reserved Gutenberg ID")
+    return int(match[1])
+
+
+def discovery_url(ebook_id: int) -> str:
+    if type(ebook_id) is not int or not 1 <= ebook_id <= 999999:
+        raise ValueError("invalid Gutenberg ID")
+    discovery_id(f"pg-book-{ebook_id}")
+    return f"https://{MIRROR_HOST}/cache/epub/{ebook_id}/pg{ebook_id}.txt"
+
+
+def reserved_book(title: str, author: str) -> bool:
+    """Keep other editions of the holdout and starter books out of discovery."""
+    words = " ".join(re.findall(r"[^\W_]+", title.casefold()))
+    return bool(re.search(r"\bbaum\b", author, re.I) or "wizard of oz" in words
+                or ("alice" in words and "wonderland" in words)
+                or ("mcguffey" in words and "second" in words)
+                or ("aesop" in words and "fables" in words))
+
+
+def _mirror_bytes(url, media_types, limit, cancel, rate):
+    """Read one bounded, unencoded response. Only callers here construct URLs."""
+    if cancel.is_set():
+        raise InterruptedError
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "VelveteenNetworkDatasetPrep/0.1", "Accept": ", ".join(media_types),
+    })
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _MirrorHTTPS(), _ApprovedMirrorRedirect())
+    try:
+        with opener.open(request, timeout=10) as response:
+            media = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+            length = response.headers.get("Content-Length")
+            if (response.status != 200 or media not in media_types
+                    or response.headers.get("Content-Encoding", "identity").lower() != "identity"
+                    or length is not None and (not re.fullmatch("[0-9]{1,9}", length) or not 0 < int(length) <= limit)):
+                raise ValueError("unexpected mirror response, size or encoding")
+            payload = bytearray()
+            started = time.monotonic()
+            while True:
+                if cancel.is_set():
+                    raise InterruptedError
+                block = response.read(min(64 * 1024, limit + 1 - len(payload)))
+                if not block:
+                    break
+                payload.extend(block)
+                if len(payload) > limit:
+                    raise ValueError("mirror response exceeds the download limit")
+                if rate and cancel.wait(max(0, len(payload) / rate - (time.monotonic() - started))):
+                    raise InterruptedError
+            if length is not None and int(length) != len(payload):
+                raise OSError("incomplete mirror transfer")
+            return bytes(payload)
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code in {404, 410}:
+            raise ValueError("book or metadata unavailable") from error
+        raise
+    except http.client.HTTPException as error:
+        raise OSError("interrupted mirror transfer") from error
+
+
+def download_book_index(cancel, rate=262144) -> bytes:
+    """The fixed weekly catalog is only a source of candidate IDs."""
+    payload = _mirror_bytes(f"https://{MIRROR_HOST}{_INDEX_PATH}",
+                            ("application/octet-stream", "application/gzip"),
+                            12 * 1024 * 1024, cancel, rate)
+    if not payload.startswith(b"\x1f\x8b\x08"):
+        raise ValueError("invalid compressed book index")
+    return payload
+
+
+def _one(parent, path):
+    fields = parent.findall(path, _NAMESPACES)
+    if len(fields) != 1:
+        raise ValueError("missing or ambiguous book metadata")
+    return fields[0]
+
+
+def _field(parent, path):
+    field = _one(parent, path)
+    if len(field) or not field.text:
+        raise ValueError("invalid metadata value")
+    return field.text.strip()
+
+
+def _book_metadata(raw: bytes, ebook_id: int):
+    # Decode strictly before looking for forbidden markup. No DTDs, entities,
+    # external resources or alternate encodings are needed for a Gutenberg record.
+    xml = raw.decode("utf-8-sig")
+    if "<!" in xml or "\x00" in xml:
+        raise ValueError("unexpected markup in book metadata")
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as error:
+        raise ValueError("malformed book metadata") from error
+    book = _one(root, "pg:ebook")
+    if (root.tag != _RDF + "RDF" or book.get(_RDF + "about") != f"ebooks/{ebook_id}"
+            or _field(book, "dc:publisher") != "Project Gutenberg"
+            or _field(book, "dc:rights") != "Public domain in the USA."
+            or _field(_one(book, "dc:language"), "rdf:Description/rdf:value") != "en"
+            or _field(_one(book, "dc:type"), "rdf:Description/rdf:value") != "Text"):
+        raise ValueError("book identity, publisher, rights, language or type is ineligible")
+    creator = _one(_one(book, "dc:creator"), "pg:agent")
+    death = _field(creator, "pg:deathdate")
+    author = _field(creator, "pg:name")
+    title = " ".join(re.sub(r"\$[a-z]\s+", "", _field(book, "dc:title")).split())
+    if (book.findall(".//pg:agent", _NAMESPACES) != [creator]
+            or not re.fullmatch("[1-9][0-9]{0,3}", death) or int(death) >= 1930
+            or not title.isprintable() or not 0 < len(title.encode()) <= 160
+            or not author.isprintable() or not 0 < len(author.encode()) <= 240
+            or reserved_book(title, author)):
+        raise ValueError("ineligible book title, contributors or author dates")
+    # Match the generated UTF-8 edition specifically, never follow RDF links.
+    expected = f"https://www.gutenberg.org/ebooks/{ebook_id}.txt.utf-8"
+    edition = _one(book, f"dc:hasFormat/pg:file[@rdf:about='{expected}']")
+    size = _field(edition, "dc:extent")
+    if (_one(edition, "dc:isFormatOf").get(_RDF + "resource") != f"ebooks/{ebook_id}"
+            or _field(edition, "dc:format/rdf:Description/rdf:value") != "text/plain; charset=utf-8"
+            or not re.fullmatch("[1-9][0-9]{0,5}", size) or int(size) > DISCOVERY_LIMIT):
+        raise ValueError("book format or size is ineligible")
+    return title, author, death, int(size)
+
+
+def acquire_discovered(ebook_id: int, output_dir: Path, cancel, rate=262144) -> PreparedDataset:
+    """Validate metadata and bytes, then prepare a locally pinned desktop edition."""
+    url = discovery_url(ebook_id)
+    metadata_url = url.removesuffix(".txt") + ".rdf"
+    metadata = _mirror_bytes(metadata_url, ("application/octet-stream", "application/rdf+xml"),
+                             64 * 1024, cancel, rate)
+    title, author, death, size = _book_metadata(metadata, ebook_id)
+    if cancel.wait(2):
+        raise InterruptedError
+    raw = _mirror_bytes(url, ("text/plain",), size, cancel, rate)
+    if len(raw) != size:
+        raise ValueError("book length differs from its metadata")
+    text = raw.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    start = _START_RE.search(text, 0, 16384)
+    if not start or "\x00" in text or _START_RE.search(text, start.end()) or len(_END_RE.findall(text)) != 1:
+        raise ValueError("invalid Gutenberg book boundaries")
+    header = text[:start.start()]
+    titles = re.findall(r"^Title:[ \t]*(.+(?:\n[ \t]+\S.*)*)$", header, re.M)
+    if (re.findall(r"\[eBook #([0-9]+)\]", header, re.I) != [str(ebook_id)]
+            or re.findall(r"^Language:[ \t]*(.+)$", header, re.M) != ["English"]
+            or len(titles) != 1 or " ".join(titles[0].split()).casefold() != title.casefold()):
+        raise ValueError("book header differs from its metadata")
+    provenance = dict(
+        source_id=f"pg-book-{ebook_id}", source=title, author=author, author_dates=f"d. {death}",
+        source_url=url, landing_page=f"https://www.gutenberg.org/ebooks/{ebook_id}",
+        license=DISCOVERY_LICENSE, license_url="https://www.gutenberg.org/policy/license.html",
+        license_review="Automated Project Gutenberg rights check. One credited author, died before 1930.",
+        language="en", metadata_url=metadata_url, metadata_sha256=sha256_bytes(metadata),
+        raw_sha256=sha256_bytes(raw), raw_bytes=size,
+    )
+    _prepare_book(extract_book_body(text), output_dir, provenance, cancel=cancel)
+    return load_prepared_dataset(output_dir)
+
+
 def list_sources() -> list[dict[str, Any]]:
     """Return public provenance and license records, without private data."""
     rows = []
@@ -162,7 +333,16 @@ def check_source_online(source_id: str, *, timeout: int = 5) -> bool:
     source = APPROVED_SOURCES[source_id]
     if source.source_url != source.download_url:
         raise ValueError("unexpected mirror destination")
-    request = urllib.request.Request(source.download_url, method="HEAD",
+    return _check_online(source.download_url, timeout)
+
+
+def check_book_online(number: int) -> bool:
+    """Probe only the pending book when resuming an interrupted round."""
+    return _check_online(discovery_url(number), 5)
+
+
+def _check_online(url, timeout):
+    request = urllib.request.Request(url, method="HEAD",
                                      headers={"User-Agent": "VelveteenNetworkDatasetPrep/0.1",
                                               "Accept": "text/plain"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _MirrorHTTPS(), _ApprovedMirrorRedirect())
@@ -385,16 +565,30 @@ def prepare_approved_source(
     elif source_id == "pg-reader-14668":
         body = body.split("\nLESSON I.\n", 1)[1]
         body = re.sub(r"\[.*?\]", "", body, flags=re.DOTALL)
+    provenance = dict(
+        source_id=source.source_id, source=source.title, author=source.author, author_dates=source.author_dates,
+        source_url=source.source_url, landing_page=source.landing_page, license=source.license,
+        license_url=source.license_url, license_review=source.review_note, language=source.language,
+        raw_sha256=raw_hash, raw_bytes=raw_size,
+    )
+    return _prepare_book(body, output_dir, provenance, validation_fraction, split_seed)
+
+
+def _prepare_book(body, output_dir, provenance, validation_fraction=0.2, split_seed=17, *, cancel=None):
+    """Use the same deterministic filter and split for reviewed and discovered editions."""
+    language = provenance["language"]
     detected_language, confidence = detect_language(body)
-    if detected_language != source.language:
-        raise ValueError(f"source language metadata says {source.language}, detected {detected_language}")
+    if detected_language != language:
+        raise ValueError(f"source language metadata says {language}, detected {detected_language}")
 
     raw_documents = [clean_document(part) for part in re.split(r"\n\s*\n", body)]
     raw_documents = [document for document in raw_documents if document]
     filtered: dict[str, int] = {}
     accepted: list[str] = []
     for document in raw_documents:
-        reason = _quality_reason(document, source.language)
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError
+        reason = _quality_reason(document, language)
         if reason:
             filtered[reason] = filtered.get(reason, 0) + 1
             continue
@@ -418,20 +612,9 @@ def prepare_approved_source(
     manifest: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "dataset_kind": "language-pretraining",
-        "source_id": source.source_id,
-        "source": source.title,
-        "author": source.author,
-        "author_dates": source.author_dates,
-        "source_url": source.source_url,
-        "landing_page": source.landing_page,
-        "license": source.license,
-        "license_url": source.license_url,
-        "license_review": source.review_note,
-        "language": source.language,
+        **provenance,
         "language_detector": "english-portuguese-stopword-heuristic-v1",
         "language_detection_confidence": confidence,
-        "raw_sha256": raw_hash,
-        "raw_bytes": raw_size,
         "documents_before_filtering": len(raw_documents),
         "documents_filtered": filtered,
         "exact_duplicates_removed": exact_removed,
@@ -446,6 +629,8 @@ def prepare_approved_source(
         "validation_sha256": sha256_bytes(validation_text.encode("utf-8")),
     }
     manifest["dataset_id"] = "sha256:" + sha256_bytes(canonical_json(manifest))
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError
     target = Path(output_dir)
     target.mkdir(parents=True, exist_ok=True)
     (target / "train.txt").write_text(train_text, encoding="utf-8")

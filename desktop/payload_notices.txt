@@ -6,13 +6,12 @@ https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.0
 
 The original Velveteen seed fixture (CC0-1.0) is retained for checkpoint
 compatibility. See seed.provenance.json and datasets/train/manifest.json.
-After confirmation, Train Velveteen retrieves Alice's Adventures in Wonderland,
-McGuffey's Second Eclectic Reader and Three Hundred Aesop's Fables from a Project Gutenberg
-mirror. These books are public domain in the US. Check local rights before
-use. Source records, revisions and split digests accompany the local copies.
-https://www.gutenberg.org/ebooks/11
-https://www.gutenberg.org/ebooks/14668
-https://www.gutenberg.org/ebooks/21
+After confirmation, Train Velveteen checks the Project Gutenberg catalog and
+retrieves eligible English books and their metadata from gutenberg.pglaf.org.
+Only editions marked public domain in the USA enter discovery. Check local
+rights before use. Source records, revisions and split digests accompany
+the local copies. Earlier verified books may be used during outages.
+Catalog information at https://www.gutenberg.org/ebooks/offline_catalogs.html
 Evaluation uses the validation split of the original 1900 English text of
 The Wonderful Wizard of Oz by L. Frank Baum (1856–1919). The text is public
 domain in the United States. Check local rights before reuse. This edition

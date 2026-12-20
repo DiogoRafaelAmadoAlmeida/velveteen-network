@@ -48,7 +48,7 @@ jobs:
             test "$(realpath /usr/bin/velveteen-network)" = /opt/velveteen-network/velveteen-network
             test "$(stat -c '%u:%a' /opt/velveteen-network/chrome-sandbox)" = 0:4755
             desktop-file-validate /usr/share/applications/velveteen-network.desktop
-            timeout 200 xvfb-run -a /usr/bin/velveteen-network --desktop-smoke-test | tee "$RUNNER_TEMP/desktop-result"
+            timeout 360 xvfb-run -a /usr/bin/velveteen-network --desktop-smoke-test | tee "$RUNNER_TEMP/desktop-result"
             grep -q '^VELVETEEN_DESKTOP_OK linux x64' "$RUNNER_TEMP/desktop-result"
           }
           test_installed_application

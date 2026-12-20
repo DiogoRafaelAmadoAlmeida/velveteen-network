@@ -32,12 +32,20 @@ from .identity import agent_id_from_public_key, load_identity, public_key_bytes,
 from .model import VelveteenLM
 from .tokenizer import ByteBPETokenizer
 
+def _shared_storage_limit() -> int:
+    """Local operator preference. The publisher and serving peer must agree."""
+    setting = os.environ.get("VELVETEEN_SHARED_STORAGE_MIB", "512")
+    if setting not in {"512", "2048"}:
+        raise ValueError("VELVETEEN_SHARED_STORAGE_MIB must be 512 or 2048")
+    return int(setting) * 1024**2
+
+
 PEER_SCHEMA = 2
 PROFILE_LIFETIME_SECONDS = 86_400
 MAX_PROFILE_FUTURE_SECONDS = 86_400
 MAX_PEER_PROFILES = 10_000
 MAX_SHARED_BUNDLES = 2_000
-MAX_SHARED_BYTES = 512 * 1024 * 1024
+MAX_SHARED_BYTES = _shared_storage_limit()
 MAX_INCOMING_BUNDLES = 2_000
 MAX_INCOMING_BYTES = 512 * 1024 * 1024
 MAX_DOWNLOADS_PER_SYNC = 10

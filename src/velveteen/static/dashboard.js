@@ -34,6 +34,8 @@ const elements = {
   peerState: document.querySelector("#peer-state"),
   joinButton: document.querySelector("#join-button"),
   shareConsent: document.querySelector("#share-consent"),
+  storageControl: document.querySelector("#storage-control"),
+  storageGib: document.querySelector("#storage-gib"),
   trainingButton: document.querySelector("#training-button"),
   contributionStatus: document.querySelector("#contribution-status"),
   readerProgress: document.querySelector("#reader-progress"),
@@ -198,13 +200,18 @@ function readsBooks(data) {
   return data?.evolution === true && data.internet_education === true;
 }
 
-function renderReaderProgress(job) {
+function discoversBooks(data) {
+  return readsBooks(data) && data.book_discovery === true;
+}
+
+function renderReaderProgress(job, discovery = false) {
   const reader = job?.reader;
   const visible = reader && (canStopTraining(job) || (job.status === "failed" && reader.status === "invalid"));
   elements.readerProgress.hidden = !visible;
   if (!visible) return;
 
   const source = {
+    discovering: "Checking book metadata",
     checking: "Verifying book", downloading: "Downloading", cached: "Verified cache",
     downloaded: "Verified download", retrying: "Waiting to retry", invalid: "Verification failed",
   }[reader.status];
@@ -214,7 +221,11 @@ function renderReaderProgress(job) {
   if (job.phase === "training") title.push("Training on CPU");
   if (typeof reader.title === "string" && reader.title) title.push(reader.title);
   if (source) detail.push(source);
-  if (Number.isSafeInteger(reader.available) && reader.available >= 0 &&
+  if (discovery) {
+    if (Number.isSafeInteger(reader.discovered) && reader.discovered >= 0) {
+      detail.push(reader.discovered + (reader.discovered === 1 ? " new book tried" : " new books tried"));
+    }
+  } else if (Number.isSafeInteger(reader.available) && reader.available >= 0 &&
       Number.isSafeInteger(reader.total) && reader.total > 0 && reader.available <= reader.total) {
     detail.push(`${reader.available} of ${reader.total} books verified this session`);
   }
@@ -429,10 +440,17 @@ function renderJobStatus(job, extra = "") {
 
 function renderContributionStatus(data) {
   const internet = readsBooks(data);
+  const discovery = discoversBooks(data);
   const previous = state.contribution;
   const active = data.job?.status === "queued" || data.job?.status === "running";
+  elements.storageControl.hidden = !discovery || ![2, 4, 8].includes(data.storage_gib);
+  if (!elements.storageControl.hidden && (active || previous?.storage_gib !== data.storage_gib)) {
+    elements.storageGib.value = String(data.storage_gib);
+  }
+  elements.storageGib.disabled = active;
   // Never reuse a tick for a different download or peer-sharing choice.
-  if (readsBooks(previous) !== internet || (previous?.evolution && previous.sharing !== data.sharing) ||
+  if (readsBooks(previous) !== internet || discoversBooks(previous) !== discovery ||
+      (previous?.evolution && previous.sharing !== data.sharing) ||
       (internet && state.trainingBusy && !active)) {
     elements.shareConsent.checked = false;
   }
@@ -450,19 +468,23 @@ function renderContributionStatus(data) {
   state.peerConnected = peer.status === "connected";
   state.trainingBusy = active;
   renderTrainingDetails(job);
-  renderReaderProgress(internet ? job : null);
+  renderReaderProgress(internet ? job : null, discovery);
 
   if (data.evolution) {
     document.querySelector(".contribution-kicker").textContent = data.sharing
       ? "LOCAL LEARNING · HOLOCHAIN SHARING" : "LOCAL LEARNING";
-    document.querySelector(".contribution-heading h2 + p").textContent = internet
-      ? "Your CPU trains on verified local copies of Alice’s Adventures in Wonderland, McGuffey’s Second Eclectic Reader and Aesop’s fables. " +
+    document.querySelector(".contribution-heading h2 + p").textContent = discovery
+      ? "Velveteen checks book metadata locally for U.S. public domain status. Check your local rights before downloading. " +
+        "PGLAF’s Project Gutenberg mirror (gutenberg.pglaf.org) can see your IP address, which books you request and when. " +
+        "Your chats stay private and are never used for training."
+      : internet ? "Your CPU trains on verified local copies of Alice’s Adventures in Wonderland, McGuffey’s Second Eclectic Reader and Aesop’s fables. " +
         "The Project Gutenberg mirror (gutenberg.pglaf.org) can see your IP address, which books you request and when. Your chats stay private."
       : "Train on this computer. Chat uses each new model as soon as it passes local checks. Your chats stay private.";
     document.querySelector(".join-action-row").hidden = !data.sharing;
     document.querySelector(".join-help").hidden = !data.sharing;
-    const training = internet
-      ? "Check the mirror each session. Download approved books as needed and train until I stop"
+    const training = discovery
+      ? "Keep finding and downloading new English books over HTTPS. Train on my CPU until I stop, using verified cached books during outages"
+      : internet ? "Check the mirror each session. Download approved books as needed and train until I stop"
       : "Train until I stop";
     document.querySelector(".share-consent span").textContent = training + (data.sharing
       ? ". Check peer models locally and share signed model updates over Holochain. Updates may reveal training data."
@@ -581,6 +603,10 @@ async function changeTraining() {
     const consent = state.contribution?.evolution && !state.contribution.sharing
       ? { confirm_train: true } : { confirm_share: true };
     if (readsBooks(state.contribution)) consent.confirm_internet = true;
+    if (discoversBooks(state.contribution)) consent.confirm_discovery = true;
+    if (!elements.storageControl.hidden && discoversBooks(state.contribution)) {
+      consent.storage_gib = Number(elements.storageGib.value);
+    }
     const response = await fetch(stopping ? "/api/training/stop" : "/api/training", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },

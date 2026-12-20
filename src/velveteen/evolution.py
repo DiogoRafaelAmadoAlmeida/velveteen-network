@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -17,8 +18,8 @@ from . import catalog, enrollment as en
 from .checkpoint import load_checkpoint, read_checkpoint_metadata, save_checkpoint
 from .checkpoint_sync import _durable_json, _sync_directory, _verified_run
 from .config import ModelConfig, TrainingConfig
-from .dataset import PreparedDataset, load_prepared_dataset, sha256_bytes
-from .federation import _global_l2_norm, _validation_loss
+from .dataset import PreparedDataset, load_prepared_dataset, sha256_bytes, split_documents
+from .federation import MAX_SAMPLE_COUNT, _global_l2_norm, _validation_loss
 from .generations import _id, model_identity
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .learning_control import exclusive
@@ -28,6 +29,7 @@ from .tokenizer import ByteBPETokenizer
 from .training import Trainer
 
 DOMAIN = "velveteen-local-evolution-v1"
+DISCOVERY_PROTOCOL = en.digest("velveteen-pglaf-book-v1")
 MINIMUM = 1e-6
 MAX_NORM = 10.0
 
@@ -63,8 +65,39 @@ def _provenance(data):
                 sample_count=len(data.train_documents), validation_sample_count=len(data.validation_documents))
 
 
-def _checked_reader(reader, holdouts):
-    """Bind the in-memory paragraphs to the reviewed manifest before tokenization."""
+def _book_text(value, limit):
+    return (isinstance(value, str) and value.isprintable() and bool(value.strip())
+            and len(value.encode()) <= limit)
+
+
+def _check_reader_evidence(body, evaluation):
+    """Replay only the signed receipt. Never require old caches, a current catalog or a network."""
+    key, dataset, provenance = body["reader"], body["dataset"], body["provenance"]
+    if dataset in evaluation or provenance["dataset_id"] != dataset:
+        raise ValueError("invalid signed reader provenance")
+    if body["catalog"] == catalog.CATALOG_HASH:
+        if "book" in body or key not in catalog.SPLITS or dataset != catalog.SPLITS[key]:
+            raise ValueError("invalid signed reader provenance")
+        return
+    # Freeze this edition's limits independently of future discovery policies.
+    book = body.get("book")
+    if (body["catalog"] != DISCOVERY_PROTOCOL or not isinstance(book, dict)
+            or set(book) != {"source_id", "title", "author", "dataset_id", "sha256", "bytes"}
+            or not re.fullmatch(r"pg-book-[1-9][0-9]{0,5}", key)
+            or key in {"pg-book-11", "pg-book-21", "pg-book-55", "pg-book-14668"}
+            or book["source_id"] != key or not _id(dataset) or book["dataset_id"] != dataset
+            or not _book_text(book["title"], 160) or book["title"] != provenance["dataset_source"]
+            or not _book_text(book["author"], 240) or not _book_text(provenance["dataset_license"], 128)
+            or not all(isinstance(digest, str) and _id("sha256:" + digest)
+                       for digest in (book["sha256"], provenance["dataset_manifest_hash"]))
+            or type(book["bytes"]) is not int or not 1 <= book["bytes"] <= 512 * 1024
+            or any(type(n) is not int or not 1 <= n <= MAX_SAMPLE_COUNT
+                   for n in (provenance["sample_count"], provenance["validation_sample_count"]))):
+        raise ValueError("invalid signed book provenance")
+
+
+def _checked_reader(reader, holdouts, root, agent):
+    """Bind the in-memory paragraphs to a pinned split or a local acquisition before tokenization."""
     if (not isinstance(reader, PreparedDataset) or not isinstance(reader.manifest, dict)
             or reader.train_conversations is not None or reader.validation_conversations is not None):
         raise ValueError("expected a prepared plain-text reader")
@@ -73,26 +106,53 @@ def _checked_reader(reader, holdouts):
     manifest = dict(data.manifest)
     dataset_id = manifest.pop("dataset_id", None)
     key = manifest.get("source_id")
-    if (not isinstance(key, str) or key not in catalog.SPLITS
-            or dataset_id != catalog.SPLITS[key] or en.digest(manifest) != dataset_id):
+    if not isinstance(key, str) or en.digest(manifest) != dataset_id:
         raise ValueError("reader differs from the approved catalog")
+    evidence = dict(reader=key, catalog=catalog.CATALOG_HASH, dataset=dataset_id)
+    if key not in catalog.SPLITS:
+        if not key.startswith("pg-book-"):
+            raise ValueError("reader differs from the approved catalog")
+        from .book_discovery import admission
+        from .language_data import DISCOVERY_LICENSE, discovery_id, discovery_url, reserved_book
+        number = discovery_id(key)
+        if (manifest.get("schema_version") != 2 or manifest.get("dataset_kind") != "language-pretraining"
+                or manifest.get("language") != "en" or manifest.get("source_url") != discovery_url(number)
+                or manifest.get("license") != DISCOVERY_LICENSE or not _book_text(manifest.get("source"), 160)
+                or not _book_text(manifest.get("author"), 240) or reserved_book(manifest["source"], manifest["author"])):
+            raise ValueError("invalid discovered book manifest")
+        book = admission(root, data, agent)
+        if book != dict(source_id=key, dataset_id=dataset_id, title=manifest["source"], author=manifest["author"],
+                        sha256=manifest.get("raw_sha256"), bytes=manifest.get("raw_bytes")):
+            raise ValueError("book differs from its acquisition")
+        if any(book["sha256"] == h.manifest.get("raw_sha256", h.manifest.get("input_sha256")) for h in holdouts):
+            raise ValueError("reader overlaps evaluation material")
+        evidence.update(catalog=DISCOVERY_PROTOCOL, book=book)
     for split, documents in (("train", data.train_documents), ("validation", data.validation_documents)):
-        if (not isinstance(documents, list) or not documents or len(documents) != manifest[f"{split}_documents"]
+        if (not isinstance(documents, list) or not documents or len(documents) != manifest.get(f"{split}_documents")
                 or not all(isinstance(doc, str) for doc in documents)
-                or sha256_bytes(("\n\n".join(documents) + "\n").encode()) != manifest[f"{split}_sha256"]):
+                or sha256_bytes(("\n\n".join(documents) + "\n").encode()) != manifest.get(f"{split}_sha256")
+                or any(split_documents(doc) != [doc] for doc in documents)):
             raise ValueError("reader paragraphs differ from the approved split")
     train = set(data.train_documents)
     if (not train.isdisjoint(data.validation_documents)
             or any(dataset_id == h.manifest["dataset_id"] or not train.isdisjoint(h.validation_documents)
                    for h in holdouts)):
         raise ValueError("reader overlaps evaluation material")
-    return data
+    evidence["provenance"] = _provenance(data)
+    _check_reader_evidence(evidence, [h.manifest["dataset_id"] for h in holdouts])
+    return data, evidence
 
 
 class Evolution:
     """A signed local history, anchored separately from the atomic active selection."""
 
-    def __init__(self, root, seed_run, identity, dataset, evaluation):
+    STORAGE_CHOICES = (2, 4, 8)
+
+    def __init__(self, root, seed_run, identity, dataset, evaluation, *, storage_gib=2):
+        if type(storage_gib) is not int or storage_gib not in self.STORAGE_CHOICES:
+            raise ValueError("choose a local storage limit of 2, 4 or 8 GiB")
+        # A local resource preference must never change the signed lineage.
+        self.storage_gib = storage_gib
         self.root = Path(root).expanduser().absolute()
         self.path = self.root / "active.json"
         self.anchor = self.root / "anchor.json"
@@ -183,12 +243,8 @@ class Evolution:
                             or order <= watermarks.get(agent, []) or not _improves(before, body["individual"])):
                         raise ValueError("replayed or ineligible peer model")
                     watermarks[agent] = order
-                elif "reader" in body:
-                    if (body["catalog"] != catalog.CATALOG_HASH
-                            or body["dataset"] != catalog.SPLITS[body["reader"]]
-                            or body["dataset"] in self.settings["evaluation"]
-                            or body["provenance"]["dataset_id"] != body["dataset"]):
-                        raise ValueError("invalid signed reader provenance")
+                elif "reader" in body or "book" in body:
+                    _check_reader_evidence(body, self.settings["evaluation"])
                 elif body["dataset"] != self.settings["training"]:
                     raise ValueError("local training differs from the pinned sample")
                 previous, last_scores = current, after
@@ -236,7 +292,7 @@ class Evolution:
         if shutil.disk_usage(self.root).free < reserve + 512 * 1024**2:
             return False
         used = sum(p.lstat().st_size for p in self.root.rglob("*") if p.is_file())
-        return used + reserve <= 2 * 1024**3
+        return used + reserve <= self.storage_gib * 1024**3
 
     def _commit(self, state, model, action, cancel, **evidence):
         with self._mutex, exclusive(self.root / "selection.lock", wait=True):
@@ -282,11 +338,9 @@ class Evolution:
         parent = state["active"]
         run = Path(parent["run"])
         data, holdouts = self.material()
-        evidence = {}
+        evidence = dict(dataset=data.manifest["dataset_id"])
         if reader is not None:
-            data = _checked_reader(reader, holdouts)
-            evidence = dict(reader=data.manifest["source_id"], catalog=catalog.CATALOG_HASH,
-                            provenance=_provenance(data))
+            data, evidence = _checked_reader(reader, holdouts, self.root, self.agent)
             _check_stop(cancel)
         tokenizer = ByteBPETokenizer.load(run / "tokenizer.json")
         model = VelveteenLM(ModelConfig.from_dict(parent["architecture"]))
@@ -321,7 +375,7 @@ class Evolution:
             if self._resample:
                 return None
             return self._install(state, stage, "train", before, after, cancel, steps=steps, norm=norm,
-                                 tokens=result["tokens_processed"], dataset=data.manifest["dataset_id"], **evidence)
+                                 tokens=result["tokens_processed"], **evidence)
 
     def merge(self, item, order, cancel):
         """Evaluate the received model and its equal blend independently on local holdouts."""

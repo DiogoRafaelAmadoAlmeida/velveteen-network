@@ -7,6 +7,7 @@ import queue
 import re
 import secrets
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -57,7 +58,8 @@ def ready(events, mode):
     assert event["state"] == "ready" and event["mode"] == mode, event.get("message")
     port = int(re.fullmatch(r"http://127\.0\.0\.1:(\d+)/", event["url"])[1])
     status = runtime.api(port, "/api/training")
-    assert status["evolution"] and status["internet_education"] and status["sharing"] == (mode == "share")
+    assert status["evolution"] and status["internet_education"] and status["book_discovery"]
+    assert status["sharing"] == (mode == "share")
     assert status["job"]["status"] == "idle"
     return port
 
@@ -80,26 +82,32 @@ def trial(payload, data, seed, url):
             assert not (data / "holochain").exists()
             before = runtime.api(local, "/api/health")
             root = data / "evolution"
-            assert not (root / "readers").exists()
+            library = root / "books.sqlite3"
+            assert not library.exists()
             assert not runtime.api(local, "/api/training", {"confirm_train": True})
-            assert not (root / "readers").exists()
-            assert runtime.api(local, "/api/training", {"confirm_train": True, "confirm_internet": True})["id"]
+            old = {"confirm_train": True, "confirm_internet": True}
+            assert not runtime.api(local, "/api/training", old)
+            assert not library.exists()
+            assert runtime.api(local, "/api/training", dict(old, confirm_discovery=True))["id"]
 
             def cycle():
                 job = runtime.api(local, "/api/training").get("job", {})
                 assert job.get("status") != "failed", job.get("message")
-                return job.get("reader", {}).get("completed", 0) >= 3
+                return job.get("reader", {}).get("discovered", 0) >= 3
 
-            until(cycle, timeout=360)
+            until(cycle, timeout=600)
             runtime.stop_learning(local)
-            rounds = json.loads((root / "reading.json").read_text())["rounds"]
-            assert rounds == {"pg-alice-11": 1, "pg-reader-14668": 1, "pg-aesop-21": 1}, rounds
-            for name in ("alice", "pg-reader-14668", "pg-aesop-21"):
-                receipt = json.loads((root / "readers" / name / "acquisition.json").read_text())
-                assert receipt["status"] in ("downloaded", "resumed")
+            db = sqlite3.connect(library.as_uri() + "?mode=ro", uri=True)
+            try:
+                assert db.execute("SELECT COUNT(*) FROM schedule").fetchone()[0] > 3
+                books = {n for (n,) in db.execute("SELECT id FROM editions WHERE attempts>0")}
+                assert len(books) >= 3 and books.isdisjoint({11, 21, 55, 14668})
+            finally:
+                db.close()
             history = json.loads((root / "active.json").read_text())["history"]
-            assert history and all(entry["body"]["reader"] in rounds for entry in history)
-            print("Train fetched, verified and trained on Alice, McGuffey and Aesop.", flush=True)
+            assert history and all(entry["body"]["book"]["source_id"] in {f"pg-book-{n}" for n in books}
+                                   for entry in history)
+            print("Catalog discovery and training on three distinct new books passed.", flush=True)
             learned = runtime.api(local, "/api/health")
             reply = runtime.api(local, "/api/chat", {"message": "Hello", "max_new_tokens": 4, "seed": 7})
             assert reply["checkpoint_id"] == learned["checkpoint_id"] != before["checkpoint_id"]
@@ -129,13 +137,16 @@ def trial(payload, data, seed, url):
                     assert original_token != token.read_bytes()
                     assert originals == [file.read_bytes() for file in preserved]
                     assert not runtime.api(web, "/api/training", {"confirm_share": True})
-                    assert runtime.api(web, "/api/training", {"confirm_share": True, "confirm_internet": True})["id"]
-                    until(lambda: runtime.api(web, "/api/training").get("job", {}).get("rounds_shared", 0) >= 1)
+                    share = {"confirm_share": True, "confirm_internet": True}
+                    assert not runtime.api(web, "/api/training", share)
+                    assert runtime.api(web, "/api/training", dict(share, confirm_discovery=True))["id"]
+                    until(lambda: runtime.api(web, "/api/training").get("job", {}).get("rounds_shared", 0) >= 1,
+                          timeout=420)
                     runtime.stop_learning(web)
                     job = runtime.api(web, "/api/training")["job"]
-                    assert job["reader"]["status"] == "cached" and job["reader"]["completed"] >= 4
+                    assert job["reader"]["discovered"] >= 4
                     assert job["status"] == "cancelled"
-                    print("Cached reader training and private Holochain publication passed.", flush=True)
+                    print("Continued discovery after restart and private Holochain publication passed.", flush=True)
         finally:
             if child.poll() is None:
                 send(child, "quit")

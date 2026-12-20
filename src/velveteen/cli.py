@@ -195,8 +195,12 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--aggregate-output", type=Path, default=Path("artifacts/rounds"), help="directory for evaluated candidate checkpoints")
     serve.add_argument("--active-registry", type=Path, help="follow a verified local model generation registry")
     serve.add_argument("--evolution-dir", type=Path, help="private lineage for automatic local learning without votes")
+    serve.add_argument("--evolution-storage-gib", type=int, choices=(2, 4, 8),
+                       help="local learning storage budget in GiB (default 2, never deletes checkpoints)")
     serve.add_argument("--internet-education", action="store_true",
                        help="on training consent, rotate verified internet readers in local evolution")
+    serve.add_argument("--discover-books", action="store_true",
+                       help="on training consent, discover new eligible English books in the mirror catalog")
     serve.add_argument("--evaluation-dataset", type=Path, action="append", default=[],
                        help="separate improvement holdout, repeat for additional retention checks")
     serve.add_argument("--rollback-evolution", action="store_true", help="restore the previous local model before serving")
@@ -652,7 +656,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             aggregation_output=args.aggregate_output,
             active_registry=args.active_registry,
             evolution_dir=args.evolution_dir, evaluation=args.evaluation_dataset,
+            evolution_storage_gib=args.evolution_storage_gib,
             internet_education=args.internet_education,
+            book_discovery=args.discover_books,
             rollback_evolution=args.rollback_evolution,
             language_progress_dir=args.language_progress_dir,
             curriculum_ledger=args.curriculum_ledger,

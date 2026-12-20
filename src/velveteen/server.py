@@ -237,6 +237,7 @@ class ContributionService:
         aggregation_output: Path = Path("artifacts/rounds"),
         model_registry: ActiveModelRegistry | None = None,
         internet_education: bool = False,
+        book_discovery: bool = False,
     ) -> None:
         self.base_run = base_run.expanduser()
         self.dataset_dir = dataset_dir.expanduser() if dataset_dir is not None else None
@@ -256,9 +257,10 @@ class ContributionService:
         self.aggregation_agents = aggregation_agents
         self.aggregation_output = aggregation_output
         self.model_registry = model_registry
-        if internet_education and not isinstance(model_registry, Evolution):
+        if (internet_education or book_discovery) and not isinstance(model_registry, Evolution):
             raise ValueError("internet readers require independent local evolution")
-        self.internet_education = internet_education
+        self.internet_education = internet_education or book_discovery
+        self.book_discovery = book_discovery
         self._lock = threading.Lock()
         self._job: dict[str, Any] = {"status": "idle"}
         self._round_deadline: float | None = None
@@ -437,6 +439,7 @@ class ContributionService:
             "configured": True,
             **({"evolution": True, "sharing": self.token_file is not None} if evolution else {}),
             **({"internet_education": True} if self.internet_education else {}),
+            **({"book_discovery": True, "storage_gib": self.model_registry.storage_gib} if self.book_discovery else {}),
             "enabled": job["worker_online"] if control else self.dataset_dir is not None,
             "peer": self._managed_peer_status() if background_probe else self.peer_status(),
             "join": join_job,
@@ -550,7 +553,10 @@ class ContributionService:
         with self._lock:
             self._join_job.update(values)
 
-    def start(self) -> dict[str, Any]:
+    def start(self, *, storage_gib: int | None = None) -> dict[str, Any]:
+        if storage_gib is not None and (not self.book_discovery or type(storage_gib) is not int
+                                        or storage_gib not in Evolution.STORAGE_CHOICES):
+            raise RequestError(400, "invalid_storage_limit", "Choose a local storage limit of 2, 4 or 8 GiB.")
         if isinstance(self.model_registry, Evolution):
             try:
                 self.model_registry.read()
@@ -576,6 +582,8 @@ class ContributionService:
                 raise RequestError(409, "holochain_busy", "Wait for Holochain to disconnect.")
             if self._job.get("status") in {"queued", "running"}:
                 raise RequestError(409, "training_in_progress", "A local training contribution is already running.")
+            if storage_gib is not None:
+                self.model_registry.storage_gib = storage_gib
             job_id = str(time.time_ns())
             cancel = self._cancel_training = threading.Event()
             self._job = {
@@ -685,6 +693,7 @@ class ContributionService:
         from .pacing import AdaptivePacer
 
         head, client, shared, pending = self.model_registry, None, 0, None
+        rotation = None
         exchange = Exchange(head, self.shared_dir)
         pacer = AdaptivePacer()
 
@@ -693,12 +702,19 @@ class ContributionService:
             self._advance_round(cancel, "reading", "Verifying each book before use.")
 
         try:
-            rotation = ReaderRotation(head.root) if self.internet_education else None
+            if self.book_discovery:
+                from .book_discovery import BookDiscovery
+                rotation = BookDiscovery(head)
+            else:
+                rotation = ReaderRotation(head.root) if self.internet_education else None
             while not cancel.is_set():
                 pace = pacer.decision()
                 if pace.blocked or not head.space_available():
                     delay = pace.delay if pace.blocked else 30
                     reason = pace.reason if pace.blocked else "Low storage for local learning"
+                    if not pace.blocked and self.book_discovery:
+                        reason = (f"Storage paused. Free disk space or stop to review the "
+                                  f"{head.storage_gib} GiB learning limit. Checkpoints are kept.")
                     if self._advance_round(cancel, "resource_wait", reason,
                                            deadline=time.monotonic() + delay, interval=delay):
                         cancel.wait(delay)
@@ -708,7 +724,8 @@ class ContributionService:
                     reader, wait = rotation.acquire(cancel, report_reader)
                     self._set_job(job_id, reader=rotation.current)
                     if reader is None:
-                        reason = "No verified reader is available. Retrying automatically."
+                        reason = ("Waiting for a new eligible book. Retrying automatically." if self.book_discovery
+                                  else "No verified reader is available. Retrying automatically.")
                         if self._advance_round(cancel, "reader_wait", reason,
                                                deadline=time.monotonic() + wait, interval=wait):
                             cancel.wait(wait)
@@ -763,6 +780,8 @@ class ContributionService:
                 self._set_job(job_id, status="failed", phase="failed", message=str(exc)[:400])
                 return
         finally:
+            if self.book_discovery and rotation is not None:
+                rotation.close()
             if client is not None:
                 client.close()
         self._set_job(job_id, status="cancelled", phase="cancelled", message="Training stopped.")
@@ -1459,7 +1478,8 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                         "generation": active["generation"], "model_id": active["model_id"],
                         "checkpoint_id": active["checkpoint_id"], "parent_model_id": active["parent_model_id"],
                         "history": [dict(action=e["action"], generation=e["model"]["generation"],
-                                         **({"reader": reader_title(e["reader"])} if e.get("reader") else {}),
+                                         **({"reader": e["book"]["title"] if "book" in e else reader_title(e["reader"])}
+                                            if e.get("reader") else {}),
                                          model_id=e["model"]["model_id"], parent_model_id=e["model"]["parent_model_id"],
                                          weight_hash=e["model"]["weight_hash"], before=e.get("before"), after=e.get("after"))
                                     for e in events],
@@ -1719,7 +1739,10 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                     raise RequestError(400, "sharing_not_confirmed", "Confirm that you want to share a signed model update and its public training metadata.")
                 if service.internet_education and body.get("confirm_internet") is not True:
                     raise RequestError(400, "internet_not_confirmed", "Confirm approved internet reader downloads before training.")
-                self._send_json(202, self._committee_job(service.start()))
+                if service.book_discovery and body.get("confirm_discovery") is not True:
+                    raise RequestError(400, "discovery_not_confirmed", "Confirm automatic discovery of new books before training.")
+                queued = service.start(storage_gib=body["storage_gib"]) if "storage_gib" in body else service.start()
+                self._send_json(202, self._committee_job(queued))
                 return
             if path == "/api/generate":
                 prompt = body.get("prompt")
@@ -1794,7 +1817,9 @@ def serve(
     aggregation_output: Path = Path("artifacts/rounds"),
     active_registry: Path | None = None,
     evolution_dir: Path | None = None,
+    evolution_storage_gib: int | None = None,
     internet_education: bool = False,
+    book_discovery: bool = False,
     evaluation: list[Path] | None = None,
     rollback_evolution: bool = False,
     language_progress_dir: Path | None = None,
@@ -1826,8 +1851,9 @@ def serve(
         prior = configured_head(network_status_file, run_dir)
         if prior and prior.read()["pilot_status"] != "waiting_for_policy":
             raise ValueError("use a separate network status path for an independent lineage")
-        registry = Evolution(evolution_dir, run_dir, identity_path, dataset_dir, evaluation)
-    elif evaluation or rollback_evolution or internet_education:
+        registry = Evolution(evolution_dir, run_dir, identity_path, dataset_dir, evaluation,
+                             storage_gib=2 if evolution_storage_gib is None else evolution_storage_gib)
+    elif evaluation or rollback_evolution or internet_education or book_discovery or evolution_storage_gib is not None:
         raise ValueError("local evaluation, internet readers and rollback require --evolution-dir")
     if registry is None:
         from .pilot import configured_head
@@ -1870,6 +1896,7 @@ def serve(
             aggregation_output=aggregation_output,
             model_registry=registry,
             internet_education=internet_education,
+            book_discovery=book_discovery,
         )
     server = LocalHTTPServer(
         port, runtime, network_status_file, service, registry, language_progress_dir,

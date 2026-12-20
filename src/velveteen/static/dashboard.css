@@ -386,12 +386,30 @@ h1 {
 }
 #reader-title { color: #225962; }
 #reader-warning { color: #8d500d; }
+#learning-status { overflow-wrap: anywhere; }
 .contribution-status [role="timer"] {
   color: #265776;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .share-consent input { accent-color: #27bba9; }
+#storage-control:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 12px;
+  color: #555f78;
+  font-size: 12px;
+}
+#storage-gib {
+  color: #414b72;
+  background: #f7f9ff;
+  font: inherit;
+  border: 1px solid #c9d1e5;
+  border-radius: 6px;
+  padding: 4px 6px;
+}
 .training-button, .send-button {
   border: 0;
   border-radius: 8px;

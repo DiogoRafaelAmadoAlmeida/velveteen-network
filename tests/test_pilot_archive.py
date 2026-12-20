@@ -94,6 +94,30 @@ def test_stale_active_cache_rechecks_replaced_bundle(tmp_path):
     assert store.get(cid) is None
 
 
+def test_optional_larger_local_store_preserves_prior_offers(tmp_path, monkeypatch):
+    root = tmp_path / "shared"
+    monkeypatch.delenv("VELVETEEN_SHARED_STORAGE_MIB", raising=False)
+    assert peer._shared_storage_limit() == 512 * 1024**2
+    for bad in ("4096", "0", "-1", "2GiB"):
+        monkeypatch.setenv("VELVETEEN_SHARED_STORAGE_MIB", bad)
+        with pytest.raises(ValueError, match="512 or 2048"):
+            peer._shared_storage_limit()
+    cid, size = signed_bundle(tmp_path / "first")
+    next_id, _ = signed_bundle(tmp_path / "second")
+    monkeypatch.setattr(peer, "MAX_SHARED_BYTES", size)
+    store = peer.PeerBundleStore(root)
+    store.register(tmp_path / "first")
+    with pytest.raises(ValueError, match="storage limit"):
+        store.register(tmp_path / "second")
+    monkeypatch.setenv("VELVETEEN_SHARED_STORAGE_MIB", "2048")
+    monkeypatch.setattr(peer, "MAX_SHARED_BYTES", peer._shared_storage_limit())
+    assert peer.MAX_SHARED_BYTES == 2 * 1024**3 and peer.MAX_INCOMING_BYTES == 512 * 1024**2
+    peer.PeerBundleStore(root).register(tmp_path / "second")
+    restarted = peer.PeerBundleStore(root)
+    for key in (cid, next_id):
+        assert restarted.get(key) == root / key[7:]
+
+
 def test_shared_storage_budget_includes_every_manifest(tmp_path, monkeypatch):
     root = tmp_path / "shared"
     store = peer.PeerBundleStore(root)

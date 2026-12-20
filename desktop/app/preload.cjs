@@ -31,7 +31,7 @@ function installDashboard(mode, image) {
   document.querySelector(".nav-item.active").after(control, hint);
   document.querySelector(".privacy-card p").textContent =
     "Closing this window stops training and keeps your saved model. Chat transcripts aren’t saved.";
-  document.querySelector(".sidebar-footer").lastElementChild.textContent = "v0.1.1-alpha";
+  document.querySelector(".sidebar-footer").lastElementChild.textContent = "v0.1.2-alpha";
   document.querySelector(".brand").addEventListener("click", event => {
     event.preventDefault();
     window.scrollTo({ top: 0 });

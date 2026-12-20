@@ -56,6 +56,12 @@
               <span class="peer-state" id="peer-state">Checking Holochain…</span>
             </div>
             <div class="join-action-row"><p>Connect this dashboard to the Holochain app running on your machine. If needed, Velveteen creates a private signing key locally and publishes only its public profile.</p><button class="connect-button" id="join-button" type="button" disabled>Create identity &amp; connect</button></div>
+            <label id="storage-control" hidden>Local learning storage limit
+              <select id="storage-gib" autocomplete="off">
+                <option value="2">2 GiB</option><option value="4">4 GiB</option><option value="8">8 GiB</option>
+              </select>
+              <span>Applies until the app restarts. Saved models are kept.</span>
+            </label>
             <div class="contribution-action-row">
               <label class="share-consent"><input id="share-consent" type="checkbox" autocomplete="off" aria-describedby="training-description" disabled><span>I agree to share signed model updates and public training metadata after each completed round. Updates may reveal information about the local training data.</span></label>
               <button class="training-button" id="training-button" type="button" disabled><span>Train Velveteen now</span><span aria-hidden="true">↗</span></button>
