@@ -59,9 +59,12 @@ def test_desktop_links_and_consent(page, suffixes):
     assert "machine-readable catalog" in hero and "daily while training" in hero
     assert "metadata" in hero and "U.S. public domain" in hero and "local rights" in hero
     assert "bias" in hero and "skips duplicates" in hero and "SHA-256" in hero
-    assert "passage from one book" in hero and "only part" in hero
-    assert "In development on GitHub" in hero and "revisits previously sampled books" in hero
-    assert "adjusts the learning rate" in hero and "not in the installers" in hero
+    assert "revisits previously sampled books from the beginning" in hero
+    assert "all eligible passages" in hero and "checks reserved text separately" in hero
+    assert "saves its position after each decision" in hero and "confirm to resume" in hero
+    assert "adjusts the learning rate" in hero and "Only verified improvements advance the generation" in hero
+    assert "INTERNET_EDUCATION.md#reading-progress-and-chat" in hero
+    assert "In development on GitHub" not in hero and "not in the installers" not in hero
     assert "as soon as any upload and required checks finish" in hero
     assert "Training can still pause" in hero and "memory, storage" in hero
     assert "rotates through" not in hero
@@ -87,6 +90,11 @@ def test_desktop_readmes_link_current_release_and_describe_reader_privacy():
         assert "new English books" in guide and "catalog" in guide and "daily" in guide
         assert "U.S. public domain" in guide and "local rights" in guide and "bias" in guide
         assert "one book" in guide and "verified cached books" in guide
+        assert "revisits previously sampled books from the beginning" in guide
+        assert "reserved passages separately without training on them" in guide
+        assert "INTERNET_EDUCATION.md#reading-progress-and-chat" in guide
+        for label in ("Book progress", "Accepted updates", "Learning rate"):
+            assert f"**{label}**" in guide and label in (ROOT / "src/velveteen/static/parallel.html").read_text()
         assert "Stop training" in guide and "close the app" in guide
         assert "Join Velveteen Network" in guide and "Disconnect and quit" in guide
         assert "as soon as any upload and required checks finish" in guide
@@ -106,6 +114,8 @@ def test_online_chat_selects_the_latest_verified_generation():
 def test_desktop_and_browser_guides_distinguish_discovery_from_the_original_readers():
     readers = (ROOT / "INTERNET_EDUCATION.md").read_text()
     desktop, legacy = readers.split("### Legacy browser learning")
+    assert f"v{VERSION}" in desktop and "entire prepared book" in desktop
+    assert "three consecutive rejections" in desktop and "two consecutive acceptances" in desktop
     assert "Join Velveteen Network" in desktop and "Disconnect and quit" in desktop
     assert "Train** and confirm" in desktop and "Stop training**" in desktop
     assert "Train Velveteen now" in legacy and "Stop training now" in legacy

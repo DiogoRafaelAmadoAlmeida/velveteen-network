@@ -22,7 +22,7 @@ In v0.1.6-alpha, `GET /api/pool` exposes `network_generation` separately from `m
 
 Previous desktop data stays in place. The automatic desktop protocol uses `parallel/shared-v2`. Explicitly configured CLI experiments retain their original per-identity assignments, signed history, growth and rollback. Neither protocol alters enrollment or approval rules for historical research schemas.
 
-### Resumable shared book reading · development version
+### Resumable shared book reading
 
 The [shared reader](src/velveteen/parallel_learning.py) keeps the existing tokenizer, model, context length, signed record format and independent evaluation pin. Each opted-in reader owns a [local queue](src/velveteen/book_queue.py) under the training lock. New tables in `books.sqlite3` add reading positions, decisions, rate state, review scores and retry times. No model import, receipt replacement or generation conversion is required. This schedule applies to shared desktop training and explicit pipeline discovery. Older browser and research workflows keep their own schedules.
 

@@ -1,6 +1,6 @@
 # One Velveteen model across computers
 
-In v0.1.7-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.8-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
@@ -45,7 +45,7 @@ A new peak in the number of eligible computers can add one trainable layer per a
 
 The [pool](src/velveteen/parallel_pool.py) exchanges authenticated presence messages and signed revisions. A computer can contribute without contacting a coordinator or publishing all weights to the DHT. Placement changes are local and do not create learning events. Holochain discovery is eventually consistent. Computers can temporarily disagree on who is online.
 
-The development [learning loop](src/velveteen/parallel_learning.py) reads consecutive windows of an eligible book. The forward pass leaves temporary activations on assigned workers. The backward pass retraces the route and computes an immutable SGD candidate. Each attempt checks all tokens in the independent pinned evaluation before and after the step. An improvement of at least 0.000001 in mean cross-entropy, complete layers and any required backups are needed before signing. An interrupted or rejected attempt cannot switch part of a model.
+The [learning loop](src/velveteen/parallel_learning.py) reads consecutive windows of an eligible book. The forward pass leaves temporary activations on assigned workers. The backward pass retraces the route and computes an immutable SGD candidate. Each attempt checks all tokens in the independent pinned evaluation before and after the step. An improvement of at least 0.000001 in mean cross-entropy, complete layers and any required backups are needed before signing. An interrupted or rejected attempt cannot switch part of a model.
 
 For book discovery, each reader saves its position and adaptive learning rate locally. The current model can process 64 inputs at once. A book with 1,000 training targets takes 16 attempts. The last window uses 24 previous tokens as context and scores the remaining 40 targets for training. The book’s reserved paragraphs receive a separate forward pass. Check [reading progress](INTERNET_EDUCATION.md#reading-progress-and-chat) to understand the counters. A peer can continue learning from the verified model with its own books and position.
 

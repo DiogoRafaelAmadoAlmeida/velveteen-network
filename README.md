@@ -1,14 +1,14 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.7-alpha
+## Get Velveteen Network v0.1.8-alpha
 
 Every desktop conversation uses [Online chat](#run-one-model-across-computers) with the shared model. **Use public text only.** Other computers can help generate each reply. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/Velveteen-Network-0.1.7-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/Velveteen-Network-0.1.7-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/Velveteen-Network-0.1.7-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/Velveteen-Network-0.1.8-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/Velveteen-Network-0.1.8-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/Velveteen-Network-0.1.8-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
@@ -30,11 +30,13 @@ The book reader starts off. To let this computer download books, choose **Train*
 
 Velveteen looks for new English books on PGLAF’s Project Gutenberg mirror over HTTPS. It rechecks the machine-readable catalog daily while training, skips duplicates and [screens each book’s metadata](INTERNET_EDUCATION.md) for U.S. public domain status. Check your local rights before downloading. Historical texts can contain bias. The mirror can see your IP address, requested books and request times.
 
-In v0.1.7-alpha each round samples a passage from one book. The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
+The reader works through one book at a time in short passages. It revisits previously sampled books from the beginning and saves its position after each decision. It checks reserved passages separately without training on them. You can stop and resume in the same workspace.
 
-**In the development version on GitHub**, the shared reader revisits previously sampled books and works through all eligible passages. It saves its position after each decision, adjusts its learning rate and checks reserved passages separately. The dashboard shows how far you’ve read and how many updates passed. The [full reading guide](INTERNET_EDUCATION.md#reading-progress-and-chat) explains how to resume. These changes are not in the v0.1.7-alpha installers.
+**Book progress** advances even when Velveteen rejects an update. The **Accepted updates** counter shows how many attempts improved the model on a separate test. Watch **Learning rate** to see how the reader adjusts the size of each update. See [how reading and learning work](INTERNET_EDUCATION.md#reading-progress-and-chat).
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.7-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/SHA256SUMS).
+The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
+
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.8-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/SHA256SUMS).
 
 ### Set independent RAM and disk limits
 

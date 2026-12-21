@@ -1,6 +1,6 @@
 # Velveteen Network desktop alpha
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.7-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.8-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.
 
@@ -29,9 +29,11 @@ The book reader starts off. To let this computer download books, choose **Train*
 
 Velveteen looks for new English books on PGLAF’s Project Gutenberg mirror over HTTPS. It rechecks the machine-readable catalog daily while training, skips duplicates and [screens each book’s metadata](../INTERNET_EDUCATION.md) for U.S. public domain status. Check your local rights before downloading. Historical texts can contain bias. The mirror can see your IP address, requested books and request times.
 
-In v0.1.7-alpha each round samples a passage from one book. The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
+The reader works through one book at a time in short passages. It revisits previously sampled books from the beginning and saves its position after each decision. It checks reserved passages separately without training on them. You can stop and resume in the same workspace.
 
-**In the development version on GitHub**, the shared reader revisits previously sampled books and works through all eligible passages. It saves its position after each decision, adjusts its learning rate and checks reserved passages separately. The dashboard shows how far you’ve read and how many updates passed. The [full reading guide](../INTERNET_EDUCATION.md#reading-progress-and-chat) explains how to resume. These changes are not in the v0.1.7-alpha installers.
+**Book progress** advances even when Velveteen rejects an update. The **Accepted updates** counter shows how many attempts improved the model on a separate test. Watch **Learning rate** to see how the reader adjusts the size of each update. See [how reading and learning work](../INTERNET_EDUCATION.md#reading-progress-and-chat).
+
+The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
 ## Set this computer’s limits
 
