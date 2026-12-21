@@ -365,6 +365,8 @@ class Pipeline:
             raise ValueError("no prior weights to restore")
 
     def _local(self, state):
+        if "_head" in state:
+            return state["_head"]
         digest = state["digests"][0]
         with self.worker.lock:
             return self.worker._load(self.owner, digest, self.config, 0)
@@ -377,7 +379,8 @@ class Pipeline:
                 if host in failed:
                     continue
                 try:
-                    ack, output = self._call(host, "forward", self._meta(i, h, step=step), payload)
+                    ack, output = self._call(host, "forward", self._meta(i, h, step=step,
+                                             trial=state.get("_trial")), payload)
                     if ack["digest"] != h:
                         raise ValueError("wrong forward revision")
                     x = decode(output, self.config, x.shape)
@@ -440,6 +443,36 @@ class Pipeline:
             raise ValueError("invalid holdout")
         return loss / n
 
+    def _trial_block(self, state, i):
+        """Only the computer that computed this attempt may serve its new block."""
+        host, = state["placements"][i]
+        digest = state["digests"][i]
+        try:
+            ack, raw = self._call(host, "read", self._meta(i, digest, trial=state["_trial"]))
+        except FAULT as exc:
+            raise RuntimeError(f"stage {i} unavailable for evaluation") from exc
+        if ack.get("digest") != digest or content(raw) != digest:
+            raise ValueError("invalid candidate block")
+        return raw
+
+    def _publish_weights(self, candidate, trial, staged, head):
+        """Promote in forward order. No replica or backup sees a rejected trial."""
+        for i in range(1, self.config.n_layers + 1):
+            host, = trial["placements"][i]
+            digest = candidate["digests"][i]
+            copies = [peer for peer in candidate["placements"][i] if peer != host]
+            if copies or host != self.owner:
+                # Check even single-copy remote results before signing.
+                block = self._trial_block(trial, i)
+                Stage(self.config, i, block)
+                self._install(i, digest, block, copies)
+                del block
+            if i in staged:
+                ack, _ = self._call(host, "promote", self._meta(i, digest, trial=trial["_trial"]))
+                if ack.get("digest") != digest:
+                    raise ValueError("invalid candidate promotion")
+        self._install(0, candidate["digests"][0], head, candidate["placements"][0])
+
     def train_step(self, ids, targets, *, lr=.01, holdout=None, provenance=None, cancel=None):
         """Distributed reverse-mode SGD. The CLI always requires an independent holdout.
 
@@ -468,36 +501,35 @@ class Pipeline:
                 loss.backward()
                 gradient = activation.grad
                 digests = list(state["digests"])
+                staged = set()
                 for i in range(self.config.n_layers, 0, -1):
                     if cancel is not None and cancel.is_set():
                         raise InterruptedError("training cancelled")
                     host = route[i]
-                    ack, payload = self._call(host, "backward", self._meta(i, digests[i], step=step, lr=lr),
+                    ack, payload = self._call(host, "backward", self._meta(i, digests[i], step=step, lr=lr, stage=True),
                                               encode(gradient))
                     if ack["parent"] != digests[i] or not _id(ack["digest"]):
                         raise ValueError("mismatched backward revision")
                     gradient = decode(payload, self.config, embedded.shape)
                     digests[i] = ack["digest"]
-                    copies = [peer for peer in state["placements"][i] if peer != host]
-                    if copies or host != self.owner:
-                        # Even a single-copy remote result must have actual, valid
-                        # weights before the initiator can sign a serving revision.
-                        block = self._read(i, digests[i], [host])
-                        Stage(self.config, i, block)
-                        self._install(i, digests[i], block, copies)
-                        del block
+                    if ack.get("staged") is True:
+                        staged.add(i)
                 embedded.backward(gradient)
                 payload = updated(head, lr)
                 digests[0] = content(payload)
-                self._install(0, digests[0], payload, state["placements"][0])
                 candidate = dict(state, digests=digests, generation=state["generation"] + 1)
-                after = self._evaluate(candidate, holdout) if holdout is not None else None
+                # Keep the new tied ends in the working layer. Never serialize
+                # temporary routing or live tensors into a signed revision.
+                trial = dict(candidate, _trial=step, _head=head,
+                             placements=[[self.owner]] + [[route[i]] for i in range(1, len(digests))])
+                after = self._evaluate(trial, holdout) if holdout is not None else None
                 if cancel is not None and cancel.is_set():
                     raise InterruptedError("training cancelled")
                 accepted = before is None or before - after >= 1e-6
                 self.last = dict(accepted=accepted, loss=float(loss.detach()), before=before, after=after,
                                  lr=lr, tokens=ids.numel(), provenance=provenance)
                 if accepted:
+                    self._publish_weights(candidate, trial, staged, payload)
                     self._commit(candidate, "train", **self.last)
                 return self.last["loss"]
             finally:

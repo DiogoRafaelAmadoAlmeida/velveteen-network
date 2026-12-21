@@ -22,6 +22,10 @@
       <span class="state" id="connection" role="status">Connecting…</span>
     </div>
     <p id="warning" role="alert" hidden></p>
+    <div class="row" id="disk-warning" role="alert" hidden>
+      <span id="disk-message"></span>
+      <button id="review-disk" type="button">Review disk limit</button>
+    </div>
     <section class="panel overview" aria-label="Distributed model">
       <dl class="metrics">
         <div aria-live="polite" aria-atomic="true"><dt>Network generation</dt><dd id="generation">—</dd></div>
@@ -72,8 +76,9 @@
         </div>
         <form id="composer">
           <label for="prompt">Use public text only.</label> The weights, activations and gradients participants exchange may reveal prompts and training text.
-          <textarea id="prompt" maxlength="2000" rows="3" placeholder="Once upon a time…" required></textarea>
+          <textarea id="prompt" aria-describedby="prompt-help" maxlength="2000" rows="3" placeholder="Once upon a time…" required></textarea>
           <div class="row">
+            <span id="prompt-help">Enter to send · Shift+Enter for a new line</span>
             <span id="chat-status" role="status"></span>
             <button class="primary" id="send" disabled>Send prompt</button>
           </div>
@@ -94,21 +99,35 @@
         </section>
         <section>
           <h2>This computer</h2>
-          <form id="allowance">
-            <label for="memory">Memory for model weights</label>
-            <div class="actions">
-              <select id="memory" aria-describedby="allowance-detail" disabled>
-                <option value="64">64 MiB</option><option value="128">128 MiB</option>
-                <option value="256">256 MiB</option><option value="512">512 MiB</option>
-                <option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option>
-              </select>
-              <button id="apply" disabled>Apply</button>
+          <p class="fine">These limits apply to model weights. Leave RAM and disk space for your operating system and other apps.</p>
+          <form class="limit" id="allowance">
+            <div class="row">
+              <label for="memory">Cached weights in RAM</label>
+              <span id="resident">—</span>
             </div>
+            <meter id="ram-meter" aria-label="RAM used for cached weights" value="0"></meter>
+            <div class="actions">
+              <select id="memory" aria-describedby="resident memory-maximum allowance-detail" disabled></select>
+              <button id="apply" aria-label="Apply RAM limit" disabled>Apply</button>
+            </div>
+            <p class="fine maximum" id="memory-maximum"></p>
+            <p class="fine" id="allowance-detail">This limit covers cached weights. Computation needs additional RAM.</p>
           </form>
-          <p class="fine" id="allowance-detail">This limit covers cached weights. Computation needs additional RAM.</p>
+          <form class="limit" id="disk-allowance">
+            <div class="row">
+              <label for="disk">Weights on disk</label>
+              <span id="storage">—</span>
+            </div>
+            <meter id="disk-meter" aria-label="Disk space used for weights" value="0"></meter>
+            <div class="actions">
+              <select id="disk" aria-describedby="storage disk-maximum disk-detail" disabled></select>
+              <button id="apply-disk" aria-label="Apply disk limit" disabled>Apply</button>
+            </div>
+            <p class="fine maximum" id="disk-maximum"></p>
+            <p class="fine" id="disk-detail">Velveteen keeps accepted history and automatically removes rejected weights when the reader and worker support cleanup.</p>
+          </form>
           <dl class="usage">
-            <div><dt>Cached weights</dt><dd id="resident">—</dd></div>
-            <div><dt>Disk storage</dt><dd id="storage">—</dd></div>
+            <div><dt>Freed since launch</dt><dd id="reclaimed">—</dd></div>
             <div><dt>Pool backups</dt><dd id="backup">—</dd></div>
           </dl>
           <p class="fine">If a computer goes offline, others can continue with enough memory and a valid copy or disk backup of every layer.</p>
@@ -116,7 +135,7 @@
       </aside>
     </div>
     <footer class="row">
-      <span id="activity" role="status"></span><span id="version">v0.1.6-alpha</span>
+      <span id="activity" role="status"></span><span id="version">v0.1.7-alpha</span>
     </footer>
   </main>
   <dialog id="consent" aria-labelledby="question" aria-describedby="detail">

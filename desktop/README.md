@@ -1,6 +1,6 @@
 # Velveteen Network desktop alpha
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.6-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.7-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.
 
@@ -17,7 +17,7 @@ Allow several GB of free space for the app, installer and saved checkpoints. The
 
 1. Review the disclosure each time you open the app. **Join Velveteen Network** publishes a signed profile and connects you to the shared model through Holochain. Choose **Quit** to leave without joining.
 2. **Use public text only.** Other participants can see intermediate values and gradients that may reveal prompts or training text. Velveteen excludes chat messages from training. While connected, your computer contributes memory, storage and CPU time, including computation for other readers. Choose **Disconnect and quit** or close the app to stop participating. Copies of weights and signed records can remain on other computers.
-3. Before each reply, Velveteen checks for updates to the [shared model](../MODEL_PARALLEL.md). It verifies signatures, checks the weights and tests the model on separate passages. Chat uses the latest fully verified generation available. For versions in the same generation, it prefers lower loss on those passages, then more layers, then the smaller revision ID. Each reply stays on one revision.
+3. Press **Enter** or choose **Send prompt** to send. Press **Shift+Enter** for a new line. Before each reply, Velveteen checks for updates to the [shared model](../MODEL_PARALLEL.md). It verifies signatures, checks the weights and tests the model on separate passages. Chat uses the latest fully verified generation available. For versions in the same generation, it prefers lower loss on those passages, then more layers, then the smaller revision ID. Each reply stays on one revision.
 4. If no other computers are online, yours can still answer using the saved shared layers or the packaged checkpoint on first use. All layers must be available and fit in memory. Other computers can reconnect automatically, so keep using public text even when you’re alone.
 5. With **model sharding**, each computer above the previous peak can add one trainable layer if space permits. New layers preserve predictions initially. Extra capacity can also keep backup copies. Slow connections can delay every token.
 
@@ -31,7 +31,16 @@ Velveteen looks for new English books on PGLAF’s Project Gutenberg mirror over
 
 Each round samples a passage from one book. The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
-Under **Memory for model weights**, choose how much memory this computer can use for cached weights. Computation needs additional memory. Check **Pool backups** before leaving. A remaining computer needs access to a complete copy of every layer to continue alone.
+## Set this computer’s limits
+
+Under **This computer**, select a value and choose **Apply** beside it. The app remembers the two limits separately. Neither setting reserves space in advance.
+
+- **Cached weights in RAM** controls how much model data stays ready in memory. A 16 GiB computer can offer 2, 4, 8 and 16 GiB, along with smaller choices. Computation, the operating system and other apps need additional RAM.
+- **Weights on disk** covers saved model shards, backups and temporary training weights. The largest choice includes space already used by those weights plus available space on that drive, rounded down to whole GiB. Keep space free for books, signed history, Holochain and other files.
+
+To make room for a new update, select **Review disk limit** and increase the disk allowance. Changing 8 GiB to 16 GiB leaves RAM unchanged. A waiting reader can resume when there is room. An idle reader stays off. Choose **Stop training** before changing RAM or reducing the disk limit. A smaller limit must still fit existing weights.
+
+**Freed since launch** counts discarded temporary weights on this computer. When both the reader and worker run this update, rejected attempts release their temporary weights automatically. Older clients may still save rejected weights. Upgrades keep every previously saved weight, including unclassified files that might be peer backups. Check **Pool backups** before leaving. A remaining computer needs access to a complete copy of every layer to continue alone.
 
 ## Legacy browser workflows
 

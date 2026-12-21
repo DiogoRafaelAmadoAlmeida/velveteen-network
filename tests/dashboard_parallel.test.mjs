@@ -9,7 +9,7 @@ function dashboard(script = "dashboard.js") {
   const requests = [];
   function element() {
     return {
-      value: "", children: [], classList: { toggle() {}, add() {}, remove() {} },
+      value: "", children: [], get options() { return this.children; }, classList: { toggle() {}, add() {}, remove() {} },
       get textContent() { return this.children.map(node => typeof node === "string" ? node : node.textContent).join(""); },
       set textContent(text) { this.children = [String(text ?? "")]; },
       get firstElementChild() { return this.children.find(node => typeof node !== "string") ?? null; },
@@ -513,6 +513,233 @@ test("online chat tracks signed network history independently of the selected mo
     assert.equal(get("#generation").textContent, "—");
     assert.equal(get("#chat-generation").textContent, "156");
   }
+});
+
+const GiB = 1024 ** 3;
+async function sharedLimits(extra = {}) {
+  const { api, get } = dashboard("parallel.js");
+  const data = { job: { status: "idle" }, agent: "me", peers: 1, readers: 0, connected: true,
+    synced: true, model: { generation: 152, assigned_bytes: {}, placements: [] }, network_generation: 152,
+    budget: 4 * GiB, resident: 5154560, storage: 3 * GiB, storage_limit: 8 * GiB,
+    memory_choices_mib: [64, 128, 256, 512, 1024, 2048, 4096], memory_max_mib: 4096,
+    storage_choices_gib: [1, 2, 4, 8, 16, 32, 64, 128, 256], storage_max_gib: 256,
+    reclaimed_bytes: 0, reclaimed_shards: 0, storage_blocked: false, ...extra };
+  const posts = [];
+  api.fetch = async (path, request) => {
+    if (path === "/api/pool") return jsonReply(data);
+    const body = JSON.parse(request.body);
+    posts.push([path, body]);
+    if (path === "/api/pool/storage") data.storage_limit = body.storage_gib * GiB;
+    if (path === "/api/pool/memory") data.budget = body.memory_mib * 1024 ** 2;
+    return jsonReply(data);
+  };
+  await api.refresh();
+  function choose(id, value) {
+    get(id).value = String(value);
+    get(id).onchange();
+  }
+  const submit = id => get(id).onsubmit({ preventDefault() {} });
+  return { api, get, data, choose, submit, posts };
+}
+
+test("Enter sends one prompt through the form and Shift+Enter leaves line breaks to the textarea", async () => {
+  const { get, posts, submit } = await sharedLimits();
+  const input = get("#prompt");
+  let pending;
+  get("#composer").requestSubmit = button => {
+    assert.equal(button, get("#send"));
+    pending = submit("#composer");
+  };
+  function key(overrides = {}) {
+    let prevented = false;
+    input.onkeydown({ key: "Enter", preventDefault() { prevented = true; }, ...overrides });
+    return prevented;
+  }
+  assert.ok(key());
+  assert.equal(pending, undefined);
+  input.value = "First line";
+  input.oninput();
+  for (const props of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 },
+                       { key: "a" }, { defaultPrevented: true }]) assert.equal(key(props), false);
+  assert.ok(key({ repeat: true }));
+  assert.equal(pending, undefined);
+  input.value += "\nSecond line";
+  input.oninput();
+  assert.ok(key());
+  assert.ok(key());
+  await pending;
+  assert.deepEqual(posts, [["/api/chat", { prompt: "First line\nSecond line", max_new_tokens: 16 }]]);
+  assert.equal(input.value, "");
+  assert.ok(get("#send").disabled);
+});
+
+test("weight RAM and disk settings remain independent during polling and after applying one limit", async () => {
+  const { api, get, data, choose, submit, posts } = await sharedLimits();
+  assert.equal(get("#resident").textContent, "4.9 MiB of 4 GiB");
+  assert.equal(get("#storage").textContent, "3 GiB of 8 GiB");
+  assert.equal(get("#ram-meter").value, data.resident / data.budget);
+  assert.equal(get("#disk-meter").value, 3 / 8);
+  assert.equal(get("#memory").value, "4096");
+  assert.equal(get("#disk").value, "8");
+  assert.deepEqual(get("#disk").options.map(o => Number(o.value)), [1, 2, 4, 8, 16, 32, 64, 128, 256]);
+  assert.deepEqual(get("#disk").options.filter(o => o.disabled).map(o => o.value), ["1", "2"]);
+  choose("#memory", 512);
+  choose("#disk", 4);
+  await api.refresh();
+  assert.equal(get("#apply").disabled, false);
+  assert.equal(get("#apply-disk").disabled, false);
+  await submit("#allowance");
+  assert.equal(get("#resident").textContent, "4.9 MiB of 512 MiB");
+  assert.equal(get("#disk").value, "4");
+  assert.equal(get("#storage").textContent, "3 GiB of 8 GiB");
+  await submit("#disk-allowance");
+  assert.equal(get("#storage").textContent, "3 GiB of 4 GiB");
+  assert.equal(get("#memory").value, "512");
+  assert.equal(get("#apply-disk").disabled, true);
+  assert.equal(get("#apply").disabled, true);
+  assert.deepEqual(posts, [["/api/pool/memory", { memory_mib: 512 }], ["/api/pool/storage", { storage_gib: 4 }]]);
+});
+
+test("each computer offers its full detected maxima without rounding or fixed desktop caps", async () => {
+  const { get, choose, submit, posts } = await sharedLimits({
+    memory_choices_mib: [64, 4096, 8192, 16384, 31719], memory_max_mib: 31719,
+    storage_choices_gib: [1, 8, 256, 512, 719], storage_max_gib: 719,
+    storage: 256 * GiB, storage_limit: 256 * GiB, storage_blocked: true,
+  });
+  assert.equal(get("#review-disk").hidden, false);
+  assert.equal(get("#memory").options.at(-1).textContent, "31719 MiB");
+  assert.equal(get("#disk").options.at(-1).textContent, "719 GiB");
+  assert.match(get("#memory-maximum").textContent, /31719 MiB/);
+  assert.match(get("#disk-maximum").textContent, /719 GiB/);
+  choose("#memory", 31719);
+  choose("#disk", 719);
+  await submit("#allowance");
+  await submit("#disk-allowance");
+  assert.deepEqual(posts, [["/api/pool/memory", { memory_mib: 31719 }], ["/api/pool/storage", { storage_gib: 719 }]]);
+  assert.equal(get("#resident").textContent, "4.9 MiB of 31719 MiB");
+  assert.equal(get("#storage").textContent, "256 GiB of 719 GiB");
+  assert.equal(get("#review-disk").hidden, true);
+});
+
+test("a smaller or undetected maximum keeps saved settings visible without applying replacements", async () => {
+  const { api, get, data, choose, submit, posts } = await sharedLimits({
+    memory_choices_mib: [64, 512, 1024], memory_max_mib: 1535, storage_choices_gib: [1, 2, 4], storage_max_gib: 5,
+    storage_blocked: true,
+  });
+  assert.deepEqual(get("#memory").options.map(o => Number(o.value)), [64, 512, 1024, 1535, 4096]);
+  assert.deepEqual(get("#disk").options.map(o => Number(o.value)), [1, 2, 4, 5, 8]);
+  for (const [id, saved] of [["memory", "4096"], ["disk", "8"]]) {
+    assert.equal(get("#" + id).value, saved);
+    assert.equal(get("#" + id).options.at(-1).disabled, true);
+    assert.match(get("#" + id + "-maximum").textContent, /saved limit is higher/);
+  }
+  assert.equal(get("#review-disk").hidden, true);
+  choose("#memory", 1535);
+  choose("#disk", 5);
+  Object.assign(data, { memory_choices_mib: [], memory_max_mib: 0, storage_choices_gib: [], storage_max_gib: 0 });
+  await api.refresh();
+  assert.equal(get("#disk").value, "8");
+  assert.equal(get("#memory").value, "4096");
+  assert.match(get("#disk-maximum").textContent, /unavailable/);
+  assert.match(get("#memory-maximum").textContent, /unavailable/);
+  await submit("#allowance");
+  await submit("#disk-allowance");
+  assert.deepEqual(posts, []);
+});
+
+test("a poll leaves the native menu intact but never submits a choice above the latest maximum", async () => {
+  const { api, get, data, choose, submit, posts } = await sharedLimits({ storage_max_gib: 617 });
+  const disk = get("#disk");
+  const original = disk.options;
+  await api.refresh();
+  assert.equal(disk.options, original);
+  api.document.activeElement = disk;
+  choose("#disk", 617);
+  data.storage_max_gib = 621;
+  await api.refresh();
+  assert.equal(disk.options, original);
+  assert.equal(disk.value, "617");
+  assert.equal(get("#apply-disk").disabled, false);
+  api.document.activeElement = null;
+  disk.onblur();
+  assert.equal(disk.options.at(-1).value, "621");
+  assert.ok(disk.options.some(o => o.value === "617"));
+  assert.equal(disk.value, "617");
+  api.document.activeElement = disk;
+  data.storage_max_gib = 287;
+  await api.refresh();
+  assert.equal(disk.value, "617");
+  assert.equal(get("#apply-disk").disabled, true);
+  await submit("#disk-allowance");
+  assert.deepEqual(posts, []);
+  api.document.activeElement = null;
+  disk.onblur();
+  assert.equal(disk.value, "8");
+  assert.equal(disk.options.at(-1).value, "287");
+});
+
+test("a full shard store lets a running reader increase its limit and Stop stays available", async () => {
+  const { api, get, data, choose, submit, posts } = await sharedLimits({
+    job: { status: "running", progress: { status: "storage" } }, storage: 8 * GiB - 59392,
+    storage_blocked: true, warning: "Waiting for a peer.", reclaimed_bytes: 2 * GiB, reclaimed_shards: 17,
+  });
+  assert.equal(get("#disk-warning").hidden, false);
+  assert.match(get("#disk-message").textContent, /Raise the disk limit/);
+  assert.match(get("#progress").textContent, /Waiting for space/);
+  assert.equal(get("#warning").textContent, data.warning);
+  assert.equal(get("#reclaimed").textContent, "2 GiB · 17 shards");
+  assert.equal(get("#memory").disabled, true);
+  assert.equal(get("#disk").disabled, false);
+  assert.equal(get("#stop").disabled, false);
+  choose("#disk", 16);
+  const applying = submit("#disk-allowance");
+  assert.equal(get("#stop").disabled, false);
+  assert.equal(get("#apply-disk").disabled, true);
+  await applying;
+  assert.deepEqual(posts, [["/api/pool/storage", { storage_gib: 16 }]]);
+  assert.equal(get("#storage").textContent, "8 GiB of 16 GiB");
+  assert.equal(get("#memory").value, "4096");
+  data.storage_blocked = false;
+  data.job.progress = { status: "training", title: "Test" };
+  await api.refresh();
+  assert.equal(get("#disk-warning").hidden, true);
+  assert.equal(get("#train").hidden, true);
+  assert.equal(get("#stop").disabled, false);
+});
+
+test("new usage or active training cancels an unsafe pending decrease without sending it", async () => {
+  const { api, get, data, choose, submit, posts } = await sharedLimits();
+  for (const change of [{ storage: 4 * GiB + 1 }, { storage: 3 * GiB, job: { status: "running" } }]) {
+    choose("#disk", 4);
+    Object.assign(data, change);
+    await api.refresh();
+    assert.equal(get("#disk").value, "8");
+    assert.equal(get("#apply-disk").disabled, true);
+    assert.equal(get("#disk").options.find(o => o.value === "4").disabled, true);
+    await submit("#disk-allowance");
+    assert.deepEqual(posts, []);
+  }
+  Object.assign(data, { storage_limit: 256 * GiB, storage_blocked: true });
+  await api.refresh();
+  assert.equal(get("#review-disk").hidden, true);
+  assert.match(get("#disk-message").textContent, /maximum disk limit/);
+});
+
+test("a rejected disk setting retains the old totals and leaves the proposed limit available for retry", async () => {
+  const { api, get, choose, submit } = await sharedLimits();
+  const fetch = api.fetch;
+  api.fetch = async (path, request) => path === "/api/pool/storage" ?
+    jsonReply({ error: { message: "Disk setting could not be saved." } }, 409) : fetch(path, request);
+  choose("#disk", 32);
+  await submit("#disk-allowance");
+  assert.equal(get("#warning").textContent, "Disk setting could not be saved.");
+  assert.equal(get("#disk").value, "32");
+  assert.equal(get("#storage").textContent, "3 GiB of 8 GiB");
+  assert.equal(get("#apply-disk").disabled, false);
+  api.fetch = async () => jsonReply({}, 503);
+  await api.refresh();
+  assert.equal(get("#disk").disabled, true);
+  assert.equal(get("#apply-disk").disabled, true);
 });
 
 test("local learning stays opt-in when alone or disconnected and shows the latest local selection", async () => {

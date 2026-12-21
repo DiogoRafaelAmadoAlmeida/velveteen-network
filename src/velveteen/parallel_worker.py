@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import threading
 import time
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryFile
 
 import torch
 from safetensors import SafetensorError
@@ -23,11 +23,66 @@ from .generations import _id
 from .parallel_layers import Stage, weight_bytes
 
 MIB = 1024**2
+GIB = 1024 * MIB
 MAX_PACKET = 64 * MIB
 MAX_ACTIVATION = 8 * MIB
 MAX_BATCH = 32
 MAX_TOKENS = 4096
 MAX_TAPE_AGE = 900
+MAX_TRIALS = 64
+
+
+class StorageFull(ValueError):
+    """A local shard write would exceed the configured disk allowance."""
+
+
+class _Trial:
+    """One anonymous file per training attempt, never part of the durable store.
+
+    Backward writes decoder blocks from last to first. Promotion consumes them
+    in reverse order, so we can truncate the file before writing each durable
+    copy. A process exit releases even interrupted or unreachable trials.
+    """
+
+    def __init__(self, root):
+        self.file = TemporaryFile(dir=root)
+        self.blocks = {}
+        self.size = 0
+        self.touched = time.monotonic()
+
+    def append(self, index, digest, data):
+        if index in self.blocks or self.blocks and index >= next(reversed(self.blocks)):
+            raise ValueError("invalid candidate block order")
+        self.file.seek(self.size)
+        try:
+            self.file.write(data)
+            self.file.flush()
+        except OSError:
+            self.file.truncate(self.size)
+            raise
+        self.blocks[index] = (digest, self.size, len(data))
+        self.size += len(data)
+        self.touched = time.monotonic()
+
+    def read(self, index, digest):
+        if index not in self.blocks or self.blocks[index][0] != digest:
+            raise ValueError("missing candidate block")
+        _, start, size = self.blocks[index]
+        self.file.seek(start)
+        data = self.file.read(size)
+        if len(data) != size or content(data) != digest:
+            raise ValueError("candidate hash mismatch")
+        self.touched = time.monotonic()
+        return data
+
+    def pop(self, index):
+        if index != next(reversed(self.blocks)):
+            raise ValueError("invalid promotion order")
+        _, start, size = self.blocks[index]
+        self.file.truncate(start)
+        del self.blocks[index]
+        self.size = start
+        return size
 
 
 def content(data):
@@ -100,15 +155,66 @@ class Worker:
         if self.root.is_symlink() or not self.root.is_dir():
             raise ValueError("invalid worker store")
         self.budget = budget
-        self.disk_budget = disk_budget if disk_budget is not None else max(64*MIB, 16*budget)
+        self.disk_budget = disk_budget if disk_budget is not None else GIB
+        if type(self.disk_budget) is not int or self.disk_budget < 1:
+            raise ValueError("invalid shard storage budget")
         self.used = sum(f.stat().st_size for f in self.root.glob("*/*.safetensors"))
         self.tape_budget = tape_budget
         self.training = allow_training
         self.allowed = None if allowed is None else frozenset(allowed)
         self.cache = OrderedDict()
         self.tapes = {}
+        self.trials = {}
+        self.reclaimed_bytes = self.reclaimed_shards = 0
+        self._blocked_at = 0
+        self._blocked_trial = None
         self.current_bytes = 0
         self.lock = threading.RLock()
+
+    @property
+    def storage_blocked(self):
+        with self.lock:
+            # Even an otherwise idle worker can outlive a disconnected learner.
+            self._purge()
+            return self.used >= self.disk_budget or self._blocked_at > self.disk_budget
+
+    def set_disk_budget(self, value, *, restore=False):
+        with self.lock:
+            if type(value) is not int or value < 1 or not restore and value < self.used:
+                raise ValueError("Disk limit must cover the stored weights.")
+            if value > self.disk_budget:
+                self._blocked_at = 0
+            self.disk_budget = value
+
+    def _reserve(self, size, trial=None):
+        if self.used + size > self.disk_budget:
+            self._blocked_at = self.used + size
+            self._blocked_trial = trial
+            raise StorageFull("shard storage budget exhausted")
+
+    def _stage(self, owner, step, index, data):
+        key = owner, step
+        self._reserve(len(data), key)
+        if key not in self.trials:
+            if len(self.trials) >= MAX_TRIALS:
+                raise ValueError("too many pending training attempts")
+            self.trials[key] = _Trial(self.root)
+        digest = content(data)
+        self.trials[key].append(index, digest, data)
+        self.used += len(data)
+        return digest
+
+    def _discard(self, key):
+        trial = self.trials.pop(key, None)
+        if trial is not None:
+            trial.file.close()
+            self.used -= trial.size
+            # This attempt would need its own scratch space again on retry.
+            # A different reader releasing space, however, can make it fit.
+            if self._blocked_at and self._blocked_trial != key:
+                self._blocked_at = max(0, self._blocked_at - trial.size)
+            self.reclaimed_bytes += trial.size
+            self.reclaimed_shards += len(trial.blocks)
 
     def _path(self, owner, digest):
         if not _id(owner) or not _id(digest):
@@ -128,8 +234,7 @@ class Worker:
             if not path.is_file() or file_sha256(path) != digest[7:]:
                 raise ValueError("existing shard is damaged")
             return digest
-        if self.used + len(data) > self.disk_budget:
-            raise ValueError("shard storage budget exhausted")
+        self._reserve(len(data))
         path.parent.mkdir(mode=0o700, exist_ok=True)
         with NamedTemporaryFile(dir=path.parent, delete=False) as out:
             try:
@@ -179,6 +284,9 @@ class Worker:
         for key in list(self.tapes):
             if now - self.tapes[key][0] > MAX_TAPE_AGE:
                 del self.tapes[key]
+        for key, trial in list(self.trials.items()):
+            if now - trial.touched > MAX_TAPE_AGE:
+                self._discard(key)
 
     def handle(self, agent, op, meta, data=b""):
         if not _id(agent) or self.allowed is not None and agent not in self.allowed:
@@ -195,6 +303,7 @@ class Worker:
                         self.current_bytes -= self.cache.pop(key)[2]
                 return {}, b""
             if op == "forget":
+                self._discard((agent, meta["step"]))
                 for key in list(self.tapes):
                     if key[:2] == (agent, meta["step"]):
                         del self.tapes[key]
@@ -206,14 +315,31 @@ class Worker:
             size = weight_bytes(config, index)
             if size > self.budget or size + 4096 > MAX_PACKET:
                 raise ValueError("stage exceeds weight or transport budget")
-            if op == "read":
+            trial_step = meta.get("trial")
+            if trial_step is not None:
+                if not self.training or not _id(trial_step) or op not in ("read", "forward", "promote"):
+                    raise ValueError("invalid candidate request")
+                trial = self.trials.get((agent, trial_step))
+                if trial is None:
+                    raise ValueError("unknown training attempt")
+                block = trial.read(index, digest)
+                if op == "read":
+                    return dict(digest=digest), block
+                if op == "promote":
+                    self.used -= trial.pop(index)
+                    return dict(digest=self._store(agent, block)), b""
+                if meta.get("step") is not None:
+                    raise ValueError("cannot train a candidate")
+                layer = Stage(config, index, block)
+            elif op == "read":
                 return dict(digest=digest), self.read(agent, digest)
-            if op == "put":
-                if not size <= len(data) <= size+4096 or content(data) != digest:
-                    raise ValueError("invalid stage bytes")
-                Stage(config, index, data)
-                self._store(agent, data)
-            layer = self._load(agent, digest, config, index)
+            else:
+                if op == "put":
+                    if not size <= len(data) <= size+4096 or content(data) != digest:
+                        raise ValueError("invalid stage bytes")
+                    Stage(config, index, data)
+                    self._store(agent, data)
+                layer = self._load(agent, digest, config, index)
             if op in ("put", "check"):
                 return dict(digest=digest), b""
             if index == 0:
@@ -241,5 +367,10 @@ class Worker:
             # Recompute this block to avoid keeping every intermediate activation alive.
             candidate = deepcopy(layer)
             candidate(x).backward(gradient)
-            new = self._store(agent, updated(candidate, meta["lr"]))
+            data = updated(candidate, meta["lr"])
+            if meta.get("stage") is True:
+                new = self._stage(agent, step, index, data)
+                return dict(digest=new, parent=digest, staged=True), encode(x.grad)
+            # An older learner cannot promote scratch files before signing.
+            new = self._store(agent, data)
             return dict(digest=new, parent=digest), encode(x.grad)

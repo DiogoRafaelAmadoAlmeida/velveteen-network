@@ -58,12 +58,14 @@ details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px
 .machine span { padding: 3px 9px; border-radius: 6px; color: #45389a; background: #eeebfc }
 .machine span.replicas { background: #e4f4ef; color: var(--mint) }
 .hash { font: 12px/1.6 ui-monospace, monospace; overflow-wrap: anywhere }
-#warning, #progress:not(:empty) { overflow-wrap: anywhere; padding: 11px 14px; border-radius: 10px; margin-top: 10px; background: #e4f4ef; color: var(--mint) }
-#warning { background: #fcece1; color: #873e19; margin-bottom: 16px }
+#warning, #disk-warning, #progress:not(:empty) { overflow-wrap: anywhere; padding: 11px 14px; border-radius: 10px; margin-top: 10px; background: #e4f4ef; color: var(--mint) }
+#warning, #disk-warning, #progress.blocked { background: #fcece1; color: #873e19 }
+#warning, #disk-warning { margin-bottom: 16px }
+#disk-warning button { color: inherit; border-color: #dbbda9; padding: 6px 12px }
 .grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(335px, 1fr); gap: 18px; margin-top: 18px }
-.conversation { display: flex; flex-direction: column }
+.conversation { display: flex; flex-direction: column; align-self: start }
 #chat {
-  flex: 1 1 180px; min-height: 165px; margin: 17px 0; overflow: auto; overflow-wrap: anywhere;
+  flex: 1 1 clamp(200px, 32vh, 360px); min-height: 165px; max-height: 52vh; margin: 17px 0; overflow: auto; overflow-wrap: anywhere;
   border-block: 1px solid var(--line);
 }
 #empty { display: grid; place-content: center; justify-items: center; height: 100%; text-align: center; font-size: 14px }
@@ -76,13 +78,26 @@ details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px
 #composer { color: #514887 }
 #composer label { font-weight: 700 }
 textarea { display: block; font-size: 15px; width: 100%; margin: 10px 0; resize: vertical; color: #272946 }
+#prompt-help { font-size: 12px; color: var(--muted) }
+#chat-status:empty { display: none }
 #chat-status { color: var(--mint) }
+#send { margin-left: auto }
 aside section + section { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px }
-aside button, #allowance { margin-top: 12px }
+aside button, .limit { margin-top: 12px }
 aside > section > button { min-width: 114px }
-#allowance label { font-weight: 600; font-size: 13px }
-#allowance button { margin: 0 }
-#allowance .actions { margin-top: 6px; gap: 8px }
+.limit .row { font-size: 13px; font-weight: 620; font-variant-numeric: tabular-nums; gap: 2px 8px }
+.limit span { color: var(--muted); font-weight: 550 }
+.limit button { margin: 0 }
+.limit .actions { margin-top: 6px; gap: 8px; flex-wrap: wrap }
+.limit select { min-width: 110px }
+.limit .maximum { font-weight: 600; font-variant-numeric: tabular-nums }
+.limit .maximum + p { margin-top: 2px }
+.limit meter { display: block; width: 100%; height: 14px; margin: 2px 0; accent-color: var(--violet) }
+.limit meter::-webkit-meter-bar { background: #edeef6; border: 0 }
+.limit meter::-webkit-meter-optimum-value { background: var(--violet) }
+.limit meter.blocked::-webkit-meter-optimum-value { background: #b15d25 }
+.limit meter::-moz-meter-bar { background: var(--violet) }
+.limit meter.blocked::-moz-meter-bar { background: #b15d25 }
 select { flex: 1; min-width: 0 }
 .usage { margin: 14px 0; font-variant-numeric: tabular-nums }
 .usage div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 3px 0 }

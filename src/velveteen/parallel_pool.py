@@ -10,8 +10,9 @@ import time
 from .checkpoint_sync import _durable_json
 from .generations import _id
 from .model_parallel import FAULT
+from .parallel_capacity import choices, memory_max_mib, storage_max_gib
 from .parallel_learning import train
-from .parallel_worker import MIB, content
+from .parallel_worker import GIB, MIB, StorageFull, content
 from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank
 from .shared_model import SharedPipeline
 
@@ -22,8 +23,8 @@ class Pool:
         self.worker = worker
         self.root = Path(root) / "shared-v2"
         self.settings = self.root / "resources.json"
-        if self.settings.is_file():
-            self._budget(json.loads(self.settings.read_bytes())["mib"])
+        self._storage_change = Event()
+        self._restore_limits()
         self.pipe = SharedPipeline(self.root / "model", identity, worker, seed, evaluation, copies)
         self.wire = None
         self.stop, self.cancel = Event(), Event()
@@ -57,6 +58,11 @@ class Pool:
 
     def _snapshot(self):
         description = self.pipe.describe()
+        # A legacy workspace can have a few KiB left but no room for even its
+        # smallest assigned stage. Recompute this lower bound on each placement.
+        self._smallest_assignment = min(
+            (size for size, hosts in zip(description["weights"], description["placements"], strict=True)
+             if self.pipe.owner in hosts), default=0)
         self.model = {k: description[k] for k in (
             "model_id", "revision", "generation", "layers", "weight_bytes", "capacity_bytes",
             "replica_bytes", "assigned_bytes", "placements", "growth_peak")}
@@ -83,14 +89,71 @@ class Pool:
         self.wire = wire
         self.pipe.wire = self
 
-    def _budget(self, mib):
-        if type(mib) is not int or mib not in (64, 128, 256, 512, 1024, 2048, 4096):
-            raise ValueError("Select a supported weight budget.")
+    def _restore_limits(self):
+        if self.settings.is_symlink() or self.settings.exists() and not self.settings.is_file():
+            raise ValueError("Unsafe resource settings file.")
+        if not self.settings.exists():
+            # Keep the worker's original startup allowances, including custom CLI sizes.
+            return
+        limits = json.loads(self.settings.read_bytes())
+        if (not isinstance(limits, dict) or not limits or limits.keys() - {"mib", "disk_bytes"}
+                or "mib" in limits and (type(limits["mib"]) is not int or limits["mib"] <= 0)):
+            raise ValueError("Invalid resource settings.")
+        memory = limits["mib"] * MIB if "mib" in limits else self.worker.budget
+        # Only v0.1.6 and earlier stored RAM alone. Reconstruct the old allowance
+        # once and save exact bytes with the next edit, even for small workspaces.
+        disk = limits["disk_bytes"] if "disk_bytes" in limits else max(GIB, 2 * memory)
+        if type(disk) is not int or disk <= 0:
+            raise ValueError("Invalid shard storage limit.")
+        self.worker.set_disk_budget(disk, restore=True)
+        self.worker.budget = memory
+
+    def _save_limits(self, memory, disk):
+        # The worker lock serializes settings writes with shard accounting.
+        # Persist before changing either live limit or evicting cached weights.
+        limits = {"disk_bytes": disk}
+        if memory % MIB == 0:
+            limits["mib"] = memory // MIB
+        if self.settings.is_symlink() or self.settings.with_suffix(".tmp").is_symlink():
+            raise ValueError("Unsafe resource settings file.")
+        try:
+            _durable_json(self.settings, limits)
+        except OSError:
+            raise ValueError("Could not save resource settings. Check free disk space and permissions.") from None
+
+    def _memory(self, mib):
+        maximum = memory_max_mib()
+        if not maximum:
+            raise ValueError("Could not determine this computer’s RAM capacity.")
+        if type(mib) is not int or not 0 < mib <= maximum:
+            raise ValueError(f"Choose a whole number of MiB from 1 to {maximum} for cached weights.")
         with self.worker.lock:
+            self._save_limits(mib * MIB, self.worker.disk_budget)
             self.worker.budget = mib * MIB
-            self.worker.disk_budget = max(1024*MIB, self.worker.budget * 2)
             while self.worker.current_bytes > self.worker.budget:
                 self.worker.current_bytes -= self.worker.cache.popitem(last=False)[1][2]
+
+    def _storage(self, gib):
+        with self.worker.lock:
+            # Available space can change between displaying and saving a choice.
+            maximum = storage_max_gib(self.worker.root, self.worker.used)
+            if not maximum:
+                raise ValueError("Cannot confirm at least 1 GiB of disk capacity for weights.")
+            if type(gib) is not int or not 0 < gib <= maximum:
+                raise ValueError(f"Choose a whole number of GiB from 1 to {maximum} for disk storage.")
+            disk = gib * GIB
+            if disk < self.worker.used:
+                raise ValueError("Choose a disk limit that fits the weights already stored on this computer.")
+            if disk < self.worker.disk_budget and self.job["status"] in ("running", "stopping"):
+                raise ValueError("Stop local training before reducing disk storage.")
+            self._save_limits(self.worker.budget, disk)
+            self.worker.set_disk_budget(disk)
+        self._storage_change.set()
+
+    def _storage_blocked(self):
+        with self.worker.lock:
+            return (self.worker.storage_blocked
+                    or self.worker.disk_budget - self.worker.used < self._smallest_assignment)
 
     def _hello(self):
         row = dict(genesis=self.pipe.space, tip=self.pipe.tip, budget=self.worker.budget,
@@ -118,11 +181,21 @@ class Pool:
         peers = self.members()
         current = set(peers) | {self.pipe.owner}
         placed = set(self.model["assigned_bytes"]) == current and self.pipe.ready
+        ram = memory_max_mib()
+        with self.worker.lock:
+            blocked = self._storage_blocked()
+            used, storage, memory = self.worker.used, self.worker.disk_budget, self.worker.budget
+            disk = storage_max_gib(self.worker.root, used)
         return dict(agent=self.pipe.owner, model=self.model, activity=self.activity,
                     network_generation=self._progress[0],
-                    warning=self.warning or self.network_error, budget=self.worker.budget,
-                    resident=self.worker.current_bytes, storage=self.worker.used,
-                    storage_limit=self.worker.disk_budget, job=self.job,
+                    warning=self.warning or self.network_error, budget=memory,
+                    resident=self.worker.current_bytes, storage=used,
+                    storage_limit=storage, job=self.job,
+                    memory_max_mib=ram, storage_max_gib=disk,
+                    memory_choices_mib=choices(ram, 64, memory // MIB),
+                    storage_choices_gib=choices(disk, 1, storage // GIB),
+                    storage_blocked=blocked, reclaimed_bytes=self.worker.reclaimed_bytes,
+                    reclaimed_shards=self.worker.reclaimed_shards,
                     connected=self.wire is not None and not self.stop.is_set(), peers=len(current),
                     readers=sum(p["reader"] for p in peers.values()) + int(self.job["status"] == "running"),
                     backed_up=placed and len(current) > 1 and self.pipe.backed_up,
@@ -324,6 +397,19 @@ class Pool:
             return result
 
     def _learn(self, job_id):
+        def wait_for_storage():
+            if not self._storage_blocked():
+                return
+            self.job = dict(self.job, progress={"status": "storage"})
+            while not self.cancel.is_set() and self._storage_blocked():
+                # Raising the local limit or pressing Stop wakes immediately.
+                # A peer's temporary reservations can also expire independently.
+                self._storage_change.wait(2)
+                self._storage_change.clear()
+            if self.cancel.is_set():
+                raise InterruptedError("training stopped")
+            self.job = dict(self.job, progress={})
+
         def report(event):
             self.job = dict(self.job, progress=event)
             if event.get("status") == "training" and event.get("book_id"):
@@ -331,13 +417,16 @@ class Pool:
             if event.get("status") == "completed":
                 with self.pipe.lock:
                     self._snapshot()
+                wait_for_storage()
             if event.get("status") == "training":
                 with self.pipe.lock:
                     self._sync()
+                wait_for_storage()
 
         status = "cancelled"
         while not self.cancel.is_set():
             try:
+                wait_for_storage()
                 train(self.pipe, self.identity, self.evaluation, discover_books=True, steps=0,
                       cancel=self.cancel, report=report)
                 status = "completed"
@@ -345,6 +434,8 @@ class Pool:
             except InterruptedError:
                 break
             except FAULT:
+                if self._storage_blocked():
+                    continue
                 self.warning = "Learning paused. Retrying with the available computers and saved layers."
                 self.cancel.wait(5)
             except Exception:
@@ -359,7 +450,13 @@ class Pool:
                 raise ValueError("No matching training job.")
             self.job = dict(self.job, status="stopping")
             self.cancel.set()
+            self._storage_change.set()
             return {"status": "stopping"}
+        if path == "/api/pool/storage":
+            # An increase must remain possible while the model is busy. The
+            # worker lock protects the reservation check and both settings.
+            self._storage(body.get("storage_gib"))
+            return self.status()
         if not self.operation.acquire(blocking=path == "/api/chat"):
             raise ValueError("The distributed model is synchronizing. Please try again.")
         try:
@@ -377,7 +474,14 @@ class Pool:
                 raise ValueError("Generate between 1 and 64 tokens.")
             self.activity = "Checking the latest shared model"
             with self.pipe.lock:
-                self._latest()
+                try:
+                    self._latest()
+                except (StorageFull, RuntimeError):
+                    # Holochain peers return a generic rejection when a write
+                    # fails. Only try the selected revision, and still require
+                    # a usable, verified copy of every layer during inference.
+                    self.warning = "Could not finish synchronization. Using the last verified model."
+                    self._snapshot()
                 self.activity = "Generating a reply"
                 text = self.pipe.generate(prompt, count, cancel=self.stop)
                 return dict(text=text, revision=self.pipe.tip, generation=self.model["generation"],
@@ -389,15 +493,21 @@ class Pool:
             raise ValueError("Stop local training before changing this setting.")
         elif path == "/api/pool/memory":
             with self.pipe.lock:
-                self._budget(body.get("memory_mib"))
-                _durable_json(self.settings, {"mib": body["memory_mib"]})
-                self._latest()
+                self._memory(body.get("memory_mib"))
+                try:
+                    self._latest()
+                except FAULT:
+                    # The setting is already durable. A smaller cache can leave
+                    # the current peers unable to place all layers immediately.
+                    self.warning = "RAM limit saved. Waiting to synchronize the shared model."
+                    self._snapshot()
         elif path == "/api/training":
             if (body.get("confirm_train") is not True or body.get("confirm_internet") is not True
                     or not self.worker.training):
                 raise ValueError("Training requires consent to book downloads and shared learning.")
-            self.cancel = Event()
-            self.job = dict(status="running", id=secrets.token_hex(12))
+            with self.worker.lock:
+                self.cancel = Event()
+                self.job = dict(status="running", id=secrets.token_hex(12))
             self.training_thread = Thread(target=self._learn, args=(self.job["id"],), daemon=True)
             self.training_thread.start()
             return self.job
@@ -408,5 +518,6 @@ class Pool:
     def close(self):
         self.stop.set()
         self.cancel.set()
+        self._storage_change.set()
         if self.training_thread:
             self.training_thread.join(timeout=5)

@@ -10,6 +10,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from .checkpoint_sync import _durable_json
 from .config import ModelConfig
 from .generations import _id
 from .holochain_bridge import HolochainClient
@@ -17,7 +18,7 @@ from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .model_parallel import FAULT, Pipeline
 from .parallel_learning import train
 from .parallel_wire import Wire
-from .parallel_worker import MIB, Worker
+from .parallel_worker import GIB, MIB, Worker
 from .peer_transport import PROFILE_LIFETIME_SECONDS, peer_registration_status, register_peer_identity
 from .tokenizer import ByteBPETokenizer
 
@@ -35,6 +36,8 @@ def add_parser(commands):
         action.add_argument("--root", required=True, type=Path, help="private pipeline workspace")
         action.add_argument("--identity", required=True, type=Path, help="existing private Ed25519 key")
         action.add_argument("--memory-mib", type=int, default=64, help="resident weight budget in MiB (default 64)")
+        action.add_argument("--storage-gib", type=int,
+                            help="shard storage in GiB (new stores default to 1, saved desktop limits take precedence)")
         action.add_argument("--allow-training", action="store_true", help="allow this computer to train layers")
         action.add_argument("--admin-url", help="local Holochain admin address")
         action.add_argument("--app-url", help="local synchronization hApp address")
@@ -83,6 +86,8 @@ def _validate(args, parser):
                     or url.netloc.lower() not in {f"{host}:{url.port}" for host in ("127.0.0.1", "localhost", "[::1]")}
                     or url.path not in ("", "/") or url.query or url.fragment):
                 parser.error("use loopback Holochain addresses with an explicit port")
+    if args.storage_gib is not None and not 1 <= args.storage_gib <= 2**20:
+        parser.error("use a positive --storage-gib of at most 1 PiB")
     if args.root.is_symlink() or args.memory_mib < 1:
         parser.error("use a private directory and a positive --memory-mib")
     if action == "worker":
@@ -216,7 +221,29 @@ def execute(args, parser):
     allowed = None if desktop else (args.owner if serving else [owner])
     args.root.mkdir(mode=0o700, parents=True, exist_ok=True)
     store = args.root / "shared-v2" if desktop else args.root
-    worker = Worker(store / "shards", args.memory_mib * MIB, allow_training=args.allow_training, allowed=allowed)
+    shards = store / "shards"
+    # CLI workspaces predating separate limits may have a nondefault allowance.
+    # Pin a fresh store's default so a later RAM edit cannot change disk space.
+    disk = args.storage_gib * GIB if args.storage_gib is not None else None
+    settings = store / "storage-limit.json"
+    if store.is_symlink() or settings.is_symlink() or settings.with_suffix(".tmp").is_symlink():
+        parser.error("unsafe storage limit")
+    if disk is None:
+        if settings.exists():
+            limits = json.loads(settings.read_bytes())
+            if not isinstance(limits, dict) or set(limits) != {"disk_bytes"}:
+                parser.error("invalid shard storage limit")
+            disk = limits["disk_bytes"]
+        else:
+            disk = max(64 * MIB, 16 * args.memory_mib * MIB) if shards.is_dir() else GIB
+    if type(disk) is not int or not 0 < disk <= 2**50:
+        parser.error("invalid shard storage limit")
+    worker = Worker(shards, args.memory_mib * MIB, allow_training=args.allow_training,
+                    allowed=allowed, disk_budget=disk)
+    if args.storage_gib is not None and disk < worker.used and not (desktop and (store / "resources.json").exists()):
+        parser.error("choose a disk limit that fits the existing weights")
+    if not settings.exists() or args.storage_gib is not None:
+        _durable_json(settings, {"disk_bytes": disk})
     stop = threading.Event()
 
     def interrupt(*_):

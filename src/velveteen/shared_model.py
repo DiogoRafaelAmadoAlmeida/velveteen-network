@@ -79,16 +79,18 @@ class SharedPipeline(Pipeline):
         return self.journal.read(tip)
 
     def serve(self, agent, op, meta, payload):
-        if op not in {"capacity", "forget", "put", "check", "read", "stored", "backup", "forward", "backward"}:
+        if op not in {"capacity", "forget", "put", "check", "read", "stored", "backup", "forward", "backward",
+                      "promote"}:
             raise ValueError("unknown shared operation")
         if op not in {"capacity", "forget"}:
             cfg = checked_config(meta["config"])
             if cfg.n_layers < self.base.n_layers or replace(cfg, n_layers=self.base.n_layers) != self.base:
                 raise ValueError("incompatible decoder")
-        if meta.get("step") is not None:
-            if not _id(meta["step"]):
-                raise ValueError("invalid learner step")
-            meta = dict(meta, step=en.digest([agent, meta["step"]]))
+        for field in ("step", "trial"):
+            if meta.get(field) is not None:
+                if not _id(meta[field]):
+                    raise ValueError("invalid learner step")
+                meta = {**meta, field: en.digest([agent, meta[field]])}
         if op == "stored":
             # Hash the disk file without loading it into the resident weight cache.
             digest = meta["digest"]
@@ -123,6 +125,8 @@ class SharedPipeline(Pipeline):
         return super()._read(index, digest, list(hosts) + sorted(self.capacities))
 
     def _local(self, state):
+        if "_head" in state:
+            return state["_head"]
         digest = state["digests"][0]
         if self.owner in state["placements"][0] and self.worker._path(self.space, digest).is_file():
             with self.worker.lock:
@@ -220,7 +224,8 @@ class SharedPipeline(Pipeline):
             head = self._local(state)
             hidden = [head.embed(ids) for ids, _ in group]
             for i in range(1, cfg.n_layers + 1):
-                data = self._read(i, state["digests"][i], state["placements"][i])
+                data = (self._trial_block(state, i) if "_trial" in state else
+                        self._read(i, state["digests"][i], state["placements"][i]))
                 block = Stage(cfg, i, data)
                 for j, x in enumerate(hidden):
                     hidden[j] = block(x)

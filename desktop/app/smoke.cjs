@@ -36,10 +36,35 @@ async function verifyPage() {
   }
   get("prompt").value = "Once upon a time";
   get("prompt").dispatchEvent(new Event("input", { bubbles: true }));
-  get("composer").requestSubmit();
+  const enter = shiftKey => get("prompt").dispatchEvent(new KeyboardEvent("keydown", {
+    key: "Enter", shiftKey, bubbles: true, cancelable: true,
+  }));
+  if (!enter(true) || get("send").disabled || enter(false)) throw new Error("Chat keyboard shortcuts failed");
   await waitFor(() => document.querySelector(".message.answer .revision")?.title === pool.model.revision &&
     document.querySelector(".message.answer p")?.textContent.trim(), "No answer from the shared model");
   if ((await api("training")).job.status !== "idle") throw new Error("Unexpected learning during chat");
+  // Change each cap through the installed UI and verify the other cap and
+  // the saved weights stay untouched. This profile is disposable.
+  const mib = 1024 ** 2;
+  const disk = pool.storage_choices_gib.find(n => n > 1);
+  if (!disk) throw new Error("Need at least 2 GiB of disk for the isolated limits test");
+  if (![...get("memory").options].some(o => Number(o.value) === pool.memory_max_mib) ||
+      ![...get("disk").options].some(o => Number(o.value) === disk)) {
+    throw new Error("Missing hardware choices in the installed dashboard");
+  }
+  for (const [select, form, value, ram] of [["disk", "disk-allowance", String(disk), 64],
+                                            ["memory", "allowance", "128", 128]]) {
+    await waitFor(() => !get(select).disabled, "Resource control unavailable");
+    get(select).value = value;
+    get(select).dispatchEvent(new Event("change", { bubbles: true }));
+    get(form).requestSubmit();
+    await waitFor(async () => {
+      const state = await api("pool");
+      return state.budget === ram * mib && state.storage_limit === disk * 1024 * mib &&
+        state.storage === pool.storage && state.model.revision === pool.model.revision &&
+        state.job.status === "idle" && !state.storage_blocked && !get(select).disabled;
+    }, "Independent disk or RAM setting failed");
+  }
   // Exercise explicit reader consent, a verified live book download and Stop.
   await waitFor(() => !get("train").disabled, "Reader did not become available");
   get("train").click();

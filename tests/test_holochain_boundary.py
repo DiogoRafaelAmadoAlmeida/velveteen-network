@@ -16,6 +16,7 @@ CLIENT = ROOT / "holochain/client"
 ALLOWED = {
     "server.py": {"socket", "http.server", "subprocess"},
     "training.py": {"subprocess"},
+    "parallel_capacity.py": {"subprocess"},  # Only the read-only macOS hardware query below.
     "holochain_bridge.py": {"subprocess"},
     "language_data.py": {"http.client", "socket", "urllib.error", "urllib.request"},
 }
@@ -51,6 +52,11 @@ def violations(source, relative):
                 yield fn
             if fn.startswith("subprocess."):
                 cmd = node.args[0] if node.args else None
+                if (relative == "parallel_capacity.py" and fn == "subprocess.check_output"
+                        and len(node.args) == 1
+                        and ast.unparse(cmd) == "['/usr/sbin/sysctl', '-n', 'hw.memsize']"
+                        and {kw.arg for kw in node.keywords} <= {"stderr", "timeout"}):
+                    continue
                 if not isinstance(cmd, ast.List) or not cmd.elts or ast.unparse(cmd.elts[0]) not in {
                     "server.py": {"hc", "'ps'"}, "holochain_bridge.py": {"'node'"},
                     "training.py": {"'ps'"},
@@ -82,6 +88,16 @@ def test_application_imports_and_shell_commands():
 ])
 def test_tripwire_rejects_alternate_peer_paths_without_opening_them(snippet):
     assert list(violations(snippet, "parallel_transfer.py"))
+
+
+@pytest.mark.parametrize("snippet", [
+    "subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.memsize'])",
+    "subprocess.check_output(['/usr/sbin/sysctl', '-n', field])",
+    "subprocess.check_output(['/usr/sbin/sysctl', '-n', 'hw.memsize'], shell=True)",
+    "subprocess.check_output(['curl', endpoint])",
+])
+def test_hardware_reader_allows_only_the_fixed_memory_query(snippet):
+    assert list(violations(snippet, "parallel_capacity.py"))
 
 
 def test_dashboard_stays_on_loopback_and_rejects_remote_origins(tmp_path, monkeypatch):

@@ -1,6 +1,6 @@
 # One Velveteen model across computers
 
-In v0.1.6-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.7-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
@@ -36,7 +36,8 @@ A new peak in the number of eligible computers can add one trainable layer per a
 ### Memory and availability
 
 - **Unique weights** counts each layer once. **Replicas** counts extra resident assignments. **Weight capacity** is the sum of participating computers’ declared weight allowances. A complete layer has to fit on at least one device. The model cannot use every byte of combined RAM.
-- The memory selector limits resident cached weights. Temporary layers, transfer buffers, activations, gradients, runtime and operating system memory are additional. Slow connections can delay every generated token.
+- **Cached weights in RAM** limits resident weights up to the detected capacity on this computer. Temporary layers, transfer buffers, activations, gradients, runtime and operating system memory are additional. Slow connections can delay every generated token.
+- **Weights on disk** independently limits saved shards, replicas, backups and temporary training weights. Its maximum includes space already used by the weights plus whole GiB available to the app on the model’s drive. Leave space for books, signed records, Holochain and other applications. Both settings persist across restarts.
 - With two computers the app distributes primary stages and saves the other copy on disk. With three or more it tries two resident copies per stage. When those do not fit, it uses cold disk backups. A verified disk copy can become active on reassignment. Storage limits and unavailable layers can pause progress. History is never silently deleted to reclaim space.
 - The model can exceed one computer’s weight cache. Losing an arbitrary number of participants may leave too little capacity or no accessible copy of a particular layer. Reconnect a holder or supply sufficient capacity. A profile alone cannot recover lost weights.
 
@@ -45,6 +46,8 @@ A new peak in the number of eligible computers can add one trainable layer per a
 The [pool](src/velveteen/parallel_pool.py) exchanges authenticated presence messages and signed revisions. A computer can contribute without contacting a coordinator or publishing all weights to the DHT. Placement changes are local and do not create learning events. Holochain discovery is eventually consistent. Computers can temporarily disagree on who is online.
 
 The [learning loop](src/velveteen/parallel_learning.py) samples a next-token window from an eligible book. The forward pass leaves temporary activations on assigned workers. The backward pass retraces the route and computes an immutable SGD candidate. Each attempt checks all held-out tokens before and after the step. An improvement of at least 0.000001 in mean cross-entropy, complete layers and any required backups are needed before signing. An interrupted or rejected attempt cannot switch part of a model.
+
+Updated readers ask each worker to stage new blocks in temporary storage during evaluation. Workers discard rejected blocks, including those computed for someone else. The dashboard’s **Freed since launch** counter tracks released temporary data on this computer. A lost connection can delay cleanup until the attempt expires. Older participants can still save candidates permanently. Every existing shard is preserved on upgrade because an unreferenced file may be another participant’s only backup.
 
 The [portable journal](src/velveteen/shared_history.py) starts at a common fingerprint of the original architecture, tokenizer, exact seed layers and evaluation set. Each accepted training or growth event links to its parent, with a signature from the participant that produced it. The [local selection](src/velveteen/shared_model.py) verifies the chain, every candidate layer and the held-out score before serving an incoming learned model. No other computer grants an approval. A signature does not establish model quality or exclude malicious computation.
 
@@ -72,6 +75,6 @@ velveteen parallel run --root work/distributed-demo/model --identity work/distri
 
 For a new randomly initialized model, use a different root and `--tokenizer` with a verified tokenizer JSON file, plus `--layers`, `--width`, `--heads` and `--context`. Training requires `--allow-training --confirm-public-data --steps 1 --evaluation DIR` and either `--dataset DIR` for permitted public plain text or `--discover-books`. Zero steps means continuous training until interrupted. Omitting `--steps` keeps training off.
 
-The separate `parallel worker` command requires a trusted `--owner` identity. Both connected source commands require their own local synchronization hApp, `--admin-url`, `--app-url`, `--app-token-file` and `--confirm-network`. A connected prompt also requires `--confirm-public-data`. Use matching isolated network seeds. The desktop provisions its own synchronization hApp automatically. Do not repurpose the existing transfer pilot. Use `--memory-mib` to set the weight allowance and `--copies` to choose automatic placement (0) or an explicit count. Source runs use `--progressive` to enable automatic growth at placement checks.
+The separate `parallel worker` command requires a trusted `--owner` identity. Both connected source commands require their own local synchronization hApp, `--admin-url`, `--app-url`, `--app-token-file` and `--confirm-network`. A connected prompt also requires `--confirm-public-data`. Use matching isolated network seeds. The desktop provisions its own synchronization hApp automatically. Do not repurpose the existing transfer pilot. Use `--memory-mib` for cached weights, `--storage-gib` for disk (1 GiB by default in a new workspace) and `--copies` to choose automatic placement (0) or an explicit count. Source runs use `--progressive` to enable automatic growth at placement checks.
 
 See the [placement and signed journal](src/velveteen/model_parallel.py), [stage format](src/velveteen/parallel_layers.py), [worker](src/velveteen/parallel_worker.py), [Holochain transport](src/velveteen/parallel_wire.py), [desktop participation](src/velveteen/parallel_pool.py) and [private native drill](scripts/ci/run_model_parallel.py).

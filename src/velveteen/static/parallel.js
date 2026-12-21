@@ -11,6 +11,7 @@ function make(name, value) {
   return item;
 }
 const MiB = 1024 * 1024;
+const GiB = 1024 * MiB;
 function size(bytes) {
   if (!bytes) return "0 B";
   if (bytes < MiB) return (bytes / 1024).toFixed(1) + " KiB";
@@ -24,7 +25,8 @@ async function json(response) {
   return value;
 }
 
-let current, busy = "", error = "", mapKey = "", selected = false, stopping = false;
+let current, busy = "", error = "", mapKey = "", stopping = false;
+let selectedMemory = null, selectedDisk = null;
 let latest = 0, unavailable = false;
 async function refresh() {
   // A poll started before a change must not overwrite the new state.
@@ -95,6 +97,7 @@ function progress(job) {
   if (job.status === "stopping" || stopping) return "Stopping after the current operation…";
   if (job.status !== "running") return "";
   const p = job.progress || {};
+  if (p.status === "storage") return "Waiting for space to save the next update.";
   if (p.status === "evaluating") return "Checking held-out text " + p.phase + " the update · " + p.window + " of " + p.windows;
   if (p.status === "training") return "Learning from " + p.title;
   if (p.status === "completed") return p.accepted ? "Saved the improvement." : "Kept the previous model.";
@@ -115,11 +118,84 @@ function controls() {
   $("refresh").disabled = locked;
   $("send").disabled = locked || !$("prompt").value.trim();
   $("memory").disabled = locked || training;
-  $("apply").disabled = locked || training || Number($("memory").value) * MiB === current?.budget;
-  write("allowance-detail", training ? "Stop training on this computer to change the memory limit." :
+  $("apply").disabled = locked || training || selectedMemory === null;
+  write("allowance-detail", training ? "Stop training on this computer to change the RAM limit." :
     "This limit covers cached weights. Computation needs additional RAM.");
+  $("disk").disabled = locked;
+  $("review-disk").disabled = locked;
+  $("apply-disk").disabled = locked || selectedDisk === null;
   write("activity", busy || current?.activity || "");
   write("chat-status", busy === "Generating a reply…" ? busy : "");
+  show("prompt-help", busy !== "Generating a reply…");
+}
+function limitSize(bytes) {
+  // Keep the exact selectable amount for machines with a non-integral number of GiB.
+  return bytes % GiB ? bytes / MiB + " MiB" : bytes / GiB + " GiB";
+}
+function usage(id, meter, used, limit) {
+  const known = Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(limit) && limit > 0;
+  const text = known ? size(used) + " of " + limitSize(limit) : "—";
+  write(id, text);
+  $(meter).value = known ? used / limit : 0;
+  $(meter).setAttribute("aria-valuetext", text);
+}
+function limitChoices(id, choices, maximum, unit, saved, proposed, minimum = 0) {
+  const select = $(id);
+  const detected = Number.isSafeInteger(maximum) && maximum > 0;
+  const allowed = value => Number.isSafeInteger(value) && value > 0 && detected && value <= maximum;
+  const values = new Set([...(choices || []), maximum].filter(allowed));
+  // A workspace moved to a smaller computer keeps its saved limit until explicitly changed.
+  const active = saved / unit;
+  if (active > 0) values.add(active);
+  // An exact maximum chosen before more space became available is still a valid amount.
+  const pending = proposed !== active && allowed(proposed) && proposed * unit >= minimum ? proposed : null;
+  if (pending !== null) values.add(pending);
+  const note = detected ? "Detected maximum " + limitSize(maximum * unit) + "." +
+    (active > maximum ? " Your saved limit is higher." : "") : "Maximum unavailable.";
+  write(id + "-maximum", note);
+
+  // Polling may detect different free space while the native menu is open.
+  // Validate Apply immediately, but wait for blur to touch the menu itself.
+  if (document.activeElement === select && select.options.length) return pending;
+  const sorted = [...values].sort((a, b) => a - b);
+  if (select.options.length !== sorted.length || sorted.some((n, i) => Number(select.options[i].value) !== n)) {
+    select.replaceChildren(...sorted.map(n => {
+      const option = make("option", limitSize(n * unit));
+      option.value = String(n);
+      return option;
+    }));
+  }
+  for (const option of select.options) {
+    const n = Number(option.value);
+    option.disabled = !allowed(n) || n * unit < minimum;
+  }
+  const value = active > 0 ? String(pending ?? active) : "";
+  if (select.value !== value) select.value = value;
+  return pending;
+}
+function limits() {
+  const { budget, resident, storage, storage_limit, storage_blocked, reclaimed_bytes, reclaimed_shards } = current;
+  usage("resident", "ram-meter", resident, budget);
+  usage("storage", "disk-meter", storage, storage_limit);
+  selectedMemory = limitChoices("memory", current.memory_choices_mib, current.memory_max_mib,
+    MiB, budget, selectedMemory);
+  const training = ["running", "stopping"].includes(current.job.status);
+  const minimum = Math.max(storage, training ? storage_limit : 0);
+  selectedDisk = limitChoices("disk", current.storage_choices_gib, current.storage_max_gib,
+    GiB, storage_limit, selectedDisk, minimum);
+  const blocked = Boolean(storage_blocked);
+  show("disk-warning", blocked);
+  $("disk-meter").classList.toggle("blocked", blocked);
+  $("progress").classList.toggle("blocked", current.job.progress?.status === "storage");
+  if (blocked) {
+    const canRaise = current.storage_max_gib * GiB >= Math.max(storage_limit + 1, storage);
+    write("disk-message", canRaise ? "Raise the disk limit to save new model weights. Accepted history is safe." :
+      current.storage_max_gib ? "The next update exceeds the current maximum disk limit. Free space on this drive. Accepted history is safe." :
+      "The disk maximum is unavailable. Check free space on this drive. Accepted history is safe.");
+    show("review-disk", canRaise);
+  }
+  write("reclaimed", Number.isSafeInteger(reclaimed_bytes) && Number.isSafeInteger(reclaimed_shards) ?
+    size(reclaimed_bytes) + " · " + reclaimed_shards + (reclaimed_shards === 1 ? " shard" : " shards") : "—");
 }
 function render() {
   const { model, agent, job, synced, connected, readers } = current;
@@ -151,9 +227,7 @@ function render() {
   write("revision", model.revision);
   write("peak", "Growth peak " + model.growth_peak);
   topology(model, agent);
-  if (!selected) $("memory").value = String(current.budget / MiB);
-  write("resident", size(current.resident) + " of " + size(current.budget));
-  write("storage", size(current.storage) + " of " + size(current.storage_limit));
+  limits();
   write("backup", current.backed_up ? "Redundant copies" : "Limited redundancy");
   write("reader", ["running", "stopping"].includes(job.status) ?
     (job.reader?.title ? "Verified book · " + job.reader.title : "This computer’s book reader is active.") :
@@ -162,17 +236,37 @@ function render() {
   controls();
 }
 
-$("memory").onchange = () => {
-  selected = Number($("memory").value) * MiB !== current.budget;
+function refreshLimits() {
+  if (!current) return;
+  limits();
   controls();
+}
+$("memory").onblur = $("disk").onblur = refreshLimits;
+$("memory").onchange = () => {
+  selectedMemory = Number($("memory").value);
+  refreshLimits();
 };
 $("allowance").onsubmit = event => {
   event.preventDefault();
   if ($("apply").disabled) return;
-  const memory_mib = Number($("memory").value);
-  run("Updating weight memory…", async () => {
+  const memory_mib = selectedMemory;
+  return run("Updating weight memory…", async () => {
     await json(await fetch("/api/pool/memory", post({ memory_mib })));
-    selected = false;
+    selectedMemory = null;
+  });
+};
+$("review-disk").onclick = () => $("disk").focus();
+$("disk").onchange = () => {
+  selectedDisk = Number($("disk").value);
+  refreshLimits();
+};
+$("disk-allowance").onsubmit = event => {
+  event.preventDefault();
+  if ($("apply-disk").disabled) return;
+  const storage_gib = selectedDisk;
+  return run("Updating disk limit…", async () => {
+    await json(await fetch("/api/pool/storage", post({ storage_gib })));
+    selectedDisk = null;
   });
 };
 $("refresh").onclick = () => run("Checking layer placement…", async () => json(await fetch("/api/pool/refresh", post({}))));
@@ -213,12 +307,19 @@ function message(author, text, reply) {
   $("chat").append(article);
 }
 $("prompt").oninput = controls;
+$("prompt").onkeydown = event => {
+  // Enter can confirm an IME candidate. Let the input method finish first.
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229 ||
+      event.defaultPrevented) return;
+  event.preventDefault();
+  if (!event.repeat && !$("send").disabled) $("composer").requestSubmit($("send"));
+};
 $("composer").onsubmit = event => {
   event.preventDefault();
   const input = $("prompt");
   const prompt = input.value.trim();
   if (!prompt || $("send").disabled) return;
-  run("Generating a reply…", async () => {
+  return run("Generating a reply…", async () => {
     const reply = await json(await fetch("/api/chat", post({ prompt, max_new_tokens: 16 })));
     show("empty", false);
     message("You", prompt);

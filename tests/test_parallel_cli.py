@@ -74,6 +74,28 @@ def test_offline_initialization_restore_chat_growth_and_rollback(lab, capsys):
     lab.bridge.assert_not_called()
 
 
+def test_disk_allowance_is_independent_of_cli_ram_after_reopen(lab):
+    settings = lab.root / "storage-limit.json"
+    assert cli.main([*lab.run, *lab.init, "--memory-mib", "256"]) == 0
+    assert json.loads(settings.read_text()) == {"disk_bytes": 1024 * MIB}
+    assert cli.main([*lab.run, "--storage-gib", "517"]) == 0
+    assert cli.main([*lab.run, "--memory-mib", "128"]) == 0
+    assert json.loads(settings.read_text()) == {"disk_bytes": 517 * 1024 * MIB}
+
+
+def test_disk_override_below_retained_history_leaves_saved_limit_intact(lab):
+    assert cli.main([*lab.run, *lab.init, "--storage-gib", "4"]) == 0
+    settings = lab.root / "storage-limit.json"
+    saved = settings.read_bytes()
+    extra = lab.root / "shards" / "legacy"
+    extra.mkdir()
+    with (extra / "retained.safetensors").open("wb") as stream:
+        stream.truncate(1024 * MIB)
+    with pytest.raises(SystemExit):
+        cli.main([*lab.run, "--storage-gib", "1"])
+    assert settings.read_bytes() == saved
+
+
 def test_import_and_train_with_full_public_consent(lab, tmp_path, capsys):
     checkpoint = _checkpoint(lab)
     for name in ("source", "test"):
@@ -102,6 +124,7 @@ def test_import_and_train_with_full_public_consent(lab, tmp_path, capsys):
     ["--steps", "2", "--allow-training", "--discover-books", "--evaluation", "test"],
     ["--steps", "1", "--allow-training", "--confirm-public-data", "--dataset", "train"],
     ["--discover-books"], ["--memory-mib", "0"], ["--grow", "0"], ["--copies", "33"],
+    ["--storage-gib", "0"], ["--storage-gib", "-1"], ["--storage-gib", "1048577"],
 ])
 def test_bad_flags_are_rejected_before_publication_or_mutation(lab, extra):
     with pytest.raises(SystemExit) as error:
@@ -131,6 +154,7 @@ def test_desktop_runtime_flags_registration_and_background_refresh(lab, monkeypa
         pools.append(pool)
         assert ready.wait(5)
         assert port == 32000 and pool.worker.training and pool.worker.budget == 64*MIB
+        assert pool.worker.disk_budget == 16 * 1024 * MIB
         assert pool.pipe.copies == 0 and pool.status()["peers"] == 1
         assert pool.status()["job"]["status"] == "idle"
         assert pool.status()["model"]["generation"] == 0
@@ -139,7 +163,7 @@ def test_desktop_runtime_flags_registration_and_background_refresh(lab, monkeypa
     monkeypatch.setattr(parallel_pool.Pool, "refresh", observe)
     monkeypatch.setattr(server, "serve_parallel", loopback)
     args = ["parallel", "desktop", *lab.common, "--from-run", str(lab.seed), "--evaluation", str(holdout),
-            "--port", "32000", *CONNECTION, "--allow-training"]
+            "--port", "32000", *CONNECTION, "--allow-training", "--storage-gib", "16"]
     assert cli.main(args) == 0
     assert pools[0].stop.is_set() and pools[0].wire._stop.is_set()
     assert lab.bridge.call_args.kwargs["checkpoint_sync"] is True

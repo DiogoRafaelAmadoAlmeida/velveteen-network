@@ -22,6 +22,14 @@ In v0.1.6-alpha, `GET /api/pool` exposes `network_generation` separately from `m
 
 Previous desktop data stays in place. The automatic desktop protocol uses `parallel/shared-v2`. Explicitly configured CLI experiments retain their original per-identity assignments, signed history, growth and rollback. Neither protocol alters enrollment or approval rules for historical research schemas.
 
+### Independent desktop limits and candidate storage
+
+In v0.1.7-alpha, the loopback dashboard reads [local capacity](src/velveteen/parallel_capacity.py) from the machine running the service. Linux estimates nominal whole GiB from physical pages and respects detected cgroup ceilings. The disk maximum counts existing managed weight bytes and user-available space on the shard filesystem. The RAM limit covers resident weight tensors. Other allocations, book data, journals and Holochain storage remain separate. Only the chosen weight budget is used in shared placement. The local menus stay on this computer.
+
+The pool persists RAM and disk together in `shared-v2/resources.json` after a settings change. A legacy RAM-only preference restores its earlier disk limit. The CLI pins the initial disk limit separately for stores without dashboard settings. A new store starts at 1 GiB on disk. A full store pauses local learning without evicting old shards. The disk control can wake a waiting reader without acquiring the training lock. Changing an idle computer’s limit never starts its reader.
+
+During backpropagation each updated [worker](src/velveteen/parallel_worker.py) stages candidate blocks in a temporary file on the same filesystem. The shared protocol scopes trial reads and promotion to the authenticated caller and the step. The reader scores the candidate using the staged blocks and the updated tied weights. On acceptance it verifies and promotes blocks, installs required copies and secures backups before signing. Rejection, cancellation, expiry or process exit releases temporary storage. The next worker interaction purges attempts idle for over 15 minutes. A legacy peer or interrupted promotion can leave durable files. Missing journal references alone never authorize deletion.
+
 ## Local learning and asynchronous exchange
 
 In the [independent learner](README.md#learn-on-one-computer-and-add-peers), the only authority over chat is the local computer. Each opt-in worker owns its local lineage under a process lock. It starts at the exact seed and resumes the local AdamW state and sampler. Each identity offsets the initial sampling stream. A rejected attempt resamples. The worker checks Stop during training, evaluation and before selection. Closing the dashboard process ends consent. No external enrollment or minimum population is required.

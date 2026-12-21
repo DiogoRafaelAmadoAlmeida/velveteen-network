@@ -350,10 +350,39 @@ def first_desktop(home, admin, app):
         generation = pool.status()["model"]["generation"]
         if generation == 0:
             initial = settled(pool, wire, 0, 2)
+            # A deliberately sub-precision learning rate exercises a real
+            # rejected distributed step without changing the model or history.
+            peer, = set(initial["assigned_bytes"]) - {wire.agent_id}
+            local = pool.worker.used
+            available = pool.call(peer, "capacity", {})[0]["disk_free"]
+            # The candidate can be byte-identical to the previous model. Check
+            # scratch usage during evaluation as well as after cleanup, so
+            # content-addressed deduplication alone cannot pass this drill.
+            evaluate = pool.pipe._evaluate
+            peaks = []
+
+            def measure_trial(state, windows):
+                if "_trial" in state:
+                    peaks.append((pool.worker.used - local,
+                                  available - pool.call(peer, "capacity", {})[0]["disk_free"]))
+                return evaluate(state, windows)
+
+            pool.pipe._evaluate = measure_trial
+            try:
+                rejected = pool.train_once(home / "lesson", lr=1e-80, start=0)
+            finally:
+                del pool.pipe._evaluate
+            assert len(peaks) == 1 and min(peaks[0]) > 0
+            assert not rejected["accepted"] and rejected["generation"] == 0
+            assert pool.worker.used == local and not pool.worker.trials
+            assert pool.call(peer, "capacity", {})[0]["disk_free"] == available
+            assert pool.status()["model"]["revision"] == initial["revision"]
+            assert pool.worker.reclaimed_shards > 0
+            print("Rejected trial released temporary weights on both peers", file=sys.stderr, flush=True)
             wire.calls.clear()
             train_once(home, pool, 1)
             assert pool.status()["model"]["model_id"] != initial["model_id"]
-            assert {"shared/forward", "shared/backward"} <= {op for _, op in wire.calls}
+            assert {"shared/forward", "shared/backward", "shared/promote"} <= {op for _, op in wire.calls}
         else:
             assert generation == 1, "the first desktop did not reopen its previous learning"
             assert pool.status()["network_generation"] == 1
