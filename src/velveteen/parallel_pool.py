@@ -10,7 +10,7 @@ import time
 from .checkpoint_sync import _durable_json
 from .generations import _id
 from .model_parallel import FAULT
-from .parallel_capacity import choices, memory_max_mib, storage_max_gib
+from .parallel_capacity import memory_choices, memory_max_mib, storage_choices, storage_max_gib
 from .parallel_learning import train
 from .parallel_worker import GIB, MIB, StorageFull, content
 from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank
@@ -192,8 +192,8 @@ class Pool:
                     resident=self.worker.current_bytes, storage=used,
                     storage_limit=storage, job=self.job,
                     memory_max_mib=ram, storage_max_gib=disk,
-                    memory_choices_mib=choices(ram, 64, memory // MIB),
-                    storage_choices_gib=choices(disk, 1, storage // GIB),
+                    memory_choices_mib=memory_choices(ram),
+                    storage_choices_gib=storage_choices(disk, storage // GIB),
                     storage_blocked=blocked, reclaimed_bytes=self.worker.reclaimed_bytes,
                     reclaimed_shards=self.worker.reclaimed_shards,
                     connected=self.wire is not None and not self.stop.is_set(), peers=len(current),

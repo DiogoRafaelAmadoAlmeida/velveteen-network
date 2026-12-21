@@ -48,12 +48,16 @@ async function verifyPage() {
   const mib = 1024 ** 2;
   const disk = pool.storage_choices_gib.find(n => n > 1);
   if (!disk) throw new Error("Need at least 2 GiB of disk for the isolated limits test");
-  if (![...get("memory").options].some(o => Number(o.value) === pool.memory_max_mib) ||
+  const amounts = [...get("memory").options].map(o => Number(o.value));
+  const expected = [];
+  for (let n = 2048; n < pool.memory_max_mib; n += 2048) expected.push(n);
+  expected.push(pool.memory_max_mib);
+  if (!expected.every(n => amounts.includes(n)) ||
       ![...get("disk").options].some(o => Number(o.value) === disk)) {
     throw new Error("Missing hardware choices in the installed dashboard");
   }
   for (const [select, form, value, ram] of [["disk", "disk-allowance", String(disk), 64],
-                                            ["memory", "allowance", "128", 128]]) {
+                                            ["memory", "allowance", String(expected[0]), expected[0]]]) {
     await waitFor(() => !get(select).disabled, "Resource control unavailable");
     get(select).value = value;
     get(select).dispatchEvent(new Event("change", { bubbles: true }));

@@ -83,13 +83,19 @@ def storage_max_gib(root, used):
         return 0
 
 
-def choices(maximum, first, current):
-    """Offer powers of two plus the exact maximum and any valid custom setting."""
+def memory_choices(maximum):
+    """Offer 2 GiB steps, ending at the exact machine limit even below one step."""
+    return [*range(2048, maximum, 2048), maximum] if maximum > 0 else []
+
+
+def storage_choices(maximum, current):
+    """Offer powers of two plus the exact disk maximum and any valid custom setting."""
     if maximum <= 0:
         return []
     values = {maximum}
     if 0 < current <= maximum:
         values.add(current)
+    first = 1
     while first <= maximum:
         values.add(first)
         first *= 2

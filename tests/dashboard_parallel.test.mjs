@@ -521,7 +521,7 @@ async function sharedLimits(extra = {}) {
   const data = { job: { status: "idle" }, agent: "me", peers: 1, readers: 0, connected: true,
     synced: true, model: { generation: 152, assigned_bytes: {}, placements: [] }, network_generation: 152,
     budget: 4 * GiB, resident: 5154560, storage: 3 * GiB, storage_limit: 8 * GiB,
-    memory_choices_mib: [64, 128, 256, 512, 1024, 2048, 4096], memory_max_mib: 4096,
+    memory_choices_mib: [2048, 4096, 6144, 8192, 10240, 12288, 14336, 16384], memory_max_mib: 16384,
     storage_choices_gib: [1, 2, 4, 8, 16, 32, 64, 128, 256], storage_max_gib: 256,
     reclaimed_bytes: 0, reclaimed_shards: 0, storage_blocked: false, ...extra };
   const posts = [];
@@ -580,24 +580,26 @@ test("weight RAM and disk settings remain independent during polling and after a
   assert.equal(get("#ram-meter").value, data.resident / data.budget);
   assert.equal(get("#disk-meter").value, 3 / 8);
   assert.equal(get("#memory").value, "4096");
+  assert.deepEqual(get("#memory").options.map(o => o.textContent),
+    ["2 GiB", "4 GiB", "6 GiB", "8 GiB", "10 GiB", "12 GiB", "14 GiB", "16 GiB"]);
   assert.equal(get("#disk").value, "8");
   assert.deepEqual(get("#disk").options.map(o => Number(o.value)), [1, 2, 4, 8, 16, 32, 64, 128, 256]);
   assert.deepEqual(get("#disk").options.filter(o => o.disabled).map(o => o.value), ["1", "2"]);
-  choose("#memory", 512);
+  choose("#memory", 6144);
   choose("#disk", 4);
   await api.refresh();
   assert.equal(get("#apply").disabled, false);
   assert.equal(get("#apply-disk").disabled, false);
   await submit("#allowance");
-  assert.equal(get("#resident").textContent, "4.9 MiB of 512 MiB");
+  assert.equal(get("#resident").textContent, "4.9 MiB of 6 GiB");
   assert.equal(get("#disk").value, "4");
   assert.equal(get("#storage").textContent, "3 GiB of 8 GiB");
   await submit("#disk-allowance");
   assert.equal(get("#storage").textContent, "3 GiB of 4 GiB");
-  assert.equal(get("#memory").value, "512");
+  assert.equal(get("#memory").value, "6144");
   assert.equal(get("#apply-disk").disabled, true);
   assert.equal(get("#apply").disabled, true);
-  assert.deepEqual(posts, [["/api/pool/memory", { memory_mib: 512 }], ["/api/pool/storage", { storage_gib: 4 }]]);
+  assert.deepEqual(posts, [["/api/pool/memory", { memory_mib: 6144 }], ["/api/pool/storage", { storage_gib: 4 }]]);
 });
 
 test("each computer offers its full detected maxima without rounding or fixed desktop caps", async () => {

@@ -70,7 +70,15 @@ def test_mac_memory_fallback_and_missing_readings(monkeypatch):
     assert capacity._physical_bytes.__wrapped__() == 0
     monkeypatch.setattr(capacity.shutil, "disk_usage", unknown)
     assert capacity.storage_max_gib(".", 4 * GIB) == 0
-    assert not capacity.choices(0, 64, 128)
+    assert not capacity.storage_choices(0, 128)
+
+
+@pytest.mark.parametrize("maximum, expected", [
+    (0, []), (1535, [1535]), (2048, [2048]), (6144, [2048, 4096, 6144]),
+    (7168, [2048, 4096, 6144, 7168]), (8193, [2048, 4096, 6144, 8192, 8193]),
+])
+def test_memory_choices_end_at_actual_capacity(maximum, expected):
+    assert capacity.memory_choices(maximum) == expected
 
 
 def test_storage_capacity_includes_existing_weights_on_their_own_volume(monkeypatch, tmp_path):
@@ -87,14 +95,14 @@ def test_choices_and_custom_limits_follow_capacity_without_overwriting_saved_val
     p = desktop(sessions[0])
     state = p.status()
     assert state["memory_max_mib"] == 16384 and state["storage_max_gib"] == 713
-    assert state["memory_choices_mib"] == [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384]
+    assert state["memory_choices_mib"] == [2048, 4096, 6144, 8192, 10240, 12288, 14336, 16384]
     assert state["storage_choices_gib"] == [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 713]
     assert "memory_max_mib" not in p._hello() and "storage_max_gib" not in p._hello()
     assert p.post(RAM, {"memory_mib": 16384})["budget"] == 16 * GIB
     hardware.disk = 715
     state = p.post(DISK, {"storage_gib": 713})
     assert state["storage_choices_gib"][-2:] == [713, 715]
-    assert 11501 in p.post(RAM, {"memory_mib": 11501})["memory_choices_mib"]
+    assert p.post(RAM, {"memory_mib": 11501})["budget"] == 11501 * MIB
     before = p.settings.read_bytes()
     hardware.ram, hardware.disk = 8192, 490
     p = desktop(p)

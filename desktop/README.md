@@ -35,7 +35,7 @@ Each round samples a passage from one book. The next round starts as soon as any
 
 Under **This computer**, select a value and choose **Apply** beside it. The app remembers the two limits separately. Neither setting reserves space in advance.
 
-- **Cached weights in RAM** controls how much model data stays ready in memory. A 16 GiB computer can offer 2, 4, 8 and 16 GiB, along with smaller choices. Computation, the operating system and other apps need additional RAM.
+- **Cached weights in RAM** controls how much model data stays ready in memory. Choose in 2 GiB steps up to this computer’s maximum. A 16 GiB computer offers 2, 4, 6, 8, 10, 12, 14 and 16 GiB. If the detected maximum is between steps, it appears as the last choice. Velveteen keeps your current allowance until you change it. Computation, the operating system and other apps need additional RAM.
 - **Weights on disk** covers saved model shards, backups and temporary training weights. The largest choice includes space already used by those weights plus available space on that drive, rounded down to whole GiB. Keep space free for books, signed history, Holochain and other files.
 
 To make room for a new update, select **Review disk limit** and increase the disk allowance. Changing 8 GiB to 16 GiB leaves RAM unchanged. A waiting reader can resume when there is room. An idle reader stays off. Choose **Stop training** before changing RAM or reducing the disk limit. A smaller limit must still fit existing weights.
