@@ -128,6 +128,7 @@ def test_distributed_model_guides_explain_automatic_sharing_growth_and_privacy()
         hero, rest = page.split('<section id="distributed">')
         section = rest.split("</section>", 1)[0]
         sections.append(section)
+        assert all(key in section for key in ("Enter", "Shift+Enter", "Send prompt"))
         assert "Join Velveteen Network" in section and "Disconnect and quit" in section
         assert "previous distributed workspace" in section and "earlier local training history" in section
         assert "never publishes your earlier local checkpoints automatically" in section
@@ -172,3 +173,28 @@ def test_desktop_readmes_describe_one_shared_chat_and_separate_book_consent(name
     for obsolete in ("Start a model", "Join session", "session ID", "Private local chat", "Return to local mode",
                      "Open online chat", "Connect to Holochain", "Train Velveteen now"):
         assert obsolete not in guide
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/index.html", "docs/macos.html"])
+def test_guides_explain_independent_storage_controls_and_upgrade_safety(name):
+    guide = (ROOT / name).read_text()
+    if name.endswith(".html"):
+        assert 'href="#limits"' in guide and 'id="limits"' in guide
+        guide = guide.split('id="limits">', 1)[1].split("</article>", 1)[0]
+    else:
+        guide = guide.split("### Set independent RAM and disk limits", 1)[1].split("## About the project", 1)[0]
+    dashboard = (ROOT / "src/velveteen/static/parallel.html").read_text()
+    for label in ("Cached weights in RAM", "Weights on disk", "Review disk limit", "Freed since launch"):
+        assert label in dashboard and label in guide
+    assert "full detected maximum" in guide and "saved limits stay in place" in guide
+    assert "2 GiB steps" in guide and "installed RAM" in guide and "container limits" in guide
+    assert "1 GiB" in guide and "workspace drive" in guide and "already used by these weights" in guide
+    assert "operating system and other apps" in guide
+    assert "additional RAM" in guide and "additional disk space" in guide
+    assert "raise the disk limit while the reader is running" in guide
+    assert "Stop training before changing RAM or reducing the disk limit" in guide
+    assert "fit the stored weights" in guide and "leaves RAM unchanged" in guide
+    assert "automatically discard rejected candidates" in guide and "also runs the update" in guide
+    assert "Older clients may still save rejected weights" in guide
+    assert "all accepted history" in guide and "every weight saved before the upgrade" in guide
+    assert "backups" in guide

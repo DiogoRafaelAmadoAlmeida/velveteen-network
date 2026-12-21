@@ -17,13 +17,13 @@
     </header>
     <main id="top">
       <section class="hero" id="desktop">
-        <p class="eyebrow">DESKTOP · v0.1.6-alpha · APPLE SILICON</p>
+        <p class="eyebrow">DESKTOP · v0.1.7-alpha · APPLE SILICON</p>
         <h1>Velveteen Network<br><em>for Mac.</em></h1>
         <p class="lead">Velveteen Network is a decentralised AI platform that enables collaborative training and inference through Holochain. Using <a href="#distributed">model sharding</a>, participating computers combine their computational power and memory to train, run and progressively expand a shared language model.</p>
         <div class="actions">
-          <a class="button download" aria-describedby="gatekeeper" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.6-alpha/Velveteen-Network-0.1.6-alpha-macos-arm64.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download for Mac<small>Apple Silicon · macOS 14+ · .dmg</small></span></a>
+          <a class="button download" aria-describedby="gatekeeper" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/Velveteen-Network-0.1.7-alpha-macos-arm64.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download for Mac<small>Apple Silicon · macOS 14+ · .dmg</small></span></a>
         </div>
-        <p class="quick"><a href="index.html#desktop">Linux downloads</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.6-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.6-alpha">Release notes</a></p>
+        <p class="quick"><a href="index.html#desktop">Linux downloads</a><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.7-alpha">Release notes</a></p>
         <div class="art" aria-hidden="true"><img src="velveteen.png" alt=""></div>
         <div class="objective">
           <h2>A decentralized, continuous machine learning.</h2>
@@ -33,7 +33,7 @@
         <div class="notice">
           <p class="gatekeeper" id="gatekeeper"><strong>Before you download.</strong> This alpha is ad-hoc signed and has no Apple notarization. Gatekeeper may block first launch. Check the source and <a href="https://support.apple.com/en-us/102445">Apple’s guidance for opening downloaded apps</a> before deciding whether to proceed.</p>
           <p><strong>Install on Apple Silicon.</strong> Open the disk image, drag <strong>Velveteen Network</strong> into <strong>Applications</strong>, then launch it from there. Allow several GB of free space.</p>
-          <p><strong>Upgrading?</strong> Quit the previous app and replace it in Applications. Keep your workspace to retain your identity, model and history.</p>
+          <p><strong>Upgrading?</strong> Quit the previous app and replace it in Applications. Keep your workspace to retain your identity, model and history. If storage is full, <a href="#limits">raise the disk limit</a> without changing RAM.</p>
           <p><strong>One shared chat.</strong> At each launch, review what you’ll share. Choose <strong>Join Velveteen Network</strong> to open <a href="#distributed">Online chat</a> or <strong>Quit</strong> to leave without joining. Earlier local training workspaces stay on disk, separate from the shared model.</p>
           <p><strong>Use public text only.</strong> Joining publishes a signed profile. Other computers can help generate replies, and the values they receive can reveal your prompts. Chat messages stay out of training. Choose <strong>Disconnect and quit</strong> or close the app to stop participating.</p>
           <p><strong>Optional book downloads.</strong> The reader starts off. Choose <strong>Train</strong> and confirm on each computer allowed to download books. <strong>Stop training</strong> turns off this reader. While connected, your computer can still help others train.</p>
@@ -50,6 +50,7 @@
           <article class="step">
             <span class="step-number">ON ANY COMPUTER</span>
             <h3>Chat with the shared model</h3>
+            <p>Press <strong>Enter</strong> or choose <strong>Send prompt</strong> to send. Press <strong>Shift+Enter</strong> to start a new line.</p>
             <p>Before each reply, your computer verifies signed updates, checks the weights and scores the model on a fixed set of test passages. Chat uses the latest fully verified generation available. For versions in the same generation, it prefers lower loss on those passages, then more layers, then the smaller revision ID. Velveteen never blends competing versions.</p>
             <p>Each reply shows the generation, revision and number of computers involved. If no other computers are online, yours can still answer using the saved shared layers or the packaged checkpoint on first use. You need enough memory and all the layers. Other computers can reconnect automatically.</p>
           </article>
@@ -59,10 +60,20 @@
             <p>Any participant can choose <strong>Train</strong> and confirm. Only then does this computer download books. The other computers can help run the lesson without downloading the book themselves.</p>
             <p><strong>Stop training</strong> turns off this computer’s book reader. It can still compute for others while connected. Learning can continue if another reader is active. When the last reader stops or goes offline, new online lessons pause until someone chooses <strong>Train</strong> again.</p>
           </article>
+          <article class="step wide" id="limits">
+            <span class="step-number">THIS COMPUTER</span>
+            <h3>Set independent RAM and disk limits</h3>
+            <p>Under <strong>This computer</strong>, set each limit separately and choose <strong>Apply</strong> beside it. Each menu includes the full detected maximum. Leave RAM and disk space for your operating system and other apps. Your saved limits stay in place even if capacity falls.</p>
+            <p><strong>Cached weights in RAM</strong> limits the memory used to keep model weights ready. Choose in 2 GiB steps up to this computer’s maximum. If the maximum falls between steps, the last choice is the exact detected amount. Existing settings are preserved. The maximum uses installed RAM (estimated on Linux), subject to system or container limits. Seeing 4.9 MiB of 4 GiB is normal for a small model. Computation needs additional RAM.</p>
+            <p><strong>Weights on disk</strong> covers saved shards, backups and temporary training weights. Choices start at 1 GiB and double up to the space available on the workspace drive, including space already used by these weights. The maximum can change as other files come and go. Books, signed records and Holochain data use additional disk space.</p>
+            <p><strong>If the next update won’t fit</strong>, use <strong>Review disk limit</strong> to raise the disk limit while the reader is running. For example, increasing 8 GiB to 16 GiB leaves RAM unchanged. If you’re at the maximum, free space on the workspace drive. Stop training before changing RAM or reducing the disk limit. A lower limit must still fit the stored weights.</p>
+            <p><strong>Freed since launch</strong> shows how many temporary shards this computer has released and how much space they occupied. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.</p>
+            <p><strong>Upgrading keeps all accepted history</strong> and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.</p>
+          </article>
         </div>
         <p><strong>Network generation</strong> shows the highest generation this computer has verified in the shared model’s signed history. A new computer can see it with training off. <strong>Local generation</strong> identifies the model selected here for chat. It can be lower if this computer has checked the newer history but cannot yet reach or verify all the weights. Disconnected computers can see different values.</p>
         <p><strong>How the model grows.</strong> When the number of participating computers exceeds its previous peak, the model can add one trainable layer per additional computer if there is enough capacity. Each new layer initially preserves the model’s predictions. Reconnecting to the same group size does not add another layer.</p>
-        <p><strong>When a computer goes offline.</strong> Unique weights count each part once. Replicas use extra memory, and disk backups can restore a missing layer. Chat and training need enough memory and a reachable copy of every layer. If one goes missing, work can pause until a copy is available. You can adjust <strong>Memory for model weights</strong> on this computer.</p>
+        <p><strong>When a computer goes offline.</strong> Unique weights count each part once. Replicas use extra memory, and disk backups can restore a missing layer. Chat and training need enough memory and a reachable copy of every layer. If one goes missing, work can pause until a copy is available.</p>
       </section>
       <section id="join">
         <h2 class="section-title">Command-line installation</h2>

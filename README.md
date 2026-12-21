@@ -1,14 +1,14 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.6-alpha
+## Get Velveteen Network v0.1.7-alpha
 
 Every desktop conversation uses [Online chat](#run-one-model-across-computers) with the shared model. **Use public text only.** Other computers can help generate each reply. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.6-alpha/Velveteen-Network-0.1.6-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.6-alpha/Velveteen-Network-0.1.6-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.6-alpha/Velveteen-Network-0.1.6-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/Velveteen-Network-0.1.7-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/Velveteen-Network-0.1.7-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/Velveteen-Network-0.1.7-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
@@ -32,7 +32,21 @@ Velveteen looks for new English books on PGLAF’s Project Gutenberg mirror over
 
 Each round samples a passage from one book. The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.6-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.6-alpha/SHA256SUMS).
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.7-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.7-alpha/SHA256SUMS).
+
+### Set independent RAM and disk limits
+
+Under **This computer**, set each limit separately and choose **Apply** beside it. Each menu includes the full detected maximum. Leave RAM and disk space for your operating system and other apps. Your saved limits stay in place even if capacity falls.
+
+**Cached weights in RAM** limits the memory used to keep model weights ready. Choose in 2 GiB steps up to this computer’s maximum. If the maximum falls between steps, the last choice is the exact detected amount. Existing settings are preserved. The maximum uses installed RAM (estimated on Linux), subject to system or container limits. Seeing 4.9 MiB of 4 GiB is normal for a small model. Computation needs additional RAM.
+
+**Weights on disk** covers saved shards, backups and temporary training weights. Choices start at 1 GiB and double up to the space available on the workspace drive, including space already used by these weights. The maximum can change as other files come and go. Books, signed records and Holochain data use additional disk space.
+
+**If the next update won’t fit**, use **Review disk limit** to raise the disk limit while the reader is running. For example, increasing 8 GiB to 16 GiB leaves RAM unchanged. If you’re at the maximum, free space on the workspace drive. Stop training before changing RAM or reducing the disk limit. A lower limit must still fit the stored weights.
+
+**Freed since launch** shows how many temporary shards this computer has released and how much space they occupied. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.
+
+**Upgrading keeps all accepted history** and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.
 
 ## About the project
 
