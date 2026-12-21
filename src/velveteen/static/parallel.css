@@ -85,6 +85,13 @@ textarea { display: block; font-size: 15px; width: 100%; margin: 10px 0; resize:
 aside section + section { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px }
 aside button, .limit { margin-top: 12px }
 aside > section > button { min-width: 114px }
+#reader, #reading { overflow-wrap: anywhere }
+#reading { margin-top: 10px; font-variant-numeric: tabular-nums }
+#reading .row { gap: 2px 8px }
+#reading label { color: var(--muted) }
+#book-progress { display: block; width: 100%; height: 10px; margin: 4px 0; accent-color: var(--violet) }
+#reading .usage { margin: 0 }
+#reading .usage div { padding: 1px 0 }
 .limit .row { font-size: 13px; font-weight: 620; font-variant-numeric: tabular-nums; gap: 2px 8px }
 .limit span { color: var(--muted); font-weight: 550 }
 .limit button { margin: 0 }

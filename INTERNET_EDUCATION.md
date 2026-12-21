@@ -21,7 +21,13 @@ The [desktop app](desktop/README.md) uses one shared model for every conversatio
 
 ### Reading progress and chat
 
-Each round samples one passage from one book. The next round starts as soon as any upload and required checks finish. A completed attempt only advances the shared generation if it improves the result on separate test passages and passes the model checks. Before replying, chat uses the latest fully verified generation available. [Network generation and Local generation](MODEL_PARALLEL.md#how-progress-is-counted) can differ while layers are unavailable or still being verified.
+The published v0.1.7-alpha reader samples one passage from one book per round. The **shared reader on the development branch** works through the entire prepared book. It follows the original order within each split. About 80% of eligible paragraphs supply training examples. The reader scores the remaining paragraphs separately without changing weights. The progress bar counts next-token predictions in the training split, including the last short passage.
+
+On the next consented training session, the reader resumes an unfinished pass first. It alternates previously sampled editions with new books when both are available. An old sample never counts as a completed pass. Earlier releases did not record every sampled position, so these books start at the beginning. Keep the existing workspace. The reader checks cached copies, requests evicted editions again from the approved mirror and defers unavailable or changed copies. It never needs a new model or identity to do this.
+
+**Reading progress and generation measure different things.** A completed attempt advances the reading position even when the update fails the independent evaluation. Only a verified improvement can advance the shared generation. The next round starts as soon as any upload and required checks finish. The learning rate falls after three consecutive rejections and rises after two consecutive improvements. A full book can take many rounds and the accepted checkpoints need disk space. You can stop and resume without losing the last completed position.
+
+Before replying, chat uses the latest fully verified generation available. [Network generation and Local generation](MODEL_PARALLEL.md#how-progress-is-counted) can differ while layers are unavailable or still being verified.
 
 ### Legacy browser learning
 

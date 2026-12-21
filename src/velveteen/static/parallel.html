@@ -92,6 +92,18 @@
           </div>
           <p>Any computer can train Velveteen. At least one book reader must be active for new online lessons.</p>
           <p id="reader" class="fine">Checking this computer’s reader…</p>
+          <div id="reading" class="fine" hidden>
+            <div class="row">
+              <label for="book-progress">Book progress</label>
+              <strong id="book-tokens"></strong>
+            </div>
+            <progress id="book-progress" value="0" aria-describedby="book-tokens"></progress>
+            <dl class="usage">
+              <div><dt>Accepted updates</dt><dd id="book-updates"></dd></div>
+              <div id="last-decision" hidden><dt>Last update</dt><dd id="book-result"></dd></div>
+              <div><dt>Learning rate</dt><dd id="book-rate"></dd></div>
+            </dl>
+          </div>
           <div id="progress" role="status"></div>
           <button id="train" class="primary" disabled>Train</button>
           <button id="stop" hidden>Stop training</button>
@@ -143,6 +155,7 @@
       <h2 id="question">Train from online books?</h2>
       <div id="detail">
         <p>This computer will repeatedly download eligible public books from Project Gutenberg and use them to train the shared model. The mirror at gutenberg.pglaf.org can see your IP address, which books you request and when.</p>
+        <p>Velveteen works through each book in short passages and reviews reserved text separately. It may download previously sampled books again. Only updates that improve the score on a separate test advance the generation.</p>
         <p>The catalog marks books as public domain in the U.S. Check your local rights before downloading. Participants exchange weights, activations and gradients through Holochain. These can reveal training text. Chat is excluded from training.</p>
         <p>Stop training turns off this computer’s reader. Disconnect and quit to stop contributing computation as well.</p>
       </div>

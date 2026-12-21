@@ -21,6 +21,7 @@ from .internet_learning import ReaderRotation
 from .tokenizer import ByteBPETokenizer
 
 DOMAIN = "velveteen-discovered-edition-v1"
+RECHECK_DOMAIN = "velveteen-reverified-edition-v1"
 REFRESH = 86400
 MAX_CATALOG = 48 * 1024**2
 MAX_ROWS = 200000
@@ -100,8 +101,22 @@ def admission(root, data, agent):
     number = source.discovery_id(book["source_id"])
     with closing(_database(root, readonly=True)) as db:
         row = db.execute("SELECT proof FROM editions WHERE id=?", (number,)).fetchone()
-    if not row or en.signer(row[0], DOMAIN, book) != agent:
-        raise ValueError("missing or invalid local book receipt")
+        if not row:
+            raise ValueError("missing local book receipt")
+        try:
+            signer = en.signer(row[0], DOMAIN, book)
+        except ValueError:
+            # RDF metadata can change while the edition stays identical. Only a
+            # fresh acquisition can issue a receipt tied to the original proof.
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='book_rechecks'").fetchone():
+                raise
+            extra = db.execute("SELECT proof FROM book_rechecks WHERE id=? AND dataset=?",
+                               (number, book["dataset_id"])).fetchone()
+            if not extra:
+                raise
+            signer = en.signer(extra[0], RECHECK_DOMAIN, dict(original=row[0], book=book))
+        if signer != agent:
+            raise ValueError("invalid local book receipt")
     return book
 
 
@@ -116,6 +131,9 @@ class BookDiscovery:
     The small schedule and receipts survive cache eviction. Autocommit is off.
     Never hold a SQLite transaction across a network request or model training.
     """
+    # The shared decoder's queue has its own crash recovery for individual windows.
+    recover_first_attempt = True
+
     def __init__(self, head):
         self.head = head
         self.current = None
@@ -150,14 +168,17 @@ class BookDiscovery:
                     if book:
                         number = source.discovery_id(book["source_id"])
                         self.db.execute("INSERT OR IGNORE INTO selected VALUES(?)", (number,))
+                        if not self.recover_first_attempt:
+                            continue
                         restored = self.db.execute(
                             "UPDATE editions SET attempts=1 WHERE id=? AND attempts=0", (number,))
                         if restored.rowcount:
                             self._save("rounds", self._value("rounds") + 1)
             self.completed = self.old_rounds + self._value("rounds")
-            self.discovered = self.db.execute(
-                "SELECT COUNT(*) FROM (SELECT id FROM editions WHERE attempts>0 UNION SELECT id FROM selected)"
-            ).fetchone()[0]
+            known = "SELECT id FROM editions WHERE attempts>0"
+            if self.recover_first_attempt:
+                known += " UNION SELECT id FROM selected"
+            self.discovered = self.db.execute(f"SELECT COUNT(*) FROM ({known})").fetchone()[0]
         except BaseException:
             self.close()
             raise
@@ -215,7 +236,7 @@ class BookDiscovery:
             else:
                 raise ValueError("book partition too short for this checkpoint")
 
-    def _remember(self, number, data):
+    def _payload(self, number, data):
         book = _book(data)
         if source.discovery_id(book["source_id"]) != number:
             raise ValueError("unexpected book identity")
@@ -229,6 +250,16 @@ class BookDiscovery:
         payload = canonical_json([data.manifest, data.train_documents, data.validation_documents])
         if len(payload) > MAX_PREPARED:
             raise ValueError("oversized prepared book")
+        return book, payload
+
+    def _cache(self, number, payload):
+        self.db.execute("""DELETE FROM cache WHERE id IN (
+            SELECT id FROM cache JOIN editions USING(id) ORDER BY last_read DESC LIMIT -1 OFFSET ?)""",
+                        (CACHE_COUNT - 1,))
+        self.db.execute("INSERT INTO cache VALUES(?,?)", (number, payload))
+
+    def _remember(self, number, data):
+        book, payload = self._payload(number, data)
         fingerprint = _fingerprint(book["title"])
         content = en.digest(sorted(data.train_documents + data.validation_documents))
         proof = en.sign(load_identity(self.head.identity), DOMAIN, book)
@@ -238,10 +269,7 @@ class BookDiscovery:
                                        (number, fingerprint, book["sha256"], content, proof))
             if not inserted.rowcount:
                 raise ValueError("duplicate edition")
-            self.db.execute("""DELETE FROM cache WHERE id IN (
-                SELECT id FROM cache JOIN editions USING(id) ORDER BY last_read DESC LIMIT -1 OFFSET ?)""",
-                            (CACHE_COUNT - 1,))
-            self.db.execute("INSERT INTO cache VALUES(?,?)", (number, payload))
+            self._cache(number, payload)
 
     def _cached(self, pending):
         comparator = "=0" if pending else ">0"
@@ -291,6 +319,26 @@ class BookDiscovery:
         report(self._status("retrying", "Waiting for the book mirror"))
         return None, max(1, self.retry - time.monotonic())
 
+    def _choices(self):
+        return self.db.execute("""SELECT id FROM schedule WHERE skipped=0
+            AND id NOT IN (SELECT id FROM editions) AND id NOT IN (SELECT id FROM selected)
+            ORDER BY priority, id LIMIT ?""", (BATCH,)).fetchall()
+
+    def _fetch(self, number, cancel):
+        with tempfile.TemporaryDirectory(dir=self.head.root) as scratch:
+            data = self._request(cancel, source.acquire_discovered, number, Path(scratch))
+        _check(cancel)
+        self._remember(number, data)
+        return data
+
+    def _defer(self, number, *, invalid):
+        with self.db:
+            if invalid:
+                self.db.execute("UPDATE schedule SET skipped=1 WHERE id=?", (number,))
+            else:
+                self.db.execute("UPDATE schedule SET priority=(SELECT MAX(priority)+1 FROM schedule) WHERE id=?",
+                                (number,))
+
     def acquire(self, cancel, report):
         _check(cancel)
         self.warning = ""
@@ -324,29 +372,21 @@ class BookDiscovery:
                 self.next_request = time.monotonic() + SPACING
             _check(cancel)
             return pending, 0
-        choices = self.db.execute("""SELECT id FROM schedule WHERE skipped=0
-            AND id NOT IN (SELECT id FROM editions) AND id NOT IN (SELECT id FROM selected)
-            ORDER BY priority, id LIMIT ?""", (BATCH,)).fetchall()
+        choices = self._choices()
         for (number,) in choices:
             report(self._status("discovering", f"Checking book #{number}", number))
             try:
-                with tempfile.TemporaryDirectory(dir=self.head.root) as scratch:
-                    data = self._request(cancel, source.acquire_discovered, number, Path(scratch))
-                _check(cancel)
-                self._remember(number, data)
+                data = self._fetch(number, cancel)
             except InterruptedError:
                 raise
             except OSError:
                 self.warning = "Mirror unavailable. Retrying discovery automatically."
                 self.retry = time.monotonic() + self.delay
                 self.delay = min(300, self.delay * 2)
-                with self.db:
-                    self.db.execute("UPDATE schedule SET priority=(SELECT MAX(priority)+1 FROM schedule) WHERE id=?",
-                                    (number,))
+                self._defer(number, invalid=False)
                 return self._fallback(cancel, report)
             except ValueError:
-                with self.db:
-                    self.db.execute("UPDATE schedule SET skipped=1 WHERE id=?", (number,))
+                self._defer(number, invalid=True)
                 self.warning = "Skipped an ineligible, duplicate or unverified book."
                 continue
             self.delay = 10

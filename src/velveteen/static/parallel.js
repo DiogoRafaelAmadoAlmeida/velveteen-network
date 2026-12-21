@@ -98,11 +98,36 @@ function progress(job) {
   if (job.status !== "running") return "";
   const p = job.progress || {};
   if (p.status === "storage") return "Waiting for space to save the next update.";
-  if (p.status === "evaluating") return "Checking held-out text " + p.phase + " the update · " + p.window + " of " + p.windows;
-  if (p.status === "training") return "Learning from " + p.title;
+  if (p.status === "evaluating") {
+    const action = p.phase === "during book review" ? "Reviewing the book’s held-out passages" :
+      "Checking held-out text " + p.phase + " the update";
+    return action + " · " + p.window + " of " + p.windows;
+  }
+  if (p.status === "training") return job.reading ? "Training on the next passage…" : "Learning from " + p.title;
   if (p.status === "completed") return p.accepted ? "Saved the improvement." : "Kept the previous model.";
   if (p.status === "downloaded") return "Downloaded " + p.title;
   return p.warning || p.title || "Finding the next eligible book…";
+}
+function readingProgress(job) {
+  const active = ["running", "stopping"].includes(job.status);
+  const { position, total, attempted, accepted, lr, last_accepted } = job.reading || {};
+  const known = job.status !== "idle" && Boolean(job.reader?.title) &&
+    [position, total, attempted, accepted].every(n => Number.isSafeInteger(n) && n >= 0) &&
+    total > 0 && position <= total && accepted <= attempted && Number.isFinite(lr) && lr > 0 && lr <= 1;
+  const currentBook = active && !["discovering", "retrying", "downloaded"].includes(job.progress?.status);
+  write("reader", (active || known) && job.reader?.title ?
+    (currentBook ? "Verified book · " : "Last book · ") + job.reader.title :
+    active ? "This computer’s book reader is active." : "Select Train to download public books on this computer.");
+  show("reading", known);
+  if (!known) return;
+  write("book-tokens", position.toLocaleString("en") + " of " + total.toLocaleString("en") + " tokens");
+  $("book-progress").max = total;
+  $("book-progress").value = position;
+  write("book-updates", accepted.toLocaleString("en") + " of " + attempted.toLocaleString("en") +
+    (attempted === 1 ? " attempt" : " attempts"));
+  show("last-decision", attempted > 0 && typeof last_accepted === "boolean");
+  write("book-result", last_accepted === true ? "Accepted" : last_accepted === false ? "Rejected" : "");
+  write("book-rate", lr.toLocaleString("en", { maximumSignificantDigits: 4 }));
 }
 function controls() {
   const problem = unavailable ? "Waiting for the desktop service to reconnect…" : error || current?.warning;
@@ -229,9 +254,7 @@ function render() {
   topology(model, agent);
   limits();
   write("backup", current.backed_up ? "Redundant copies" : "Limited redundancy");
-  write("reader", ["running", "stopping"].includes(job.status) ?
-    (job.reader?.title ? "Verified book · " + job.reader.title : "This computer’s book reader is active.") :
-    "Select Train to download public books on this computer.");
+  readingProgress(job);
   write("progress", progress(job));
   controls();
 }

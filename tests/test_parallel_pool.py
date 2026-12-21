@@ -10,7 +10,7 @@ import torch
 
 from test_book_discovery import mirror
 from velveteen import parallel_pool
-from velveteen.book_discovery import BookDiscovery
+from velveteen.book_progress import ReadingProgress
 from velveteen.checkpoint import save_checkpoint
 from velveteen.config import ModelConfig
 from velveteen.dataset import prepare_dataset
@@ -307,17 +307,19 @@ def test_real_reader_only_contacts_mirror_on_the_computer_that_pressed_train(ses
     a.post("/api/chat", CHAT)
     mirror.index.assert_not_called()
     mirror.fetch.assert_not_called()
-    finished = BookDiscovery.complete
+    finished = ReadingProgress.finish
 
-    def one_lesson(books):
-        finished(books)
+    def one_lesson(progress, page, accepted):
+        updated = finished(progress, page, accepted)
         b.cancel.set()
+        return updated
 
-    monkeypatch.setattr(BookDiscovery, "complete", one_lesson)
+    monkeypatch.setattr(ReadingProgress, "finish", one_lesson)
     b.post("/api/training", {"confirm_train": True, "confirm_internet": True})
     b.training_thread.join(45)
     assert b.job["status"] == "cancelled" and b.job["progress"]["status"] == "completed"
     assert b.job["progress"]["provenance"]["book"]["source_id"] == "pg-book-123"
+    assert b.job["progress"]["reading"]["position"] == b.pipe.config.context_length
     assert b.job["reader"]["key"] == "pg-book-123" and b.job["reader"]["title"]
     assert mirror.fetch.call_count == 1 and b.pipe.root in mirror.fetch.call_args.args[1].parents
     assert (b.pipe.root / "books.sqlite3").is_file()
@@ -586,3 +588,36 @@ def test_old_and_new_record_formats_interoperate(sessions, tmp_path, monkeypatch
     b.refresh(b.wire.refresh())
     assert b.status()["network_generation"] == b.model["generation"] == 2
     assert len([op for op, _, _ in b.wire.calls if op == "shared/record"]) == 2
+
+
+def test_reader_keeps_the_last_decision_until_the_book_changes(sessions, monkeypatch):
+    host, _, _ = sessions
+    online(host)
+    initial = dict(position=0, total=23, attempted=0, accepted=0, lr=.01)
+    first = dict(status="training", book_id="pg-book-1", title="First", reading=initial)
+    rejected = dict(initial, position=16, attempted=1, lr=.005)
+    finished = dict(rejected, position=23, attempted=2, accepted=1)
+    second = dict(first, book_id="pg-book-2", title="Second", reading=dict(initial, total=42, lr=.005))
+    snapshots = []
+
+    def train(*args, report, **kwargs):
+        report(first)
+        report(dict(status="completed", accepted=False, reading=rejected))
+        report(dict(first, reading=rejected))
+        report(dict(status="evaluating", phase="during book review", window=1, windows=3))
+        snapshots.append(host.status()["job"])
+        report(dict(status="completed", accepted=True, reading=finished))
+        report(dict(status="discovering"))
+        snapshots.append(host.status()["job"])
+        report(second)
+
+    monkeypatch.setattr(parallel_pool, "train", train)
+    host.post("/api/training", {"confirm_train": True, "confirm_internet": True})
+    host.training_thread.join(3)
+    assert host.job["status"] == "completed"
+    evaluating, discovering = snapshots
+    assert evaluating["reading"] == dict(rejected, last_accepted=False)
+    assert discovering["reader"]["key"] == first["book_id"]
+    assert discovering["reading"] == dict(finished, last_accepted=True)
+    assert host.job["reader"]["key"] == second["book_id"]
+    assert host.job["reading"] == second["reading"] and "last_accepted" not in second["reading"]

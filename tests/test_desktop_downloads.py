@@ -60,6 +60,8 @@ def test_desktop_links_and_consent(page, suffixes):
     assert "metadata" in hero and "U.S. public domain" in hero and "local rights" in hero
     assert "bias" in hero and "skips duplicates" in hero and "SHA-256" in hero
     assert "passage from one book" in hero and "only part" in hero
+    assert "In development on GitHub" in hero and "revisits previously sampled books" in hero
+    assert "adjusts the learning rate" in hero and "not in the installers" in hero
     assert "as soon as any upload and required checks finish" in hero
     assert "Training can still pause" in hero and "memory, storage" in hero
     assert "rotates through" not in hero

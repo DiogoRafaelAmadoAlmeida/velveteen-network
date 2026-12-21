@@ -29,6 +29,7 @@ def test_desktop_source_selection(tmp_path):
     selected = {file.relative_to(stage).as_posix() for file in stage.rglob("*") if file.is_file()}
     assert {"runtime.py", "src/velveteen/server.py", "src/velveteen/static/index.html",
             "src/velveteen/evolution_generation.py", "src/velveteen/parallel_pool.py", "src/velveteen/shared_history.py",
+            "src/velveteen/book_queue.py", "src/velveteen/book_progress.py",
             "src/velveteen/static/parallel.html", "src/velveteen/static/parallel.js", "src/velveteen/static/parallel.css",
             "holochain/client/bridge.mjs", "holochain/happ/velveteen_network.happ"} <= selected
     assert {item.split("/")[0] for item in selected} == {"runtime.py", "src", "licenses", "holochain"}

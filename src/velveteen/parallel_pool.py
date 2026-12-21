@@ -411,14 +411,25 @@ class Pool:
             self.job = dict(self.job, progress={})
 
         def report(event):
-            self.job = dict(self.job, progress=event)
-            if event.get("status") == "training" and event.get("book_id"):
-                self.job = dict(self.job, reader={"key": event["book_id"], "title": event["title"]})
-            if event.get("status") == "completed":
+            # A poll often misses the brief completion event. Keep the last
+            # decision and book cursor through scoring, discovery and waits.
+            changes = {"progress": event}
+            status = event.get("status")
+            if status == "training":
+                key = event.get("book_id")
+                changes["reader"] = {"key": key, "title": event["title"]} if key else None
+                changes["reading"] = event.get("reading")
+                if key and changes["reading"] and key == (self.job.get("reader") or {}).get("key"):
+                    last = (self.job.get("reading") or {}).get("last_accepted")
+                    changes["reading"] = dict(changes["reading"], last_accepted=last)
+            elif status == "completed" and event.get("reading"):
+                changes["reading"] = dict(event["reading"], last_accepted=event["accepted"])
+            self.job = dict(self.job, **changes)
+            if status == "completed":
                 with self.pipe.lock:
                     self._snapshot()
                 wait_for_storage()
-            if event.get("status") == "training":
+            if status == "training":
                 with self.pipe.lock:
                     self._sync()
                 wait_for_storage()

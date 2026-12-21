@@ -14,7 +14,8 @@ from threading import Event
 import torch
 
 from . import enrollment as en
-from .book_discovery import BookDiscovery
+from .book_progress import ReadingProgress
+from .book_queue import BookQueue
 from .checkpoint_sync import _durable_json
 from .dataset import load_prepared_dataset
 from .evolution import _checked_reader, _check_reader_evidence, _provenance
@@ -61,7 +62,7 @@ def _tokens(tokenizer, documents, cancel):
 
 def _pin(pipeline, evaluation, cancel):
     """Check history through rollbacks, even if a local discovery cache has been evicted."""
-    history = []
+    history = {}
     tip = pipeline.tip
     while True:
         _check(cancel)
@@ -72,7 +73,12 @@ def _pin(pipeline, evaluation, cancel):
                 raise ValueError("pipeline history has a different or missing evaluation pin")
             if "reader" in evidence or "book" in evidence:
                 _check_reader_evidence(evidence, [evaluation])
-                history.append({"body": evidence})
+                # Check every signed step, but keep only one receipt per book
+                # in RAM. Prefer the local reader's original signed edition.
+                key = evidence["reader"]
+                author = body.get("author", pipeline.owner)
+                if key not in history or author == pipeline.owner:
+                    history[key] = {"body": evidence, "author": author}
         if body["previous"] is None:
             break
         tip = body["previous"]
@@ -87,7 +93,7 @@ def _pin(pipeline, evaluation, cancel):
             raise ValueError("pipeline evaluation pin mismatch")
     else:
         _durable_json(path, dict(body=pin, signature=en.sign(pipeline.key, DOMAIN, pin)))
-    return history
+    return list(history.values())
 
 
 class _BookHead:
@@ -128,13 +134,17 @@ def _holdout(tokens, context, cancel, report, attempt):
 def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path | None = None,
           discover_books: bool = False, steps: int = 1, lr: float = .01,
           cancel: Event, report: Callable[[dict], None], start_offset: int | None = None) -> dict:
-    """Take one sampled SGD step per completed attempt. Zero steps runs until stopped.
+    """Take one SGD step per attempt. Zero steps runs until stopped.
 
+    Discovered books advance in order. Explicit public fixtures retain their
+    requested learning rate and sampling offsets for reproducible experiments.
     The caller must designate only public, permitted plain text. File format and
     provenance checks cannot establish the privacy or licensing of arbitrary prose.
     """
     if type(discover_books) is not bool or (dataset is not None) == discover_books:
         raise ValueError("choose exactly one prepared dataset or book discovery")
+    if discover_books and start_offset is not None:
+        raise ValueError("book discovery uses the saved reading position")
     if type(steps) is not int or steps < 0 or type(lr) not in (int, float) or not 0 < lr <= 1:
         raise ValueError("invalid pipeline training budget or learning rate")
     if not pipeline.worker.training or pipeline.state is None:
@@ -161,15 +171,17 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
             if tokens.numel() <= context:
                 raise ValueError("training split needs more tokens than the context length")
         history = _pin(pipeline, evaluation_id, cancel)
+        page = None
         if discover_books:
             head = _BookHead(pipeline, identity, test, history)
-            books = resources.enter_context(closing(BookDiscovery(head)))
+            books = resources.enter_context(closing(BookQueue(head)))
+            progress = ReadingProgress(books, pipeline, evaluation_id, lr, cancel)
         completed = 0
         while not steps or completed < steps:
             _check(cancel)
             if not pipeline.worker.training:
                 raise ValueError("training requires opt-in")
-            if discover_books:
+            if discover_books and page is None:
                 reader, wait = books.acquire(cancel, report)
                 _check(cancel)
                 if reader is None:
@@ -178,14 +190,20 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                     continue
                 data, evidence = _checked_reader(reader, [test], pipeline.root, pipeline.owner)
                 tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
-            start = secrets.randbelow(tokens.numel() - context) if start_offset is None else start_offset
-            if type(start) is not int or not 0 <= start < tokens.numel() - context:
-                raise ValueError("invalid training window offset")
-            window = tokens[start:start + context + 1].unsqueeze(0)
+                page = progress.open(data.manifest, tokens.numel() - 1)
+            if page is not None:
+                start, inputs, labels = page.window(tokens, context)
+                rate = progress.rate
+            else:
+                start = secrets.randbelow(tokens.numel() - context) if start_offset is None else start_offset
+                if type(start) is not int or not 0 <= start < tokens.numel() - context:
+                    raise ValueError("invalid training window offset")
+                window = tokens[start:start + context + 1].unsqueeze(0)
+                inputs, labels, rate = window[:, :-1], window[:, 1:], lr
             provenance = dict(evidence, evaluation=evaluation_id, start=start)
             report(dict(status="training", attempt=completed + 1, completed=completed,
                         title=data.manifest["source"], dataset=evidence["dataset"],
-                        **({"book_id": evidence["book"]["source_id"]} if discover_books else {})))
+                        **({"book_id": evidence["reader"], "reading": page.report(rate)} if page else {})))
             _check(cancel)
             with pipeline.lock:
                 if pipeline.wire is not None:
@@ -194,14 +212,31 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                            for row in pipeline.state["placements"] for p in row):
                         raise ValueError("a pipeline participant has not consented to training")
                 _check(cancel)
+                if page is not None:
+                    review = None
+                    if page.position + context >= page.total:
+                        # The book's own reserved paragraphs get a forward pass
+                        # only. They never influence gradients or replace the
+                        # independent pinned exam that gates every proposal.
+                        review_tokens = _tokens(pipeline.tokenizer, data.validation_documents, cancel)
+                        review_windows = _holdout(review_tokens, context, cancel,
+                                                  lambda item: report(dict(item, phase="during book review")),
+                                                  completed + 1)
+                        with torch.no_grad():
+                            review = (review_tokens.numel() - 1, pipeline._evaluate(pipeline.state, review_windows))
+                        _check(cancel)
+                    progress.begin(page, pipeline.tip, evidence["dataset"], start, review)
                 holdout = _holdout(validation, context, cancel, report, completed + 1)
-                pipeline.train_step(window[:, :-1], window[:, 1:], lr=lr, holdout=holdout,
+                pipeline.train_step(inputs, labels, lr=rate, holdout=holdout,
                                     provenance=provenance, cancel=cancel)
                 completed += 1
                 pipeline.last.update(completed=completed, attempt=completed)
                 result = dict(status="completed", title=data.manifest["source"],
                               generation=pipeline.state["generation"], **deepcopy(pipeline.last))
-            if discover_books:
-                books.complete()
+                if page is not None:
+                    page = progress.finish(page, result["accepted"])
+                    result["reading"] = page.report(progress.rate)
+                    if page.position == page.total:
+                        page = None
             report(deepcopy(result))
         return result

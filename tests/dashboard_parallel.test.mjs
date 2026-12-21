@@ -542,6 +542,80 @@ async function sharedLimits(extra = {}) {
   return { api, get, data, choose, submit, posts };
 }
 
+test("book coverage keeps advancing when the shared model rejects an update", async () => {
+  const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
+  assert.match(html, /<label for="book-progress">Book progress<\/label>/);
+  assert.match(html, /<progress id="book-progress"[^>]+aria-describedby="book-tokens"/);
+  const { get, api, data, posts } = await sharedLimits();
+  assert.equal(get("#reading").hidden, true);
+  const job = data.job = { status: "running", reader: { key: "pg-book-42", title: "Test book" },
+    reading: { position: 0, total: 1027, attempted: 0, accepted: 0, lr: 0.001 },
+    progress: { status: "training", title: "Test book" } };
+  await api.refresh();
+  assert.equal(get("#reading").hidden, false);
+  assert.equal(get("#reader").textContent, "Verified book · Test book");
+  assert.equal(get("#book-tokens").textContent, "0 of 1,027 tokens");
+  assert.equal(get("#last-decision").hidden, true);
+  assert.equal(get("#book-progress").value, 0);
+  assert.equal(get("#book-progress").max, 1027);
+  assert.equal(get("#book-rate").textContent, "0.001");
+  Object.assign(job.reading, { position: 64, attempted: 1, last_accepted: false, lr: 0.00005 });
+  // The next poll can land after the "completed" status has already disappeared.
+  job.progress = { status: "evaluating", phase: "before", window: 10, windows: 474 };
+  await api.refresh();
+  assert.equal(get("#book-updates").textContent, "0 of 1 attempt");
+  assert.equal(get("#book-result").textContent, "Rejected");
+  assert.equal(get("#last-decision").hidden, false);
+  assert.equal(get("#book-progress").value, 64);
+  assert.equal(get("#book-rate").textContent, "0.00005");
+  assert.equal(get("#chat-generation").textContent, "152");
+  assert.match(get("#progress").textContent, /held-out text before.*10 of 474/);
+  job.progress = { status: "evaluating", phase: "during book review", window: 1, windows: 25 };
+  await api.refresh();
+  assert.equal(get("#progress").textContent, "Reviewing the book’s held-out passages · 1 of 25");
+  assert.equal(get("#book-progress").value, 64);
+  job.progress = { status: "storage" };
+  await api.refresh();
+  assert.equal(get("#book-result").textContent, "Rejected");
+  assert.match(get("#progress").textContent, /Waiting for space/);
+  assert.equal(get("#stop").disabled, false);
+  Object.assign(job.reading, { position: 1027, attempted: 17, accepted: 2, last_accepted: true });
+  job.progress = { status: "discovering", title: "Looking for the next book" };
+  await api.refresh();
+  assert.equal(get("#reader").textContent, "Last book · Test book");
+  assert.equal(get("#book-tokens").textContent, "1,027 of 1,027 tokens");
+  assert.equal(get("#book-progress").value, 1027);
+  assert.equal(get("#book-updates").textContent, "2 of 17 attempts");
+  assert.equal(get("#book-result").textContent, "Accepted");
+  Object.assign(job, { reader: { key: "pg-book-47", title: "Another book" },
+    reading: { position: 0, total: 900, attempted: 0, accepted: 0, lr: 0.002 },
+    progress: { status: "training", title: "Another book" } });
+  await api.refresh();
+  assert.equal(get("#reader").textContent, "Verified book · Another book");
+  assert.equal(get("#last-decision").hidden, true);
+  assert.equal(get("#book-result").textContent, "");
+  job.status = "cancelled";
+  await api.refresh();
+  assert.equal(get("#reading").hidden, false);
+  assert.equal(get("#reader").textContent, "Last book · Another book");
+  assert.equal(get("#stop").hidden, true);
+  assert.equal(get("#train").disabled, false);
+  assert.deepEqual(posts, []);
+});
+
+test("legacy and incomplete reader reports never invent book progress", async () => {
+  const { get, api, data } = await sharedLimits({ job: { status: "running",
+    reader: { key: "pg-book-42", title: "Test book" }, progress: { status: "training", title: "Test book" } } });
+  assert.equal(get("#reading").hidden, true);
+  assert.equal(get("#progress").textContent, "Learning from Test book");
+  for (const invalid of [{ position: 11 }, { total: 0 }, { accepted: 4 }, { attempted: -2 }, { lr: null }]) {
+    data.job.reading = { position: 8, total: 10, attempted: 2, accepted: 1, lr: 0.001, ...invalid };
+    await api.refresh();
+    assert.equal(get("#reading").hidden, true);
+    assert.equal(get("#stop").disabled, false);
+  }
+});
+
 test("Enter sends one prompt through the form and Shift+Enter leaves line breaks to the textarea", async () => {
   const { get, posts, submit } = await sharedLimits();
   const input = get("#prompt");

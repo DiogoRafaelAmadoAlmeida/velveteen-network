@@ -422,6 +422,78 @@ def late_desktop(home, admin, app):
         assert pool.training_thread is None
 
 
+def book_peer(home, admin, app):
+    """Reopen the fully synchronized late arrival as an idle layer host."""
+    stop = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    with participant(home, admin, app, shared=True) as (pool, wire):
+        assert pool.status()["model"]["generation"] == 2
+        while not stop.wait(1):
+            pool.refresh(wire.refresh())
+        assert pool.status()["job"] == {"status": "idle"}
+        peer, = set(pool.model["assigned_bytes"]) - {wire.agent_id}
+        _, revision = verify_learning(pool, pool.model, peer)
+        assert revision["evidence"]["provenance"]["reader"] == "pg-book-123"
+
+
+def distributed_book(home, pool, wire, child):
+    """Keep the mirror synthetic. Use real gradients, transfers, score checks and storage."""
+    import gzip
+    from unittest.mock import patch
+    from velveteen import language_data as source
+    from velveteen.dataset import load_prepared_dataset
+    from velveteen.parallel_learning import train
+
+    raw = (b"The birds return to the port. A ship sails towards the harbour.\n\n"
+           + b"A ship sails into the harbour. The gulls return to the port. " * 5
+           + b"A sailor watches the tide.")
+    folder = home / "synthetic-book"
+    source._prepare_book(raw.decode(), folder, dict(
+        source_id="pg-book-123", source="Synthetic harbour book", author="Synthetic author",
+        language="en", source_url=source.discovery_url(123), license=source.DISCOVERY_LICENSE,
+        raw_bytes=len(raw), raw_sha256=sha256(raw).hexdigest()))
+    book = load_prepared_dataset(folder)
+    catalog = gzip.compress(b"Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves\n"
+                            b"123,Text,2001-01-01,Synthetic harbour book,en,Author 1800-1880,Fiction,PR,\n")
+    total = len(pool.pipe.tokenizer.encode_documents(book.train_documents)) - 1
+    width = pool.pipe.config.context_length
+    assert total > 2 * width and total % width
+    initial = settled(pool, wire, 2, 2, child=child)
+    peer, = set(initial["assigned_bytes"]) - {wire.agent_id}
+    wire.calls.clear()
+    results = []
+
+    def report(event):
+        assert event["status"] != "retrying", "expected a single complete synthetic book"
+        if event["status"] == "completed":
+            results.append(event)
+            pool._snapshot()
+
+    with patch.object(source, "download_book_index", return_value=catalog), \
+            patch.object(source, "acquire_discovered", return_value=book) as fetch, \
+            patch.object(source, "check_book_online", return_value=False), \
+            patch.object(source, "_mirror_bytes", side_effect=AssertionError("unexpected external request")):
+        # Reopen the reader partway through the same edition to verify durable progress.
+        for steps in (2, math.ceil(total / width) - 2):
+            train(pool.pipe, pool.identity, pool.evaluation, discover_books=True, steps=steps,
+                  cancel=Event(), report=report)
+        assert fetch.call_count == 1
+    assert [r["provenance"]["start"] for r in results] == [
+        min(offset, total - width) for offset in range(0, total, width)]
+    assert [r["reading"]["position"] for r in results] == [
+        min(offset + width, total) for offset in range(0, total, width)]
+    assert len({r["lr"] for r in results}) > 1
+    assert all(r["lr"] == prev["reading"]["lr"] for prev, r in zip(results, results[1:]))
+    accepted = sum(r["accepted"] for r in results)
+    assert 0 < accepted < len(results) and not pool.worker.trials
+    assert all(wire.calls[peer, op] for op in ("shared/forward", "shared/backward", "shared/promote"))
+    final = settled(pool, wire, 2 + accepted, 2, child=child)
+    _, revision = verify_learning(pool, final, wire.agent_id)
+    assert revision["evidence"]["provenance"]["book"]["dataset_id"] == book.manifest["dataset_id"]
+    print(json.dumps(dict(book_targets=total, windows=len(results), accepted=accepted,
+                          rates=[r["lr"] for r in results], generation=final["generation"])), flush=True)
+
+
 def shared_desktops(root, uri):
     """Train together, recover the learned decoder alone and reconnect the original identity."""
     seed = "private-shared-decoder-" + secrets.token_hex(24)
@@ -482,7 +554,10 @@ def shared_desktops(root, uri):
                     report_at = time.monotonic() + 30
                 time.sleep(2)
             assert child.returncode == 0, "the new desktop failed its generation checks"
-        assert pool.pipe.tip == second_tip
+            assert pool.pipe.tip == second_tip
+            with worker_process(installation, "_book_peer") as host:
+                distributed_book(node.data, pool, wire, host)
+            assert host.returncode == 0, "the book worker did not independently verify the new revision"
     print("A fresh idle desktop saw network generation 2 at local generation 0 and caught up. "
           "All private desktop conductors stopped.", flush=True)
 
@@ -655,6 +730,8 @@ if __name__ == "__main__":
         first_desktop(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
     elif len(sys.argv) == 4 and sys.argv[1] == "_newcomer":
         late_desktop(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "_book_peer":
+        book_peer(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
     elif len(sys.argv) == 4 and sys.argv[1] == "_worker":
         serve(Path.cwd(), int(sys.argv[2]), int(sys.argv[3]))
     else:
