@@ -25,6 +25,8 @@ If two computers each advance from 8 to 9 independently, the network shows 9. Co
 
 Discovery takes time. A disconnected computer keeps the highest history it has already checked. When it reconnects, it can pass that history to other computers even if the original trainer is offline. A completely new computer needs a reachable participant with those records. A counter cannot recover lost weights or show progress on unreachable computers.
 
+**If a new computer stays at 0**, leave the computer with the newer history connected and check whether both dashboards see peers. Training can stay off. With no peers, check that both use the same network and compatible seed. With peers present, the first download and verification of a long history can take time. Development builds renew membership while fetching pages and reuse signed records after an interruption in the same session. Only a verified chain advances the counter.
+
 The separate [legacy browser workflow](README.md#learn-on-one-computer-and-add-peers) has its own optional sharing network. There, **Network generation** shows the highest published generation reported by reachable authors, including this computer. These are signed author reports about individual models. They can expire. Private training stays separate, and local chat keeps using the selected local checkpoint.
 
 ## How progressive growth works
@@ -52,6 +54,12 @@ For book discovery, each reader saves its position and adaptive learning rate lo
 On the explicit pipeline CLI, `--discover-books` uses the same traversal. `--steps` counts attempted windows, including rejections. A value of zero continues until stopped. Explicit `--dataset` experiments retain their fixed rate and sampling behavior. The separate legacy browser learner keeps its existing schedule.
 
 Updated readers ask each worker to stage new blocks in temporary storage during evaluation. Workers discard rejected blocks, including those computed for someone else. The dashboard’s **Freed since launch** counter tracks released temporary data on this computer. A lost connection can delay cleanup until the attempt expires. Older participants can still save candidates permanently. Every existing shard is preserved on upgrade because an unreferenced file may be another participant’s only backup.
+
+### Keeping solo training small
+
+**Solo weight cleanup (development build only).** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone. The v0.1.8-alpha installers predate this control.
+
+During uninterrupted solo training, the steady weight store needs roughly two model copies plus space for a candidate during evaluation. At 4.9 MiB per model that means about 9.8 MiB between steps. Larger models need more space. Signed records, book progress and Holochain data grow separately. A peer joining, an interrupted save or a failed file check can leave additional weights on disk. **Freed since launch** counts discarded trials and replaced solo weights separately.
 
 The [portable journal](src/velveteen/shared_history.py) starts at a common fingerprint of the original architecture, tokenizer, exact seed layers and evaluation set. Each accepted training or growth event links to its parent, with a signature from the participant that produced it. The [local selection](src/velveteen/shared_model.py) verifies the chain, every candidate layer and the held-out score before serving an incoming learned model. No other computer grants an approval. A signature does not establish model quality or exclude malicious computation.
 

@@ -22,6 +22,8 @@ Every desktop conversation uses [Online chat](#run-one-model-across-computers) w
 
 **Network generation** shows the highest generation in the shared model’s signed history that this computer has verified. **Local generation** identifies the model selected here for chat, even when other computers run some of its layers. If you see **Network generation 12** and **Local generation 11**, your computer has checked the newer history but cannot yet reach or verify all the weights for generation 12. Discovery takes time. Disconnected computers can see different values.
 
+A new computer starts at **0** with the packaged seed. Leave both computers connected to the same network while the new one discovers a peer and checks its signed history. You can leave training off. A reachable peer can supply that history even when it lacks some weights.
+
 See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted) for an example.
 
 ### Train on public books
@@ -51,6 +53,8 @@ Under **This computer**, set each limit separately and choose **Apply** beside i
 **Freed since launch** shows how many temporary shards this computer has released and how much space they occupied. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.
 
 **Upgrading keeps all accepted history** and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.
+
+**Solo weight cleanup (development build only).** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone. The v0.1.8-alpha installers predate this control.
 
 ## About the project
 

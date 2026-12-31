@@ -2033,7 +2033,7 @@ class ParallelHandler(LocalRequestHandler):
             return self._send_error_json(403, "local_only", "Local desktop only.")
         path = urlsplit(self.path).path
         if path not in {"/api/pool/refresh", "/api/pool/memory", "/api/pool/storage",
-                        "/api/training", "/api/training/stop", "/api/chat"}:
+                        "/api/pool/retention", "/api/training", "/api/training/stop", "/api/chat"}:
             return self._send_error_json(404, "not_found", "Unknown desktop action.")
         try:
             result = self.server.pool.post(path, self._read_json())

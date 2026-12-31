@@ -11,7 +11,7 @@ import torch
 from torch.nn import functional as F
 
 from . import enrollment as en
-from .checkpoint_sync import _durable_json
+from .checkpoint_sync import _durable_json, _sync_directory
 from .generations import _id
 from .model_parallel import FAULT, Pipeline, placement
 from .parallel_layers import CheckpointSource, Stage, shared_identity_block, stages
@@ -21,6 +21,7 @@ from .shared_history import Journal, rank, LOSS_TOLERANCE
 from .tokenizer import ByteBPETokenizer
 
 POINTER = "velveteen-shared-decoder-local-selection-v1"
+RETENTION = "velveteen-shared-decoder-solo-files-v1"
 
 
 class SharedPipeline(Pipeline):
@@ -30,6 +31,9 @@ class SharedPipeline(Pipeline):
 
     def __init__(self, root, identity, worker, seed, evaluation, copies=0):
         super().__init__(root, identity, worker, copies=copies, progressive=True)
+        self.compact_history = False
+        self._receipt = self.root / "local-retention.json"
+        self._publication = None
         self.tokenizer = ByteBPETokenizer.load(Path(seed) / "tokenizer.json")
         material = _prepared(evaluation)
         self.validation = _tokens(self.tokenizer, material.validation_documents, Event())
@@ -38,6 +42,7 @@ class SharedPipeline(Pipeline):
             if self.tokenizer.tokenizer_id != source.tokenizer_id or self.tokenizer.vocab_size != cfg.vocab_size:
                 raise ValueError("invalid shared decoder tokenizer")
             digests = [content(source.extract(i)) for i in stages(cfg)]
+            self._seed_digests = frozenset(digests)
             self.journal = Journal(self.root, cfg, source.tokenizer_id, digests, material.manifest["dataset_id"])
             self.space = self.journal.genesis
             with worker.lock:
@@ -82,6 +87,8 @@ class SharedPipeline(Pipeline):
         if op not in {"capacity", "forget", "put", "check", "read", "stored", "backup", "forward", "backward",
                       "promote"}:
             raise ValueError("unknown shared operation")
+        if agent != self.owner:
+            self.retain_for_peer()
         if op not in {"capacity", "forget"}:
             cfg = checked_config(meta["config"])
             if cfg.n_layers < self.base.n_layers or replace(cfg, n_layers=self.base.n_layers) != self.base:
@@ -178,6 +185,81 @@ class SharedPipeline(Pipeline):
         keep = [d for d, row in zip(self.state["digests"], self.state["placements"]) if self.owner in row]
         self.worker.handle(self.space, "trim", {"keep": keep})
 
+    def retain_for_peer(self):
+        """A peer may now depend on our copy, even after its presence lease expires."""
+        with self.worker.lock:
+            self._publication = None
+            if self._receipt.is_file() and not self._receipt.is_symlink():
+                self._receipt.unlink()
+                _sync_directory(self.root)
+
+    def _solo(self):
+        return (self.compact_history is True and set(self.capacities) == {self.owner}
+                and (self.wire is None or not self.wire.members() and not self.wire.pending))
+
+    def _publish_weights(self, candidate, trial, staged, head):
+        # A digest alone cannot distinguish our files from a peer's only backup.
+        # Record only files that did not exist before our local promotion.
+        self._publication = None
+        if self._solo() and all(row == [self.owner] for state in (candidate, trial)
+                                for row in state["placements"]):
+            with self.worker.lock:
+                fresh = {d for d in candidate["digests"] if not self.worker._path(self.space, d).exists()}
+                super()._publish_weights(candidate, trial, staged, head)
+                self._publication = (candidate, fresh)
+            return
+        super()._publish_weights(candidate, trial, staged, head)
+
+    def _eligible(self, parent):
+        if not self._receipt.exists():
+            return {}
+        if self._receipt.is_symlink() or not self._receipt.is_file() or self._receipt.stat().st_size > 1024**2:
+            raise ValueError("unsafe retention receipt")
+        saved = json.loads(self._receipt.read_bytes())
+        body = saved["body"]
+        if (en.signer(saved["signature"], RETENTION, body) != self.owner
+                or body["tip"] != parent):
+            return {}
+        previous = self.journal.read(parent)
+        if (previous["action"] != "train" or previous["author"] != self.owner
+                or not set(body["files"]).issubset(previous["digests"])):
+            return {}
+        return body["files"]
+
+    def _compact(self, candidate):
+        # _select already made the new pointer durable. A maintenance failure
+        # must never turn an accepted update into a retry of the same lesson.
+        with self.worker.lock:
+            publication, self._publication = self._publication, None
+            if publication is None or publication[0] is not candidate:
+                return
+            try:
+                temporary = self._receipt.with_suffix(".tmp")
+                if (not self._solo() or self.path.is_symlink() or self.root.is_symlink() or self._receipt.is_symlink()
+                        or temporary.is_symlink() or temporary.exists() and (
+                            not temporary.is_file() or temporary.stat().st_nlink != 1)):
+                    return
+                saved = json.loads(self.path.read_bytes())
+                if (en.signer(saved["signature"], POINTER, saved["body"]) != self.owner
+                        or saved["body"]["tip"] != self.tip):
+                    return
+                selected = self.journal.read(self.tip)
+                if selected["action"] != "train" or selected["author"] != self.owner:
+                    return
+                for i, digest in enumerate(selected["digests"]):
+                    Stage(self.config, i, self.worker.read(self.space, digest))
+                previous = self._eligible(selected["previous"])
+                current = set(selected["digests"])
+                fresh = {d: self.worker._history_stamp(self.space, d) for d in publication[1]}
+                fresh.update({d: stamp for d, stamp in previous.items() if d in current})
+                receipt = dict(tip=self.tip, files=fresh)
+                _durable_json(self._receipt, dict(body=receipt, signature=en.sign(self.key, RETENTION, receipt)))
+                obsolete = {d: stamp for d, stamp in previous.items()
+                            if d not in current and d not in self._seed_digests}
+                self.worker._retire_history(self.space, obsolete)
+            except FAULT:
+                return
+
     def _select(self, tip, body, plan, protected):
         if self.tip != tip or not self.path.exists():
             pointer = dict(tip=tip)
@@ -195,6 +277,7 @@ class SharedPipeline(Pipeline):
         result = self._select(tip, body, state["placements"], protected)
         if action == "train":
             self._score = body["loss"]
+            self._compact(state)
         if self.wire:
             self.wire.announce(tip, self.journal.raw(tip))
         return result

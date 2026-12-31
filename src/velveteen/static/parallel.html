@@ -136,10 +136,24 @@
               <button id="apply-disk" aria-label="Apply disk limit" disabled>Apply</button>
             </div>
             <p class="fine maximum" id="disk-maximum"></p>
-            <p class="fine" id="disk-detail">Velveteen keeps accepted history and automatically removes rejected weights when the reader and worker support cleanup.</p>
+            <p class="fine" id="disk-detail">Velveteen removes rejected weights automatically when the reader and worker support cleanup.</p>
           </form>
+          <div class="limit" id="retention" hidden>
+            <div class="row">
+              <div role="status"><strong id="retention-label">Solo weight cleanup</strong> · <span id="retention-state">Off</span></div>
+              <button type="button" id="change-retention" aria-labelledby="change-retention retention-label" aria-describedby="retention-detail" disabled>Enable…</button>
+            </div>
+            <p class="fine" id="retention-detail">Permanently delete weights saved here during future solo training once a newer update replaces them. Existing archives stay intact.</p>
+            <p class="fine" id="retention-lock" hidden>Stop training here to change this setting.</p>
+          </div>
+          <div class="limit">
+            <div class="row" id="freed-heading">Freed since launch</div>
+            <dl class="usage" aria-labelledby="freed-heading">
+              <div><dt>Temporary weights</dt><dd id="reclaimed">—</dd></div>
+              <div id="history-usage" hidden><dt>Old solo weights</dt><dd id="history-reclaimed">—</dd></div>
+            </dl>
+          </div>
           <dl class="usage">
-            <div><dt>Freed since launch</dt><dd id="reclaimed">—</dd></div>
             <div><dt>Pool backups</dt><dd id="backup">—</dd></div>
           </dl>
           <p class="fine">If a computer goes offline, others can continue with enough memory and a valid copy or disk backup of every layer.</p>
@@ -160,6 +174,16 @@
         <p>Stop training turns off this computer’s reader. Disconnect and quit to stop contributing computation as well.</p>
       </div>
       <div class="actions"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary">Train</button></div>
+    </form>
+  </dialog>
+  <dialog id="retention-consent" aria-labelledby="retention-question" aria-describedby="retention-warning">
+    <form method="dialog">
+      <h2 id="retention-question">Enable solo weight cleanup?</h2>
+      <div id="retention-warning">
+        <p>On this computer, Velveteen will permanently delete weights saved during future solo training once a newer update replaces them. You won’t be able to restore those versions from this computer.</p>
+        <p>Velveteen keeps the current weights, original seed, signed history, peer replicas and existing archives.</p>
+      </div>
+      <div class="actions"><button value="cancel" autofocus>Cancel</button><button value="enable" class="danger">Enable deletion</button></div>
     </form>
   </dialog>
 </body>

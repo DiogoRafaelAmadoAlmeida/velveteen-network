@@ -487,8 +487,12 @@ test("online chat tracks signed network history independently of the selected mo
   await api.refresh();
   assert.equal(get("#generation").textContent, "0");
   assert.equal(get("#chat-generation").textContent, "0");
-  assert.match(get("#generation-note").textContent, /Solo/);
-  Object.assign(data, { peers: 2, network_generation: 156, synced: false });
+  assert.match(get("#generation-note").textContent, /Solo.*Looking for peers/);
+  Object.assign(data, { peers: 2, synced: false });
+  await api.refresh();
+  assert.equal(get("#generation").textContent, "0");
+  assert.match(get("#generation-note").textContent, /Peers found.*verifies signed training history/);
+  data.network_generation = 156;
   await api.refresh();
   assert.equal(get("#generation").textContent, "156");
   assert.equal(get("#chat-generation").textContent, "0");
@@ -531,6 +535,7 @@ async function sharedLimits(extra = {}) {
     posts.push([path, body]);
     if (path === "/api/pool/storage") data.storage_limit = body.storage_gib * GiB;
     if (path === "/api/pool/memory") data.budget = body.memory_mib * 1024 ** 2;
+    if (path === "/api/pool/retention") data.compact_history = body.compact_history;
     return jsonReply(data);
   };
   await api.refresh();
@@ -752,6 +757,79 @@ test("a poll leaves the native menu intact but never submits a choice above the 
   disk.onblur();
   assert.equal(disk.value, "8");
   assert.equal(disk.options.at(-1).value, "287");
+});
+
+test("solo cleanup requires explicit confirmation and reports savings separately after disabling", async () => {
+  const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
+  const dialogHtml = html.split('<dialog id="retention-consent"')[1].split("</dialog>")[0];
+  assert.match(dialogHtml, /permanently delete weights saved during future solo training/);
+  assert.match(dialogHtml, /current weights, original seed, signed history, peer replicas and existing archives/);
+  assert.match(dialogHtml, /<button value="cancel" autofocus>Cancel<\/button><button value="enable"/);
+  const { get, api, data, posts } = await sharedLimits({ compact_history: false,
+    reclaimed_history_bytes: 0, reclaimed_history_shards: 0, reclaimed_bytes: GiB, reclaimed_shards: 4 });
+  const button = get("#change-retention"), dialog = get("#retention-consent");
+  assert.equal(get("#retention").hidden, false);
+  assert.equal(get("#retention-state").textContent, "Off");
+  assert.equal(get("#history-reclaimed").textContent, "0 B · 0 shards");
+  let opened = 0;
+  dialog.showModal = () => opened++;
+  button.onclick();
+  dialog.returnValue = "cancel";
+  await dialog.onclose();
+  // Escape preserves the previous return value unless opening clears it.
+  dialog.returnValue = "enable";
+  button.onclick();
+  await dialog.onclose();
+  assert.deepEqual(posts, []);
+  button.onclick();
+  assert.equal(opened, 3);
+  dialog.returnValue = "enable";
+  const saving = dialog.onclose();
+  assert.equal(button.disabled, true);
+  await saving;
+  assert.equal(get("#retention-state").textContent, "On");
+  assert.equal(button.textContent, "Disable");
+  Object.assign(data, { reclaimed_history_bytes: 2 * GiB, reclaimed_history_shards: 1 });
+  await api.refresh();
+  await button.onclick();
+  assert.equal(opened, 3);
+  assert.deepEqual(posts, [
+    ["/api/pool/retention", { compact_history: true, confirm_delete: true }],
+    ["/api/pool/retention", { compact_history: false }],
+  ]);
+  assert.equal(get("#retention-state").textContent, "Off");
+  assert.equal(get("#reclaimed").textContent, "1 GiB · 4 shards");
+  assert.equal(get("#history-reclaimed").textContent, "2 GiB · 1 shard");
+});
+
+test("unsupported, busy or unavailable readers cannot apply a stale cleanup confirmation", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  const button = get("#change-retention"), dialog = get("#retention-consent");
+  assert.equal(get("#retention").hidden, true);
+  assert.equal(get("#history-usage").hidden, true);
+  assert.equal(button.disabled, true);
+  data.compact_history = false;
+  await api.refresh();
+  dialog.showModal = () => {};
+  button.onclick();
+  for (const status of ["running", "stopping"]) {
+    data.job.status = status;
+    await api.refresh();
+    assert.equal(button.disabled, true);
+    assert.equal(get("#retention-lock").hidden, false);
+    dialog.returnValue = "enable";
+    await dialog.onclose();
+  }
+  data.job.status = "cancelled";
+  await api.refresh();
+  assert.equal(button.disabled, false);
+  button.onclick();
+  api.fetch = async () => jsonReply({}, 503);
+  await api.refresh();
+  assert.equal(button.disabled, true);
+  dialog.returnValue = "enable";
+  await dialog.onclose();
+  assert.deepEqual(posts, []);
 });
 
 test("a full shard store lets a running reader increase its limit and Stop stays available", async () => {

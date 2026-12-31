@@ -7,6 +7,7 @@ import secrets
 from threading import Event, Lock, Thread
 import time
 
+from . import enrollment as en
 from .checkpoint_sync import _durable_json
 from .generations import _id
 from .model_parallel import FAULT
@@ -15,6 +16,8 @@ from .parallel_learning import train
 from .parallel_worker import GIB, MIB, StorageFull, content
 from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank
 from .shared_model import SharedPipeline
+
+RETENTION_POLICY = "velveteen-local-history-cleanup-v1"
 
 
 class Pool:
@@ -39,6 +42,10 @@ class Pool:
         self.pending = json.loads(pending.read_bytes()) if pending.exists() else {}
         if not isinstance(self.pending, dict) or not all(_id(a) and _id(t) for a, t in self.pending.items()):
             raise ValueError("invalid pending history")
+        self.retention = self.root / "retention.json"
+        self.pipe.compact_history = self._restore_retention()
+        if self.pending:
+            self.pipe.retain_for_peer()
         # A complete signed history can arrive before its weights. Retain the
         # latest observed depth separately from the model ready for chat.
         self._progress_path = self.root / "network-tip.json"
@@ -88,6 +95,33 @@ class Pool:
             raise ValueError("identity mismatch")
         self.wire = wire
         self.pipe.wire = self
+
+    def _restore_retention(self):
+        # A missing, foreign or damaged preference never grants deletion rights.
+        try:
+            path = self.retention
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024:
+                return False
+            saved = json.loads(path.read_bytes())
+            body = saved["body"]
+            return (body["compact_history"] is True and body["genesis"] == self.pipe.space
+                    and en.signer(saved["signature"], RETENTION_POLICY, body) == self.pipe.owner)
+        except FAULT:
+            return False
+
+    def _retention(self, request):
+        enabled = request.get("compact_history")
+        if type(enabled) is not bool or enabled and request.get("confirm_delete") is not True:
+            raise ValueError("Confirm permanent removal of superseded solo weights.")
+        for path in (self.retention, self.retention.with_suffix(".tmp")):
+            if path.is_symlink() or path.exists() and (not path.is_file() or path.stat().st_nlink != 1):
+                raise ValueError("Unsafe cleanup settings file.")
+        body = dict(compact_history=enabled, genesis=self.pipe.space)
+        with self.worker.lock:
+            if not enabled or not self.pipe.compact_history:
+                self.pipe.retain_for_peer()
+            _durable_json(self.retention, dict(body=body, signature=en.sign(self.pipe.key, RETENTION_POLICY, body)))
+            self.pipe.compact_history = enabled
 
     def _restore_limits(self):
         if self.settings.is_symlink() or self.settings.exists() and not self.settings.is_file():
@@ -174,8 +208,10 @@ class Pool:
                 or not 0 < row["budget"] <= 2**50 or type(row.get("training")) is not bool
                 or row["training"] != self.worker.training or type(row.get("reader")) is not bool):
             raise ValueError("incompatible distributed model")
-        with self.directory:
-            self.online[agent] = (time.monotonic() + 35, row)
+        with self.worker.lock:
+            self.pipe.retain_for_peer()
+            with self.directory:
+                self.online[agent] = (time.monotonic() + 35, row)
 
     def status(self):
         peers = self.members()
@@ -196,6 +232,9 @@ class Pool:
                     storage_choices_gib=storage_choices(disk, storage // GIB),
                     storage_blocked=blocked, reclaimed_bytes=self.worker.reclaimed_bytes,
                     reclaimed_shards=self.worker.reclaimed_shards,
+                    compact_history=self.pipe.compact_history,
+                    reclaimed_history_bytes=self.worker.reclaimed_history_bytes,
+                    reclaimed_history_shards=self.worker.reclaimed_history_shards,
                     connected=self.wire is not None and not self.stop.is_set(), peers=len(current),
                     readers=sum(p["reader"] for p in peers.values()) + int(self.job["status"] == "running"),
                     backed_up=placed and len(current) > 1 and self.pipe.backed_up,
@@ -284,6 +323,15 @@ class Pool:
                 return page.pop(record)
             for peer in agents:
                 try:
+                    # The heartbeat itself may be waiting here. Renew both
+                    # leases before a long transfer outlives the last probe.
+                    with self.directory:
+                        lease = self.online.get(peer)
+                    if self.stop.is_set() or not lease:
+                        continue
+                    if lease[0] <= time.monotonic() + timeout + 4:
+                        row, _ = self.wire.call(peer, "shared/status", self._hello(), timeout=4)
+                        self._remember(peer, row)
                     _, raw = self.call(peer, "record", {"tip": record, "until": until}, timeout=timeout)
                     if not raw or len(raw) > MAX_RECORD:
                         continue
@@ -298,7 +346,7 @@ class Pool:
                 except FAULT:
                     continue
             raise ValueError("missing shared model history")
-        body = self.pipe.journal.sync(tip, fetch)
+        body = self.pipe.journal.sync(tip, fetch, resumable=True)
         self._observe(tip, body)
         return body
 
@@ -502,6 +550,8 @@ class Pool:
                 self._latest()
         elif self.job["status"] in ("running", "stopping"):
             raise ValueError("Stop local training before changing this setting.")
+        elif path == "/api/pool/retention":
+            self._retention(body)
         elif path == "/api/pool/memory":
             with self.pipe.lock:
                 self._memory(body.get("memory_mib"))

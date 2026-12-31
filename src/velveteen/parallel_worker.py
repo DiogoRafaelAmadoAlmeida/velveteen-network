@@ -7,6 +7,7 @@ from dataclasses import replace
 import math
 import os
 from pathlib import Path
+import stat
 import threading
 import time
 from tempfile import NamedTemporaryFile, TemporaryFile
@@ -166,6 +167,7 @@ class Worker:
         self.tapes = {}
         self.trials = {}
         self.reclaimed_bytes = self.reclaimed_shards = 0
+        self.reclaimed_history_bytes = self.reclaimed_history_shards = 0
         self._blocked_at = 0
         self._blocked_trial = None
         self.current_bytes = 0
@@ -256,6 +258,37 @@ class Worker:
         if content(data) != digest:
             raise ValueError("shard hash mismatch")
         return data
+
+    def _history_stamp(self, owner, digest):
+        info = self._path(owner, digest).lstat()
+        if self.root.is_symlink() or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("unsafe history shard")
+        return [info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns]
+
+    def _retire_history(self, owner, files):
+        """Only called locally under a verified shared selection. Never a wire operation."""
+        with self.lock:
+            changed = False
+            try:
+                for digest, stamp in files.items():
+                    path = self._path(owner, digest)
+                    if self._history_stamp(owner, digest) != stamp:
+                        continue
+                    size = len(self.read(owner, digest))
+                    if self._history_stamp(owner, digest) != stamp or size > self.used:
+                        continue
+                    path.unlink()
+                    changed = True
+                    self.used -= size
+                    self._blocked_at = max(0, self._blocked_at - size)
+                    self.reclaimed_history_bytes += size
+                    self.reclaimed_history_shards += 1
+                    for key in list(self.cache):
+                        if key[:2] == (owner, digest):
+                            self.current_bytes -= self.cache.pop(key)[2]
+            finally:
+                if changed:
+                    _sync_directory(path.parent)
 
     def _load(self, owner, digest, config, index):
         path = self._path(owner, digest)

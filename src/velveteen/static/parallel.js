@@ -149,6 +149,12 @@ function controls() {
   $("disk").disabled = locked;
   $("review-disk").disabled = locked;
   $("apply-disk").disabled = locked || selectedDisk === null;
+  const retention = typeof current?.compact_history === "boolean";
+  show("retention", retention);
+  show("retention-lock", training || stopping);
+  $("change-retention").disabled = !retention || locked || training || stopping;
+  write("retention-state", current?.compact_history ? "On" : "Off");
+  write("change-retention", current?.compact_history ? "Disable" : "Enable…");
   write("activity", busy || current?.activity || "");
   write("chat-status", busy === "Generating a reply…" ? busy : "");
   show("prompt-help", busy !== "Generating a reply…");
@@ -198,6 +204,10 @@ function limitChoices(id, choices, maximum, unit, saved, proposed, minimum = 0) 
   if (select.value !== value) select.value = value;
   return pending;
 }
+function freed(bytes, shards) {
+  return Number.isSafeInteger(bytes) && bytes >= 0 && Number.isSafeInteger(shards) && shards >= 0 ?
+    size(bytes) + " · " + shards + (shards === 1 ? " shard" : " shards") : "—";
+}
 function limits() {
   const { budget, resident, storage, storage_limit, storage_blocked, reclaimed_bytes, reclaimed_shards } = current;
   usage("resident", "ram-meter", resident, budget);
@@ -214,13 +224,14 @@ function limits() {
   $("progress").classList.toggle("blocked", current.job.progress?.status === "storage");
   if (blocked) {
     const canRaise = current.storage_max_gib * GiB >= Math.max(storage_limit + 1, storage);
-    write("disk-message", canRaise ? "Raise the disk limit to save new model weights. Accepted history is safe." :
-      current.storage_max_gib ? "The next update exceeds the current maximum disk limit. Free space on this drive. Accepted history is safe." :
-      "The disk maximum is unavailable. Check free space on this drive. Accepted history is safe.");
+    write("disk-message", canRaise ? "Raise the disk limit to save new model weights. Current weights are safe." :
+      current.storage_max_gib ? "The next update exceeds the current maximum disk limit. Free space on this drive. Current weights are safe." :
+      "The disk maximum is unavailable. Check free space on this drive. Current weights are safe.");
     show("review-disk", canRaise);
   }
-  write("reclaimed", Number.isSafeInteger(reclaimed_bytes) && Number.isSafeInteger(reclaimed_shards) ?
-    size(reclaimed_bytes) + " · " + reclaimed_shards + (reclaimed_shards === 1 ? " shard" : " shards") : "—");
+  write("reclaimed", freed(reclaimed_bytes, reclaimed_shards));
+  show("history-usage", typeof current.compact_history === "boolean");
+  write("history-reclaimed", freed(current.reclaimed_history_bytes, current.reclaimed_history_shards));
 }
 function render() {
   const { model, agent, job, synced, connected, readers } = current;
@@ -241,6 +252,8 @@ function render() {
   write("generation", network ?? "—");
   write("chat-generation", model.generation);
   const scope = !connected ? "Offline · Showing saved network history." :
+    network === 0 && !online ? "Solo · No training history verified here yet. Looking for peers." :
+    network === 0 ? "Peers found · The counter updates after this computer verifies signed training history." :
     !online ? "Solo · Showing network history saved here." : "Network generation is the highest seen in signed model records.";
   write("generation-note", network === null ? "Network history unavailable." :
     scope + (network > model.generation ? " Newer weights are unavailable or still being verified. Chat uses the latest verified generation." : ""));
@@ -291,6 +304,21 @@ $("disk-allowance").onsubmit = event => {
     await json(await fetch("/api/pool/storage", post({ storage_gib })));
     selectedDisk = null;
   });
+};
+function saveRetention(enabled) {
+  const body = enabled ? { compact_history: true, confirm_delete: true } : { compact_history: false };
+  return run("Saving solo weight cleanup…", async () => json(await fetch("/api/pool/retention", post(body))));
+}
+$("change-retention").onclick = () => {
+  if ($("change-retention").disabled) return;
+  if (current.compact_history) return saveRetention(false);
+  const dialog = $("retention-consent");
+  dialog.returnValue = "";
+  dialog.showModal();
+};
+$("retention-consent").onclose = () => {
+  if ($("retention-consent").returnValue === "enable" && !$("change-retention").disabled && current.compact_history === false)
+    return saveRetention(true);
 };
 $("refresh").onclick = () => run("Checking layer placement…", async () => json(await fetch("/api/pool/refresh", post({}))));
 $("train").onclick = () => {

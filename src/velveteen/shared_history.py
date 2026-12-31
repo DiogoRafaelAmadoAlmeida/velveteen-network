@@ -5,7 +5,7 @@ pipeline must independently score the actual shards before selecting a tip.
 """
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import replace
 from functools import lru_cache
@@ -35,6 +35,8 @@ DOMAIN = "velveteen-shared-decoder-history-v1"
 MAX_RECORD = 512 * 1024
 MAX_PAGE_RECORDS = 64
 MAX_JOURNAL = 512 * 1024**2
+MAX_RETRY_BYTES = 16 * 1024**2
+MAX_RETRY_RECORDS = 8192
 LOSS_TOLERANCE = 1e-5
 MIN_IMPROVEMENT = 1e-6
 
@@ -142,6 +144,8 @@ class Journal:
         self._used = sum(path.lstat().st_size for path in self.root.glob("*.json"))
         self._lock = Lock()
         self._anchored = deque([self.genesis], maxlen=32)
+        self._retry = OrderedDict()
+        self._retry_bytes = 0
         with self._lock:
             self._store_locked(self.genesis, raw)
 
@@ -292,7 +296,25 @@ class Journal:
             self._anchored.append(tip)
         return tip, checked
 
-    def sync(self, tip: str, fetch: Callable[[str], bytes]) -> dict:
+    def _remember_interruption(self, staged, pending):
+        """Cache signed bytes only after a failed fetch. They are never journal entries."""
+        limit = min(MAX_RETRY_BYTES, self.max_bytes)
+        remaining = limit
+        for record in pending[:MAX_RETRY_RECORDS]:
+            raw = (staged / record[7:]).read_bytes()
+            remaining -= len(raw)
+            if remaining < 0:
+                break
+            with self._lock:
+                if record in self._retry:
+                    self._retry.move_to_end(record)
+                    continue
+                while len(self._retry) >= MAX_RETRY_RECORDS or self._retry_bytes + len(raw) > limit:
+                    self._retry_bytes -= len(self._retry.popitem(last=False)[1])
+                self._retry[record] = raw
+                self._retry_bytes += len(raw)
+
+    def sync(self, tip: str, fetch: Callable[[str], bytes], *, resumable=False) -> dict:
         """Fetch missing records newest-first, then validate from a known prefix.
 
         Temporary files bound RAM independently of branch length. Never let a
@@ -309,7 +331,21 @@ class Journal:
                 while not os.path.lexists(self._path(cursor)):
                     # Inbound requests must be able to read our records while we
                     # wait on another participant, even during simultaneous sync.
-                    raw = fetch(cursor)
+                    raw = None
+                    if resumable:
+                        with self._lock:
+                            raw = self._retry.pop(cursor, None)
+                            if raw is not None:
+                                self._retry_bytes -= len(raw)
+                    if raw is None:
+                        try:
+                            raw = fetch(cursor)
+                        except (OSError, RuntimeError, ValueError):
+                            if resumable:
+                                self._remember_interruption(staged, pending)
+                            raise
+                    # A retry saves a round trip only. Check the content address,
+                    # signature and lineage again, then replay from a known parent.
                     body = self._decode(cursor, raw)
                     with self._lock:
                         if os.path.lexists(self._path(cursor)):

@@ -22,6 +22,10 @@ In v0.1.6-alpha, `GET /api/pool` exposes `network_generation` separately from `m
 
 Previous desktop data stays in place. The automatic desktop protocol uses `parallel/shared-v2`. Explicitly configured CLI experiments retain their original per-identity assignments, signed history, growth and rollback. Neither protocol alters enrollment or approval rules for historical research schemas.
 
+### Catching up with signed history
+
+The [pool](src/velveteen/parallel_pool.py) refreshes membership through Holochain before the 35-second lease runs short during a multi-page fetch. Each page carries at most 64 records. If a transfer breaks, the [journal](src/velveteen/shared_history.py) can reuse up to 8,192 individually checked records or 16 MiB of encoded data across retries, whichever limit comes first. This in-memory cache disappears on exit and has no authority. The receiver checks hashes and signatures again and verifies transitions from a known parent before advancing network generation. Selecting a model for chat still requires its weights and a successful independent evaluation. There is no global clock or central counter.
+
 ### Resumable shared book reading
 
 The [shared reader](src/velveteen/parallel_learning.py) keeps the existing tokenizer, model, context length, signed record format and independent evaluation pin. Each opted-in reader owns a [local queue](src/velveteen/book_queue.py) under the training lock. New tables in `books.sqlite3` add reading positions, decisions, rate state, review scores and retry times. No model import, receipt replacement or generation conversion is required. This schedule applies to shared desktop training and explicit pipeline discovery. Older browser and research workflows keep their own schedules.
@@ -41,6 +45,14 @@ In v0.1.7-alpha, the loopback dashboard reads [local capacity](src/velveteen/par
 The pool persists RAM and disk together in `shared-v2/resources.json` after a settings change. A legacy RAM-only preference restores its earlier disk limit. The CLI pins the initial disk limit separately for stores without dashboard settings. A new store starts at 1 GiB on disk. A full store pauses local learning without evicting old shards. The disk control can wake a waiting reader without acquiring the training lock. Changing an idle computer’s limit never starts its reader.
 
 During backpropagation each updated [worker](src/velveteen/parallel_worker.py) stages candidate blocks in a temporary file on the same filesystem. The shared protocol scopes trial reads and promotion to the authenticated caller and the step. The reader scores the candidate using the staged blocks and the updated tied weights. On acceptance it verifies and promotes blocks, installs required copies and secures backups before signing. Rejection, cancellation, expiry or process exit releases temporary storage. The next worker interaction purges attempts idle for over 15 minutes. A legacy peer or interrupted promotion can leave durable files. Missing journal references alone never authorize deletion.
+
+### Optional cleanup of superseded solo weights
+
+The development dashboard’s loopback-only `POST /api/pool/retention` requires an idle local reader and explicit confirmation to enable deletion. The computer signs its choice for this seed in `shared-v2/retention.json`. An absent or invalid preference leaves cleanup off. This setting and the separate savings counters stay local. The resource limits and participant protocol are unchanged.
+
+The [shared decoder](src/velveteen/shared_model.py) tracks only files created during a local solo promotion. After the new signed selection is durable, the worker verifies the selected layers and writes a signed receipt for this revision in `model/local-retention.json`. Only the prior receipt’s unchanged files outside the seed and current digest sets can be removed. This runs under the worker lock. It checks file identity, link count, content and ownership of the previous update. Peer discovery, remote use and pending announcements disqualify files that a peer may depend on. A failed cleanup can retain extra files without reversing an accepted training decision.
+
+Signed ancestry permits replay and verification of a later model from its final tensors. It cannot reconstruct discarded intermediate tensors. Existing archives and files of uncertain origin require separate review. Distributed replicas can still accumulate. The signed journal, book database and Holochain state each use additional space.
 
 ## Local learning and asynchronous exchange
 
