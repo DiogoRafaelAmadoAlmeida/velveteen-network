@@ -17,11 +17,14 @@ from . import enrollment as en
 from .book_progress import ReadingProgress
 from .book_queue import BookQueue
 from .checkpoint_sync import _durable_json
-from .dataset import load_prepared_dataset
+from .dataset import PreparedDataset, load_prepared_dataset
 from .evolution import _checked_reader, _check_reader_evidence, _provenance
 from .identity import agent_id_from_public_key, load_identity, public_key_bytes
 from .learning_control import exclusive
 from .model_parallel import Pipeline
+from .study_guard import StudyGuard
+from .study_material import probes
+from .study_progress import StudyProgress
 
 DOMAIN = "velveteen-pipeline-evaluation-v1"
 
@@ -132,7 +135,7 @@ def _holdout(tokens, context, cancel, report, attempt):
 
 
 def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path | None = None,
-          discover_books: bool = False, steps: int = 1, lr: float = .01,
+          discover_books: bool = False, mixed_curriculum: bool = False, steps: int = 1, lr: float = .01,
           cancel: Event, report: Callable[[dict], None], start_offset: int | None = None) -> dict:
     """Take one SGD step per attempt. Zero steps runs until stopped.
 
@@ -143,6 +146,8 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
     """
     if type(discover_books) is not bool or (dataset is not None) == discover_books:
         raise ValueError("choose exactly one prepared dataset or book discovery")
+    if type(mixed_curriculum) is not bool or mixed_curriculum and not discover_books:
+        raise ValueError("mixed curriculum requires book discovery")
     if discover_books and start_offset is not None:
         raise ValueError("book discovery uses the saved reading position")
     if type(steps) is not int or steps < 0 or type(lr) not in (int, float) or not 0 < lr <= 1:
@@ -171,39 +176,66 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
             if tokens.numel() <= context:
                 raise ValueError("training split needs more tokens than the context length")
         history = _pin(pipeline, evaluation_id, cancel)
-        page = None
+        page = study = None
+        with pipeline.lock:
+            if pipeline.study_guard is None:
+                pipeline.study_guard = StudyGuard.open(pipeline, evaluation_id, enable=mixed_curriculum, cancel=cancel)
+        reserved = {text for examples in probes().values() for text in examples} if pipeline.study_guard else set()
+        if dataset is not None and not reserved.isdisjoint(data.train_documents):
+            raise ValueError("training overlaps study evaluation")
         if discover_books:
             head = _BookHead(pipeline, identity, test, history)
             books = resources.enter_context(closing(BookQueue(head)))
+            if reserved:
+                # Apply the same exclusions to downloads and cached editions
+                # before they can be selected. Skip overlaps like any other
+                # ineligible book instead of repeatedly reopening one.
+                books.holdouts.append(PreparedDataset([], sorted(reserved), {"dataset_id": en.digest(probes())}))
             progress = ReadingProgress(books, pipeline, evaluation_id, lr, cancel)
+            if mixed_curriculum:
+                study = StudyProgress(books, pipeline, evaluation_id, lr, cancel, _tokens)
         completed = 0
         while not steps or completed < steps:
             _check(cancel)
             if not pipeline.worker.training:
                 raise ValueError("training requires opt-in")
-            if discover_books and page is None:
+            supplement = study is not None and study.due
+            if discover_books and page is None and not supplement:
                 reader, wait = books.acquire(cancel, report)
                 _check(cancel)
-                if reader is None:
+                if reader is None and study is None:
                     if cancel.wait(wait):
                         raise InterruptedError("book discovery stopped")
                     continue
-                data, evidence = _checked_reader(reader, [test], pipeline.root, pipeline.owner)
-                tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
-                page = progress.open(data.manifest, tokens.numel() - 1)
-            if page is not None:
+                if reader is None:
+                    supplement = True
+                else:
+                    data, evidence = _checked_reader(reader, books.holdouts, pipeline.root, pipeline.owner)
+                    tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
+                    page = progress.open(data.manifest, tokens.numel() - 1)
+            if supplement:
+                lesson, material = study.next()
+                if not set(material.train_documents).isdisjoint(test.validation_documents):
+                    raise ValueError("study unit overlaps evaluation material")
+                start, inputs, labels = lesson.window(context)
+                rate = lesson.rate
+                source = dict(dataset=material.manifest["dataset_id"], provenance=_provenance(material))
+                details = dict(study=lesson.report())
+            elif page is not None:
                 start, inputs, labels = page.window(tokens, context)
                 rate = progress.rate
+                material, source = data, evidence
+                details = dict(book_id=evidence["reader"], reading=page.report(rate))
             else:
                 start = secrets.randbelow(tokens.numel() - context) if start_offset is None else start_offset
                 if type(start) is not int or not 0 <= start < tokens.numel() - context:
                     raise ValueError("invalid training window offset")
                 window = tokens[start:start + context + 1].unsqueeze(0)
                 inputs, labels, rate = window[:, :-1], window[:, 1:], lr
-            provenance = dict(evidence, evaluation=evaluation_id, start=start)
+                material, source, details = data, evidence, {}
+            provenance = dict(source, evaluation=evaluation_id, start=start)
             report(dict(status="training", attempt=completed + 1, completed=completed,
-                        title=data.manifest["source"], dataset=evidence["dataset"],
-                        **({"book_id": evidence["reader"], "reading": page.report(rate)} if page else {})))
+                        title=material.manifest["source"], dataset=source["dataset"], **details))
             _check(cancel)
             with pipeline.lock:
                 if pipeline.wire is not None:
@@ -212,7 +244,9 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                            for row in pipeline.state["placements"] for p in row):
                         raise ValueError("a pipeline participant has not consented to training")
                 _check(cancel)
-                if page is not None:
+                if supplement:
+                    study.begin(lesson, source["dataset"], start)
+                elif page is not None:
                     review = None
                     if page.position + context >= page.total:
                         # The book's own reserved paragraphs get a forward pass
@@ -228,12 +262,15 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                     progress.begin(page, pipeline.tip, evidence["dataset"], start, review)
                 holdout = _holdout(validation, context, cancel, report, completed + 1)
                 pipeline.train_step(inputs, labels, lr=rate, holdout=holdout,
-                                    provenance=provenance, cancel=cancel)
+                                    provenance=provenance, cancel=cancel,
+                                    **({"subject": lesson.topic} if supplement else {}))
                 completed += 1
                 pipeline.last.update(completed=completed, attempt=completed)
-                result = dict(status="completed", title=data.manifest["source"],
+                result = dict(status="completed", title=material.manifest["source"],
                               generation=pipeline.state["generation"], **deepcopy(pipeline.last))
-                if page is not None:
+                if supplement:
+                    result["study"] = study.finish(lesson, result["accepted"])
+                elif page is not None:
                     page = progress.finish(page, result["accepted"])
                     result["reading"] = page.report(progress.rate)
                     if page.position == page.total:

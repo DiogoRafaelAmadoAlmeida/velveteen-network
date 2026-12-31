@@ -104,6 +104,7 @@ class Pipeline:
         self.lock = threading.RLock()
         self.capacities = {}
         self.last = {}
+        self.study_guard = None
 
     def _call(self, agent, op, meta, payload=b""):
         if agent == self.owner:
@@ -473,7 +474,7 @@ class Pipeline:
                     raise ValueError("invalid candidate promotion")
         self._install(0, candidate["digests"][0], head, candidate["placements"][0])
 
-    def train_step(self, ids, targets, *, lr=.01, holdout=None, provenance=None, cancel=None):
+    def train_step(self, ids, targets, *, lr=.01, holdout=None, provenance=None, cancel=None, subject=None):
         """Distributed reverse-mode SGD. The CLI always requires an independent holdout.
 
         Low-level experiments may omit holdout for direct numerical comparisons.
@@ -482,6 +483,9 @@ class Pipeline:
         with self.lock, torch.enable_grad():
             if not self.worker.training:
                 raise ValueError("training requires opt-in")
+            if ((subject is not None and self.study_guard is None)
+                    or (self.study_guard is not None and holdout is None)):
+                raise ValueError("mixed training requires both independent checks")
             self._validate_batch(ids)
             if ids.shape != targets.shape or targets.dtype != torch.long:
                 raise ValueError("expected next-token labels")
@@ -526,6 +530,10 @@ class Pipeline:
                 if cancel is not None and cancel.is_set():
                     raise InterruptedError("training cancelled")
                 accepted = before is None or before - after >= 1e-6
+                if accepted and self.study_guard is not None:
+                    accepted = self.study_guard.accepts(self, trial, subject, cancel)
+                    if cancel is not None and cancel.is_set():
+                        raise InterruptedError("training cancelled")
                 self.last = dict(accepted=accepted, loss=float(loss.detach()), before=before, after=after,
                                  lr=lr, tokens=ids.numel(), provenance=provenance)
                 if accepted:

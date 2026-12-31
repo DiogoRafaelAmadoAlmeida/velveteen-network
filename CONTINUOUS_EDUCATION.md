@@ -2,6 +2,8 @@
 
 ## Which service is active
 
+The development desktop reader offers a [mixed curriculum](INTERNET_EDUCATION.md#mixed-curriculum). Its optional public lessons and additional local checks belong to the shared decoder. The educational service below retains its original data, consent, roster and approval rules.
+
 For **Velveteen Network v0.1.5-alpha**, follow the [desktop guide](desktop/README.md) or [independent browser learner](README.md#learn-on-one-computer-and-add-peers). Both support [book discovery](INTERNET_EDUCATION.md) and [expert training](EXPERTS.md) on one computer, with optional Holochain replication. No enrollment or external approval is required for those modes. Desktop also offers a separate [distributed model](MODEL_PARALLEL.md) with layer sharding, automatic cooperation after opt-in and progressive growth. Any participating computer can enable its own book reader. Others can continue learning if the first goes offline, provided a reader, sufficient capacity and a copy of every layer remain available.
 
 The installation procedure below uses the established educational service. It keeps its historical approvals and enrollment rules. The isolated [schema 5 experiment](PARALLEL_TRAINING.md) binds the same **Train Velveteen now** and **Stop** controls to a separate registry. It calls the existing lesson generator, local optimizer and gated publisher. The rehearsal submits consent only to a disposable participant's own loopback API. It sets a finite observation horizon and requests Stop. It does not install a user service or enable a production committee mode.

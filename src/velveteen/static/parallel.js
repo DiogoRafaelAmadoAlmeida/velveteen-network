@@ -103,28 +103,52 @@ function progress(job) {
       "Checking held-out text " + p.phase + " the update";
     return action + " · " + p.window + " of " + p.windows;
   }
-  if (p.status === "training") return job.reading ? "Training on the next passage…" : "Learning from " + p.title;
+  if (p.status === "training") {
+    if (job.study) return "Training on a bundled lesson…";
+    return job.reading ? "Training on the next passage…" : "Learning from " + p.title;
+  }
   if (p.status === "completed") return p.accepted ? "Saved the improvement." : "Kept the previous model.";
   if (p.status === "downloaded") return "Downloaded " + p.title;
   return p.warning || p.title || "Finding the next eligible book…";
 }
+function acceptedCount(accepted, attempted) {
+  return accepted.toLocaleString("en") + " of " + attempted.toLocaleString("en") +
+    (attempted === 1 ? " attempt" : " attempts");
+}
 function readingProgress(job) {
   const active = ["running", "stopping"].includes(job.status);
-  const { position, total, attempted, accepted, lr, last_accepted } = job.reading || {};
-  const known = job.status !== "idle" && Boolean(job.reader?.title) &&
+  show("mixed-mode", active && job.mixed_curriculum === true);
+  // The last book stays in job.reading while a subject is being scored.
+  // Pick exactly one cursor and keep it through evaluation and storage waits.
+  const study = job.study;
+  const { position, total, attempted, accepted, lr, last_accepted } = study || job.reading || {};
+  const title = study ? study.title : job.reader?.title;
+  const unitKnown = !study || (Number.isSafeInteger(study.unit) && study.unit > 0);
+  const known = job.status !== "idle" && Boolean(title) && unitKnown &&
     [position, total, attempted, accepted].every(n => Number.isSafeInteger(n) && n >= 0) &&
     total > 0 && position <= total && accepted <= attempted && Number.isFinite(lr) && lr > 0 && lr <= 1;
-  const currentBook = active && !["discovering", "retrying", "downloaded"].includes(job.progress?.status);
-  write("reader", (active || known) && job.reader?.title ?
-    (currentBook ? "Verified book · " : "Last book · ") + job.reader.title :
-    active ? "This computer’s book reader is active." : "Select Train to download public books on this computer.");
+  const currentMaterial = active && !["discovering", "retrying", "downloaded"].includes(job.progress?.status);
+  if (study) {
+    write("reader", title && unitKnown ? (currentMaterial ? "" : "Last subject · ") +
+      title + " · Unit " + study.unit : "Checking subject progress…");
+  } else {
+    write("reader", (active || known) && title ?
+      (currentMaterial ? "Verified book · " : "Last book · ") + title :
+      active ? "This computer’s book reader is active." : "Select Train to download public books on this computer.");
+  }
   show("reading", known);
   if (!known) return;
+  show("book-heading", !study);
+  show("unit-heading", study);
   write("book-tokens", position.toLocaleString("en") + " of " + total.toLocaleString("en") + " tokens");
   $("book-progress").max = total;
   $("book-progress").value = position;
-  write("book-updates", accepted.toLocaleString("en") + " of " + attempted.toLocaleString("en") +
-    (attempted === 1 ? " attempt" : " attempts"));
+  write("accepted-heading", study ? "Accepted in unit" : "Accepted updates");
+  write("book-updates", acceptedCount(accepted, attempted));
+  const cumulative = study && Number.isSafeInteger(study.attempts) && Number.isSafeInteger(study.total_accepted) &&
+    study.total_accepted >= accepted && study.attempts - study.total_accepted >= attempted - accepted;
+  show("subject-total", cumulative);
+  write("subject-updates", cumulative ? acceptedCount(study.total_accepted, study.attempts) : "");
   show("last-decision", attempted > 0 && typeof last_accepted === "boolean");
   write("book-result", last_accepted === true ? "Accepted" : last_accepted === false ? "Rejected" : "");
   write("book-rate", lr.toLocaleString("en", { maximumSignificantDigits: 4 }));
@@ -327,8 +351,10 @@ $("train").onclick = () => {
   dialog.showModal();
 };
 $("consent").onclose = () => {
-  if ($("consent").returnValue === "yes" && !$("train").hidden && !$("train").disabled)
-    run("Starting the book reader…", async () => json(await fetch("/api/training", post({ confirm_train: true, confirm_internet: true }))));
+  if ($("consent").returnValue !== "yes" || $("train").hidden || $("train").disabled) return;
+  const body = { confirm_train: true, confirm_internet: true };
+  if ($("mixed-curriculum").checked) body.mixed_curriculum = true;
+  return run("Starting the book reader…", async () => json(await fetch("/api/training", post(body))));
 };
 // Stopping a local reader must remain possible while another action is pending.
 $("stop").onclick = async () => {

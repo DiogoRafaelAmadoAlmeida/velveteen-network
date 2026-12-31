@@ -91,15 +91,18 @@
             <span id="readers" class="count">—</span>
           </div>
           <p>Any computer can train Velveteen. At least one book reader must be active for new online lessons.</p>
-          <p id="reader" class="fine">Checking this computer’s reader…</p>
+          <p id="mixed-mode" class="fine" hidden>Alternating books with six other subjects</p>
+          <p id="reader" class="fine" role="status">Checking this computer’s reader…</p>
           <div id="reading" class="fine" hidden>
             <div class="row">
-              <label for="book-progress">Book progress</label>
+              <span id="book-heading"><label for="book-progress">Book progress</label></span>
+              <label id="unit-heading" for="book-progress" hidden>Unit progress</label>
               <strong id="book-tokens"></strong>
             </div>
             <progress id="book-progress" value="0" aria-describedby="book-tokens"></progress>
             <dl class="usage">
-              <div><dt>Accepted updates</dt><dd id="book-updates"></dd></div>
+              <div><dt id="accepted-heading">Accepted updates</dt><dd id="book-updates"></dd></div>
+              <div id="subject-total" hidden><dt>Accepted in subject</dt><dd id="subject-updates"></dd></div>
               <div id="last-decision" hidden><dt>Last update</dt><dd id="book-result"></dd></div>
               <div><dt>Learning rate</dt><dd id="book-rate"></dd></div>
             </dl>
@@ -172,6 +175,10 @@
         <p>Velveteen works through each book in short passages and reviews reserved text separately. It may download previously sampled books again. Only updates that improve the score on a separate test advance the generation.</p>
         <p>The catalog marks books as public domain in the U.S. Check your local rights before downloading. Participants exchange weights, activations and gradients through Holochain. These can reveal training text. Chat is excluded from training.</p>
         <p>Stop training turns off this computer’s reader. Disconnect and quit to stop contributing computation as well.</p>
+      </div>
+      <div class="subject-option">
+        <label><input type="checkbox" id="mixed-curriculum" aria-describedby="subject-detail" checked> Include six other subjects</label>
+        <p id="subject-detail" class="fine">Between book passages, Velveteen uses bundled lessons in mathematics, science, programming, languages, dialogue and reasoning, and contemporary knowledge. These include worked examples, original conversations and dated facts with sources. No private chats are used. Subject checks stay active if you later choose books only.</p>
       </div>
       <div class="actions"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary">Train</button></div>
     </form>

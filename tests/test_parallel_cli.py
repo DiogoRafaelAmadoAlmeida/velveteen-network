@@ -114,6 +114,23 @@ def test_import_and_train_with_full_public_consent(lab, tmp_path, capsys):
     lab.bridge.assert_not_called()
 
 
+def test_mixed_curriculum_is_explicit_and_keeps_public_data_consent(lab, tmp_path, capsys):
+    raw = tmp_path / "eval.txt"
+    raw.write_text("A small boat rocks on the river.\n\nA child watches the sparrows in the garden.")
+    prepare_dataset(raw, tmp_path / "exam", "separate test fixture", "CC0-1.0")
+    args = [*lab.run, *lab.init, "--steps", "1", "--allow-training", "--mixed-curriculum",
+            "--evaluation", str(tmp_path / "exam")]
+    for incomplete in (["--discover-books"], ["--confirm-public-data", "--dataset", str(tmp_path / "exam")]):
+        with pytest.raises(SystemExit):
+            cli.main([*args, *incomplete])
+    assert not lab.root.exists()
+    assert cli.main([*args, "--confirm-public-data", "--discover-books"]) == 0
+    result = json.loads(capsys.readouterr().out.splitlines()[-2])
+    assert result["study"]["subject"] == "mathematics" and result["study"]["attempts"] == 1
+    assert (lab.root / "study-baseline.json").is_file()
+    lab.bridge.assert_not_called()
+
+
 @pytest.mark.parametrize("extra", [
     ["--admin-url", "ws://127.0.0.1:32001"], CONNECTION[:-1], ["--confirm-network"],
     ["--admin-url", "ws://example.invalid:8000", *CONNECTION[2:]],

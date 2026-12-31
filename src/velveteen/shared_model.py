@@ -18,6 +18,7 @@ from .parallel_layers import CheckpointSource, Stage, shared_identity_block, sta
 from .parallel_learning import _holdout, _prepared, _tokens
 from .parallel_worker import MIB, checked_config, content
 from .shared_history import Journal, rank, LOSS_TOLERANCE
+from .study_guard import StudyGuard
 from .tokenizer import ByteBPETokenizer
 
 POINTER = "velveteen-shared-decoder-local-selection-v1"
@@ -72,6 +73,7 @@ class SharedPipeline(Pipeline):
         self._seed_score = None
         self.config = checked_config(body["config"])
         self.state = dict(body, placements=[[] for _ in body["digests"]])
+        self.study_guard = StudyGuard.open(self, self.journal.evaluation)
         try:
             self.rebalance()
         except FAULT:
@@ -345,6 +347,8 @@ class SharedPipeline(Pipeline):
         with self.lock:
             if rank(tip, body) >= rank(self.tip, self.state):
                 return False
+            if self.study_guard and (self.tip, tip) in self.study_guard.declined:
+                return False
             old = self.config
             try:
                 # A newer branch can have a higher loss than our shorter one.
@@ -367,6 +371,11 @@ class SharedPipeline(Pipeline):
                             or compare_seed and measured >= self._seed_score
                             or not compare_seed and measured > self._score + LOSS_TOLERANCE):
                         raise ValueError("incoming model failed local evaluation")
+                    if self.study_guard and (
+                            self._score is not None and measured > self._score + LOSS_TOLERANCE
+                            or not self.study_guard.accepts(self, candidate)):
+                        self.study_guard.declined.append((self.tip, tip))
+                        return False
                 # Verify every hash even if the claimed growth carries no training score.
                 for i, digest in enumerate(body["digests"]):
                     raw = self._read(i, digest, plan[i])

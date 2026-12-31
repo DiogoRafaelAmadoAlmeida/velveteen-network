@@ -69,6 +69,8 @@ def add_parser(commands):
     data = run.add_mutually_exclusive_group()
     data.add_argument("--dataset", type=Path, help="prepared public plain-text training corpus")
     data.add_argument("--discover-books", action="store_true", help="discover and verify Project Gutenberg books")
+    run.add_argument("--mixed-curriculum", action="store_true",
+                     help="alternate book passages with six subjects from the bundled public curriculum")
     run.add_argument("--evaluation", type=Path, help="independent prepared evaluation corpus")
     run.add_argument("--confirm-public-data", action="store_true",
                      help="confirm permission to use this public data. Activations and gradients may reveal text")
@@ -115,6 +117,8 @@ def _validate(args, parser):
         parser.error("use a non-empty prompt and 1..512 new tokens")
     if args.confirm_network and args.prompt is not None and not args.confirm_public_data:
         parser.error("distributed prompts require --confirm-public-data")
+    if args.mixed_curriculum and not args.discover_books:
+        parser.error("--mixed-curriculum requires --discover-books")
     if args.steps is not None:
         if args.steps < 0 or not (args.allow_training and args.confirm_public_data):
             parser.error("non-negative --steps requires --allow-training and --confirm-public-data")
@@ -204,7 +208,7 @@ def _run(args, worker, wire, stop):
             pipeline.rebalance()
         if args.steps is not None:
             train(pipeline, args.identity, args.evaluation, dataset=args.dataset, discover_books=args.discover_books,
-                  steps=args.steps, cancel=stop, report=_print)
+                  mixed_curriculum=args.mixed_curriculum, steps=args.steps, cancel=stop, report=_print)
         result = pipeline.describe()
         if args.prompt is not None:
             result["text"] = pipeline.generate(args.prompt, args.max_new_tokens, cancel=stop)

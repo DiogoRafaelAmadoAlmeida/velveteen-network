@@ -547,6 +547,110 @@ async function sharedLimits(extra = {}) {
   return { api, get, data, choose, submit, posts };
 }
 
+test("the optional subject mix requires Train and books alone retain the original consent", async () => {
+  const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
+  const consent = html.split('<dialog id="consent"')[1].split("</dialog>")[0];
+  assert.match(consent, /<input type="checkbox" id="mixed-curriculum"[^>]+ checked> Include six other subjects/);
+  for (const phrase of ["Project Gutenberg", "IP address", "Holochain", "No private chats", "bundled lessons",
+                         "mathematics", "science", "programming", "languages", "dialogue and reasoning",
+                         "contemporary knowledge", "worked examples", "dated facts with sources"]) {
+    assert.ok(consent.includes(phrase));
+  }
+  const { get, posts, api, data } = await sharedLimits();
+  const dialog = get("#consent");
+  dialog.showModal = () => {};
+  get("#mixed-curriculum").checked = true;
+  get("#train").onclick();
+  dialog.returnValue = "cancel";
+  await dialog.onclose();
+  assert.deepEqual(posts, []);
+  for (const checked of [true, false]) {
+    get("#train").onclick();
+    assert.equal(dialog.returnValue, "");
+    get("#mixed-curriculum").checked = checked;
+    dialog.returnValue = "yes";
+    await dialog.onclose();
+  }
+  get("#train").onclick();
+  data.job = { status: "running" };
+  await api.refresh();
+  dialog.returnValue = "yes";
+  await dialog.onclose();
+  assert.deepEqual(posts, [
+    ["/api/training", { confirm_train: true, confirm_internet: true, mixed_curriculum: true }],
+    ["/api/training", { confirm_train: true, confirm_internet: true }],
+  ]);
+});
+
+test("subject progress survives evaluation without inheriting the last book or confusing totals", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  const job = data.job = { status: "running", mixed_curriculum: true, reader: { title: "Previous book" },
+    reading: { position: 1024, total: 2048, attempted: 16, accepted: 5, lr: 0.0002, last_accepted: true },
+    study: { subject: "mathematics", title: "Mathematics", unit: 7, position: 64, total: 552,
+      attempted: 1, accepted: 0, attempts: 1200, total_accepted: 103, lr: 0.0005, last_accepted: false },
+    progress: { status: "training", title: "Full lesson should stay out of the status" } };
+  await api.refresh();
+  assert.equal(get("#mixed-mode").hidden, false);
+  assert.equal(get("#progress").textContent, "Training on a bundled lesson…");
+  for (const progress of [{ status: "evaluating", phase: "after", window: 4, windows: 25 }, { status: "storage" }]) {
+    job.progress = progress;
+    await api.refresh();
+    assert.equal(get("#reader").textContent, "Mathematics · Unit 7");
+    assert.equal(get("#reading").hidden, false);
+    assert.equal(get("#book-heading").hidden, true);
+    assert.equal(get("#unit-heading").hidden, false);
+    assert.equal(get("#book-tokens").textContent, "64 of 552 tokens");
+    assert.equal(get("#book-progress").value, 64);
+    assert.equal(get("#book-progress").max, 552);
+    assert.equal(get("#accepted-heading").textContent, "Accepted in unit");
+    assert.equal(get("#book-updates").textContent, "0 of 1 attempt");
+    assert.equal(get("#subject-total").hidden, false);
+    assert.equal(get("#subject-updates").textContent, "103 of 1,200 attempts");
+    assert.equal(get("#book-rate").textContent, "0.0005");
+    assert.equal(get("#book-result").textContent, "Rejected");
+    assert.equal(get("#stop").disabled, false);
+  }
+  job.study.total_accepted = 1200; // Cannot have accepted every attempt after a rejection.
+  await api.refresh();
+  assert.equal(get("#subject-total").hidden, true);
+  assert.equal(get("#subject-updates").textContent, "");
+  job.study.position = 553;
+  await api.refresh();
+  assert.equal(get("#reading").hidden, true);
+  assert.doesNotMatch(get("#reader").textContent, /Previous book/);
+  job.study = null;
+  job.progress = { status: "training" };
+  await api.refresh();
+  assert.equal(get("#reader").textContent, "Verified book · Previous book");
+  assert.equal(get("#mixed-mode").hidden, false);
+  assert.equal(get("#book-heading").hidden, false);
+  assert.equal(get("#unit-heading").hidden, true);
+  assert.equal(get("#book-tokens").textContent, "1,024 of 2,048 tokens");
+  assert.equal(get("#book-rate").textContent, "0.0002");
+  assert.equal(get("#accepted-heading").textContent, "Accepted updates");
+  assert.equal(get("#book-updates").textContent, "5 of 16 attempts");
+  assert.equal(get("#subject-total").hidden, true);
+  assert.equal(get("#book-result").textContent, "Accepted");
+  assert.equal(get("#progress").textContent, "Training on the next passage…");
+  assert.deepEqual(posts, []);
+});
+
+test("the reader can start on a subject and stop before its first accepted update", async () => {
+  const { get, api, data } = await sharedLimits({ job: { status: "running", mixed_curriculum: true,
+    study: { subject: "languages", title: "Languages", unit: 1, position: 0, total: 1754,
+      attempted: 0, accepted: 0, attempts: 0, total_accepted: 0, lr: 0.001 },
+    progress: { status: "training" } } });
+  assert.equal(get("#reader").textContent, "Languages · Unit 1");
+  assert.equal(get("#book-tokens").textContent, "0 of 1,754 tokens");
+  assert.equal(get("#last-decision").hidden, true);
+  assert.equal(get("#subject-updates").textContent, "0 of 0 attempts");
+  data.job.status = "cancelled";
+  await api.refresh();
+  assert.equal(get("#mixed-mode").hidden, true);
+  assert.equal(get("#reader").textContent, "Last subject · Languages · Unit 1");
+  assert.equal(get("#train").disabled, false);
+});
+
 test("book coverage keeps advancing when the shared model rejects an update", async () => {
   const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
   assert.match(html, /<label for="book-progress">Book progress<\/label>/);

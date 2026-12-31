@@ -14,6 +14,12 @@ In v0.1.8-alpha, every desktop conversation uses **Online chat**. Velveteen uses
 
 The [mirror and source policy](INTERNET_EDUCATION.md) applies independently to each reader. The catalog and books come from the approved mirror over HTTPS. All discovery, coordination, history, model weights, activations and gradients between participants travel exclusively through Holochain. The dashboard API is loopback-only.
 
+## Learning across subjects
+
+In the development dashboard, confirm **Train** with **Include six other subjects** selected. The [mixed curriculum](INTERNET_EDUCATION.md#mixed-curriculum) alternates book windows with local public lessons. Only the reader needs the material. The signed journal uses the existing public dataset evidence fields, and participants still communicate exclusively over Holochain. Earlier applications can verify that journal and run the original pinned exam. They do not enforce the new local checks themselves.
+
+For an explicit `parallel run` experiment, add `--mixed-curriculum` alongside `--discover-books`, `--evaluation DIR`, `--allow-training`, `--confirm-public-data` and `--steps N`. Both kinds of window count toward N. A value of zero continues until stopped. Omitting the new flag retains book-only selection. Do not mix it with `--dataset`. Keep the selected model, signed baseline, tokenizer, history and reader database in the same workspace across upgrades.
+
 ## How progress is counted
 
 Online chat shows two counters so you can follow network progress while the model on your computer catches up.

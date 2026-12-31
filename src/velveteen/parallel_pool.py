@@ -400,6 +400,9 @@ class Pool:
         self._snapshot()
         self.warning = ("Some advertised updates could not be verified. Using the last verified model."
                         if unresolved else "")
+        if not unresolved and pipe.study_guard and any(
+                (pipe.tip, tip) in pipe.study_guard.declined for _, tip, _ in candidates):
+            self.warning = "Kept the local model because a peer update failed the learning checks."
         if tips and not unresolved:
             with self.directory:
                 for agent, tip in tips.items():
@@ -463,7 +466,10 @@ class Pool:
             # decision and book cursor through scoring, discovery and waits.
             changes = {"progress": event}
             status = event.get("status")
-            if status == "training":
+            if event.get("study"):
+                changes["study"] = event["study"]
+            elif status == "training":
+                changes["study"] = None
                 key = event.get("book_id")
                 changes["reader"] = {"key": key, "title": event["title"]} if key else None
                 changes["reading"] = event.get("reading")
@@ -487,6 +493,7 @@ class Pool:
             try:
                 wait_for_storage()
                 train(self.pipe, self.identity, self.evaluation, discover_books=True, steps=0,
+                      mixed_curriculum=self.job.get("mixed_curriculum", False),
                       cancel=self.cancel, report=report)
                 status = "completed"
                 break
@@ -563,12 +570,15 @@ class Pool:
                     self.warning = "RAM limit saved. Waiting to synchronize the shared model."
                     self._snapshot()
         elif path == "/api/training":
+            mixed = body.get("mixed_curriculum", False)
+            if type(mixed) is not bool:
+                raise ValueError("Confirm the mixed curriculum with a boolean choice.")
             if (body.get("confirm_train") is not True or body.get("confirm_internet") is not True
                     or not self.worker.training):
                 raise ValueError("Training requires consent to book downloads and shared learning.")
             with self.worker.lock:
                 self.cancel = Event()
-                self.job = dict(status="running", id=secrets.token_hex(12))
+                self.job = dict(status="running", id=secrets.token_hex(12), mixed_curriculum=mixed)
             self.training_thread = Thread(target=self._learn, args=(self.job["id"],), daemon=True)
             self.training_thread.start()
             return self.job

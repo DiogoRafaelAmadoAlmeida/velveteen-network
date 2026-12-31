@@ -27,6 +27,8 @@ A new computer starts at **0** with the packaged seed. Leave both computers conn
 
 ## Train on public books
 
+**Development build.** Choose **Train** and leave **Include six other subjects** checked to alternate book passages with mathematics, science, Python, languages, dialogue and reasoning, and dated contemporary knowledge. These [bundled lessons](../INTERNET_EDUCATION.md#mixed-curriculum) use original public examples and sourced facts. Your book resumes at the saved passage. Uncheck the option for books only. Once enabled, the additional performance checks remain in place. The v0.1.8-alpha installers predate this feature.
+
 The book reader starts off. To let this computer download books, choose **Train**, review the notice and confirm. **Stop training** turns off this reader. The computer can still help others train while connected. Learning can continue if another reader is active and every layer is available. If all readers stop, new lessons pause.
 
 Velveteen looks for new English books on PGLAF’s Project Gutenberg mirror over HTTPS. It rechecks the machine-readable catalog daily while training, skips duplicates and [screens each book’s metadata](../INTERNET_EDUCATION.md) for U.S. public domain status. Check your local rights before downloading. Historical texts can contain bias. The mirror can see your IP address, requested books and request times.

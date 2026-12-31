@@ -12,6 +12,25 @@ The [desktop app](desktop/README.md) uses one shared model for every conversatio
 
 **Stop training** turns off this computer’s reader. The computer can still contribute to other readers. Choose **Disconnect and quit** or close the app to stop participating. Starting the reader again requires fresh consent.
 
+### Mixed curriculum
+
+In the development build, **Train → Include six other subjects** starts a rotation alongside the online book reader. Training still needs an explicit confirmation. The option starts checked in the dialog. Clear it for books only. The reader keeps separate positions and adaptive rates for each subject and for books. It alternates one subject window and one book window, rotating through all six subjects before repeating. The book can resume mid-paragraph. When the mirror has no usable book, bundled lessons can continue during retries.
+
+| Subject | Training material | Examples |
+|---|---|---|
+| Mathematics | [Original worked problems](src/velveteen/formal_lessons.py) | Arithmetic, equations, fractions, geometry and units |
+| Science | [Quantitative exercises](src/velveteen/formal_lessons.py) | Motion, energy, waves, density and astronomy |
+| Programming | [Python examples](src/velveteen/formal_lessons.py) | Reading short programs, expected outputs and explanations |
+| Languages | [Original parallel texts](src/velveteen/language_lessons.py) | English, European Portuguese, Spanish, French, German and Japanese |
+| Dialogue and reasoning | [Original exchanges](src/velveteen/language_lessons.py) | Following a correction, resolving a reference, clarifying a request or reasoning about constraints |
+| Contemporary knowledge | [Dated questions and references](src/velveteen/modern_lessons.py) | [Spaceflight](https://www.nasa.gov/blogs/missions/2026/04/11/artemis-ii-astronauts-back-in-houston-reunite-with-families/), [climate observations](https://wmo.int/publication-series/state-of-global-climate/state-of-global-climate-2025), technology and public infrastructure |
+
+Five generators produce 4,096 training examples each in this edition. The contemporary collection adds 72 training questions from 18 primary sources. Eight more questions from two separate sources are reserved for checks. This is a dated snapshot reviewed on 31 December 2026. A reviewed curriculum update is needed to refresh it. The program opens no new websites, runs no example code and uses no private chat text. The original lesson wording is provided under CC0-1.0. The references identify the facts behind it and retain their own terms.
+
+**How to read progress.** A unit has up to 16 examples. A training attempt processes one window, which can cover part of an example. The subject total counts accepted updates across all its units. Rejection advances the reading position without changing the model. The six sets of examples repeat after a full pass. Different computers can begin at different units. Only books require a download.
+
+**Protection and limits.** The original full evaluation must still improve for each accepted training step. Before the first mixed lesson, this computer also records the existing model’s losses on separate passages of English prose and eight reserved examples per new subject. New proposals must stay within numerical tolerance of each starting score. A subject proposal must also improve its own score compared with the current model. These checks stay active after a restart or switching back to books only. They measure next-token prediction on small samples. They cannot establish general mastery or guarantee every ability will be retained. No score or passage from a private chat is used.
+
 ### How Velveteen picks the next book
 
 1. **Find candidates.** During training, the [local scheduler](src/velveteen/book_discovery.py) checks the mirror’s machine-readable catalog on first use and refreshes it after 24 hours. It looks for English texts with subject or bookshelf terms such as fiction, stories, folklore and fables. It excludes the original three reader IDs and the Wizard evaluation ID, and screens titles and authors for other editions. The first choice is the lowest eligible ID. The remaining order varies by learner identity. Newly listed IDs take priority over the backlog on refresh.
