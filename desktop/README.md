@@ -1,6 +1,6 @@
 # Velveteen Network desktop alpha
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.8-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.9-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.
 
@@ -23,11 +23,11 @@ Allow several GB of free space for the app, installer and saved checkpoints. The
 
 **Network generation** shows the highest generation in the shared model’s signed history that this computer has verified. **Local generation** identifies the model selected here for chat, even when other computers run some of its layers. If you see **Network generation 12** and **Local generation 11**, your computer has checked the newer history but cannot yet reach or verify all the weights for generation 12. Discovery takes time. Disconnected computers can see different values.
 
-A new computer starts at **0** with the packaged seed. Leave both computers connected to the same network while the new one discovers a peer and checks its signed history. You can leave training off. A reachable peer can supply that history even when it lacks some weights.
+A new computer starts at **0** with the packaged seed. Leave both computers connected to the same network while the new one discovers a peer and checks its signed history. You can leave training off. A reachable peer can supply that history even when it lacks some weights. If the connection drops, Velveteen can reuse verified records while the app stays open.
 
 ## Train on public books
 
-**Development build.** Choose **Train** and leave **Include six other subjects** checked to alternate book passages with mathematics, science, Python, languages, dialogue and reasoning, and dated contemporary knowledge. These [bundled lessons](../INTERNET_EDUCATION.md#mixed-curriculum) use original public examples and sourced facts. Your book resumes at the saved passage. Uncheck the option for books only. Once enabled, the additional performance checks remain in place. The v0.1.8-alpha installers predate this feature.
+**Mixed curriculum.** Choose **Train** and leave **Include six other subjects** checked to alternate book passages with mathematics, science, Python, languages, dialogue and reasoning, and dated contemporary knowledge. These [bundled lessons](../INTERNET_EDUCATION.md#mixed-curriculum) use original public examples and sourced facts. Your book resumes at the saved passage. Uncheck the option for books only. Once enabled, the additional performance checks remain in place.
 
 The book reader starts off. To let this computer download books, choose **Train**, review the notice and confirm. **Stop training** turns off this reader. The computer can still help others train while connected. Learning can continue if another reader is active and every layer is available. If all readers stop, new lessons pause.
 
@@ -37,7 +37,7 @@ The reader works through one book at a time in short passages. It revisits previ
 
 **Book progress** advances even when Velveteen rejects an update. The **Accepted updates** counter shows how many attempts improved the model on a separate test. Watch **Learning rate** to see how the reader adjusts the size of each update. See [how reading and learning work](../INTERNET_EDUCATION.md#reading-progress-and-chat).
 
-The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
+The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or retries later. Bundled lessons can continue during retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
 ## Set this computer’s limits
 
@@ -50,7 +50,7 @@ To make room for a new update, select **Review disk limit** and increase the dis
 
 **Freed since launch** counts discarded temporary weights on this computer. When both the reader and worker run this update, rejected attempts release their temporary weights automatically. Older clients may still save rejected weights. Upgrades keep every previously saved weight, including unclassified files that might be peer backups. Check **Pool backups** before leaving. A remaining computer needs access to a complete copy of every layer to continue alone.
 
-**Solo weight cleanup (development build only).** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone. The v0.1.8-alpha installers predate this control.
+**Solo weight cleanup is off by default.** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone.
 
 ## Legacy browser workflows
 
@@ -77,7 +77,7 @@ The [native build workflow](../.github/workflows/desktop-alpha.yml) runs by manu
 
 - [build_payload.py](build_payload.py) checks the released seed, prepared datasets, runtimes, client and both pinned hApps. [package.py](package.py) builds the Linux installers or signs and packages the Mac application on its native platform.
 - [app/main.cjs](app/main.cjs) opens the existing dashboard in a sandboxed Electron window. [runtime.py](runtime.py) owns the local services. Only the supervisor’s own children are stopped on exit.
-- The GUI test opens the installed app in a disposable profile. The [runtime test](runtime_smoke.py) uses the installed payload and a private loopback network. Separate compatibility checks exercise earlier local learning and transfer workflows. The [three-participant drill](../scripts/ci/run_model_parallel.py) checks layer placement, distributed inference and training, and recovery from a stopped conductor on the same host. Two more isolated installations then train one shared model, disconnect the first conductor, advance the model on the survivor and verify convergence on return.
+- The GUI test opens the installed app in a disposable profile. The [runtime test](runtime_smoke.py) uses the installed payload and a private loopback network. Separate compatibility checks exercise earlier local learning and transfer workflows. The [three-participant drill](../scripts/ci/run_model_parallel.py) checks layer placement, distributed inference and training, and recovery from a stopped conductor on the same host. Two more isolated installations then train one shared model, disconnect the first conductor, advance the model on the survivor and verify convergence on return. A separate disposable reader checks each of the six bundled subjects, the seven retained scores and the solo cleanup setting across a restart.
 - For a release, review the successful run on both platforms. Include its URL and the exact version in `desktop/releases/<version>.md`. Dispatch the [draft workflow](../.github/workflows/desktop-draft.yml) from main with that build’s run ID and full commit hash. The [staging check](stage_release.py) verifies the workflow origin and archived assets, compares the Linux packages and checks the bundled project files. It stages the original installers and SHA256SUMS in an unpublished prerelease at the tested commit.
 - Compare all four draft asset names, sizes and digests against the workflow and check the target commit before publishing. Verify the public tag, downloads and checksum file before deploying the onboarding pages. The build and draft workflows never publish a release automatically.
 

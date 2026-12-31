@@ -684,6 +684,48 @@ def drill(root, seed, uri):
     shared_desktops(root, uri)
 
 
+def packaged_subjects(home):
+    """Run the installed reader on disposable weights, without a mirror or real workspace."""
+    from unittest.mock import patch
+    from velveteen.book_queue import BookQueue
+    from velveteen.identity import create_identity
+    from velveteen.parallel_learning import train
+    from velveteen.parallel_pool import Pool
+    from velveteen.parallel_worker import Worker
+    from velveteen.study_material import SUBJECTS
+
+    home.mkdir()
+    desktop_fixture(home)
+    identity = home / "reader.key"
+    create_identity(identity)
+    results = []
+
+    def report(event):
+        if event["status"] == "completed":
+            results.append(event["study"]["subject"])
+
+    for restart in (False, True):
+        worker = Worker(home / "shared-v2/shards", POOL_BUDGET, allow_training=True)
+        pool = Pool(home, identity, worker, home / "run", home / "holdout")
+        try:
+            pipe = pool.pipe
+            if restart:
+                assert pipe.compact_history and pipe.tip == tip and pipe.study_guard.limits == limits
+            else:
+                assert not pipe.compact_history and pipe.study_guard is None
+                pool.post("/api/pool/retention", dict(compact_history=True, confirm_delete=True))
+            with patch.object(BookQueue, "acquire", return_value=(None, 60)):
+                train(pipe, identity, pool.evaluation, discover_books=True, mixed_curriculum=True,
+                      steps=3, cancel=Event(), report=report)
+            tip, limits = pipe.tip, pipe.study_guard.limits
+            assert set(limits) == {"literature", *SUBJECTS}
+            assert pipe.study_guard.accepts(pipe, pipe.state) and not worker.trials
+        finally:
+            pool.close()
+    assert len(SUBJECTS) == 6 and tuple(results) == SUBJECTS
+    print("Verified six packaged subjects, seven retention checks and solo cleanup settings across restart.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--payload", type=Path, required=True)
@@ -710,6 +752,7 @@ def main():
         stack.callback(stop_process, kit)
         wait_for_port(kit, port, 20)
         drill(root, "private-model-parallel-" + secrets.token_hex(24), uri)
+        packaged_subjects(root / "mixed-reader")
 
 
 def terminate(signum, _frame):

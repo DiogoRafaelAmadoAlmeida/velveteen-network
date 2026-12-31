@@ -4,6 +4,10 @@ Updated: 2026-12-31
 
 ## Session handoff
 
+### Desktop v0.1.9-alpha · release preparation
+
+The candidate includes [mixed study](INTERNET_EDUCATION.md#mixed-curriculum), [optional solo cleanup](MODEL_PARALLEL.md#keeping-solo-training-small) and [resumable transfers](ARCHITECTURE.md#catching-up-with-signed-history). Native installer verification now exercises all six packaged subjects and checks saved scores and the cleanup preference across a restart. Follow the [release checks](desktop/README.md#building-and-testing-a-release) before publishing. The private pilot remains on its existing build and continues training separately.
+
 ### Six subjects alongside whole books · development build
 
 **Start here.** See the [reading guide](INTERNET_EDUCATION.md#mixed-curriculum) for the subjects, languages, references and consent controls. The [reader](src/velveteen/parallel_learning.py) alternates book and lesson windows. It preserves the book position, tokenizer, evaluation pin, Holochain protocols and existing signed history. [Each subject](src/velveteen/study_progress.py) resumes at its own position with its own adaptive rate. [The generators](src/velveteen/study_material.py) cover 20,552 training examples, including 72 dated contemporary questions. Modern facts require reviewed updates. Training never uses private chats. The public v0.1.8-alpha installers predate this feature.

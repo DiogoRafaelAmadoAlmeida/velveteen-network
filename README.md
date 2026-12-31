@@ -1,14 +1,16 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.8-alpha
+## Get Velveteen Network v0.1.9-alpha
+
+> The v0.1.9-alpha download links below go live after native verification. Until then, use the [published installers](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.8-alpha).
 
 Every desktop conversation uses [Online chat](#run-one-model-across-computers) with the shared model. **Use public text only.** Other computers can help generate each reply. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/Velveteen-Network-0.1.8-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/Velveteen-Network-0.1.8-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/Velveteen-Network-0.1.8-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/Velveteen-Network-0.1.9-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/Velveteen-Network-0.1.9-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/Velveteen-Network-0.1.9-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
@@ -22,13 +24,13 @@ Every desktop conversation uses [Online chat](#run-one-model-across-computers) w
 
 **Network generation** shows the highest generation in the shared model’s signed history that this computer has verified. **Local generation** identifies the model selected here for chat, even when other computers run some of its layers. If you see **Network generation 12** and **Local generation 11**, your computer has checked the newer history but cannot yet reach or verify all the weights for generation 12. Discovery takes time. Disconnected computers can see different values.
 
-A new computer starts at **0** with the packaged seed. Leave both computers connected to the same network while the new one discovers a peer and checks its signed history. You can leave training off. A reachable peer can supply that history even when it lacks some weights.
+A new computer starts at **0** with the packaged seed. Leave both computers connected to the same network while the new one discovers a peer and checks its signed history. You can leave training off. A reachable peer can supply that history even when it lacks some weights. If the connection drops, Velveteen can reuse verified records while the app stays open.
 
 See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted) for an example.
 
 ### Train on public books
 
-**Development build.** Choose **Train** and leave **Include six other subjects** checked to alternate book passages with mathematics, science, Python, languages, dialogue and reasoning, and dated contemporary knowledge. These [bundled lessons](INTERNET_EDUCATION.md#mixed-curriculum) use original public examples and sourced facts. Your book resumes at the saved passage. Uncheck the option for books only. Once enabled, the additional performance checks remain in place. The v0.1.8-alpha installers predate this feature.
+**Mixed curriculum.** Choose **Train** and leave **Include six other subjects** checked to alternate book passages with mathematics, science, Python, languages, dialogue and reasoning, and dated contemporary knowledge. These [bundled lessons](INTERNET_EDUCATION.md#mixed-curriculum) use original public examples and sourced facts. Your book resumes at the saved passage. Uncheck the option for books only. Once enabled, the additional performance checks remain in place.
 
 The book reader starts off. To let this computer download books, choose **Train**, review the notice and confirm. **Stop training** turns off this reader. The computer can still help others train while connected. Learning can continue if another reader is active and every layer is available. If all readers stop, new lessons pause.
 
@@ -38,9 +40,9 @@ The reader works through one book at a time in short passages. It revisits previ
 
 **Book progress** advances even when Velveteen rejects an update. The **Accepted updates** counter shows how many attempts improved the model on a separate test. Watch **Learning rate** to see how the reader adjusts the size of each update. See [how reading and learning work](INTERNET_EDUCATION.md#reading-progress-and-chat).
 
-The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or waits and retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
+The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or retries later. Bundled lessons can continue during retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.8-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.8-alpha/SHA256SUMS).
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.9-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/SHA256SUMS).
 
 ### Set independent RAM and disk limits
 
@@ -56,7 +58,7 @@ Under **This computer**, set each limit separately and choose **Apply** beside i
 
 **Upgrading keeps all accepted history** and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.
 
-**Solo weight cleanup (development build only).** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone. The v0.1.8-alpha installers predate this control.
+**Solo weight cleanup is off by default.** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone.
 
 ## About the project
 

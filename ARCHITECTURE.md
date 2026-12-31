@@ -40,7 +40,7 @@ Before proposing a window the reader records its parent, edition, position, offs
 
 ### Alternating books and public lessons
 
-The development desktop starts a mixed reader only after the user confirms the training dialog with **Include six other subjects** checked. Existing loopback clients that omit `mixed_curriculum` retain book-only behaviour. The [CLI](src/velveteen/parallel_cli.py) accepts `--mixed-curriculum` with `--discover-books` and the existing public-data consent flags. This feature leaves the other educational protocols, hApp, tokenizer, architecture, identity, genesis, signed record schema and original evaluation pin unchanged.
+The v0.1.9-alpha desktop starts a mixed reader only after the user confirms the training dialog with **Include six other subjects** checked. Existing loopback clients that omit `mixed_curriculum` retain book-only behaviour. The [CLI](src/velveteen/parallel_cli.py) accepts `--mixed-curriculum` with `--discover-books` and the existing public-data consent flags. This feature leaves the other educational protocols, hApp, tokenizer, architecture, identity, genesis, signed record schema and original evaluation pin unchanged.
 
 [Study material](src/velveteen/study_material.py) builds at most 16 public plain-text examples per unit. It retains a small bounded cache in memory. Five collections have 4,096 deterministic exercises each. The dated collection has 72 training questions and a bibliographic URL per question. Its references are never fetched at runtime. SHA-256 binds the unit index, source, subject, edition, license, ordered training and reserved text digests, and references into the manifest. Accepted steps use the existing signed dataset fields and token offset. They never impersonate Gutenberg acquisitions. Earlier peers can replay them without the new generator or a corpus download.
 
@@ -62,7 +62,7 @@ During backpropagation each updated [worker](src/velveteen/parallel_worker.py) s
 
 ### Optional cleanup of superseded solo weights
 
-The development dashboard’s loopback-only `POST /api/pool/retention` requires an idle local reader and explicit confirmation to enable deletion. The computer signs its choice for this seed in `shared-v2/retention.json`. An absent or invalid preference leaves cleanup off. This setting and the separate savings counters stay local. The resource limits and participant protocol are unchanged.
+The v0.1.9-alpha dashboard’s loopback-only `POST /api/pool/retention` requires an idle local reader and explicit confirmation to enable deletion. The computer signs its choice for this seed in `shared-v2/retention.json`. An absent or invalid preference leaves cleanup off. This setting and the separate savings counters stay local. The resource limits and participant protocol are unchanged.
 
 The [shared decoder](src/velveteen/shared_model.py) tracks only files created during a local solo promotion. After the new signed selection is durable, the worker verifies the selected layers and writes a signed receipt for this revision in `model/local-retention.json`. Only the prior receipt’s unchanged files outside the seed and current digest sets can be removed. This runs under the worker lock. It checks file identity, link count, content and ownership of the previous update. Peer discovery, remote use and pending announcements disqualify files that a peer may depend on. A failed cleanup can retain extra files without reversing an accepted training decision.
 

@@ -14,6 +14,8 @@ def test_desktop_version_matches_build_and_locked_dependency_manifest():
     lock = json.loads((package.HERE / "package-lock.json").read_text())
     assert manifest["version"] == lock["version"] == lock["packages"][""]["version"] == package.VERSION
     assert package.PACKAGE_VERSION == package.VERSION.replace("-alpha", "~alpha")
+    dashboard = (package.HERE.parent / "src/velveteen/static/parallel.html").read_text()
+    assert f'<span id="version">v{package.VERSION}</span>' in dashboard
 
 
 @pytest.fixture
