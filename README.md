@@ -1,14 +1,16 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.9-alpha
+> The v0.1.10-alpha download links below go live after native verification. Until then, use the [published installers](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.9-alpha).
+
+## Get Velveteen Network v0.1.10-alpha
 
 Every desktop conversation uses [Online chat](#run-one-model-across-computers) with the shared model. **Use public text only.** Other computers can help generate each reply. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/Velveteen-Network-0.1.9-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/Velveteen-Network-0.1.9-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/Velveteen-Network-0.1.9-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.10-alpha/Velveteen-Network-0.1.10-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.10-alpha/Velveteen-Network-0.1.10-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.10-alpha/Velveteen-Network-0.1.10-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
@@ -40,7 +42,7 @@ The reader works through one book at a time in short passages. It revisits previ
 
 The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or retries later. Bundled lessons can continue during retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.9-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.9-alpha/SHA256SUMS).
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.10-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.10-alpha/SHA256SUMS).
 
 ### Set independent RAM and disk limits
 
@@ -52,11 +54,11 @@ Under **This computer**, set each limit separately and choose **Apply** beside i
 
 **If the next update won’t fit**, use **Review disk limit** to raise the disk limit while the reader is running. For example, increasing 8 GiB to 16 GiB leaves RAM unchanged. If you’re at the maximum, free space on the workspace drive. Stop training before changing RAM or reducing the disk limit. A lower limit must still fit the stored weights.
 
-**Freed since launch** shows how many temporary shards this computer has released and how much space they occupied. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.
+**Freed since launch** shows separate totals for discarded temporary weights and superseded solo weights. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.
 
 **Upgrading keeps all accepted history** and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.
 
-**Solo weight cleanup is off by default.** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone.
+**Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
 
 ## About the project
 

@@ -698,6 +698,30 @@ def packaged_subjects(home):
     desktop_fixture(home)
     identity = home / "reader.key"
     create_identity(identity)
+    # Subject attempts can all be rejected. Use two known improving lessons
+    # in a separate store to exercise actual retirement across a restart.
+    solo = home / "solo"
+    for generation in (1, 2):
+        worker = Worker(solo / "shared-v2/shards", POOL_BUDGET, allow_training=True)
+        pool = Pool(solo, identity, worker, home / "run", home / "holdout")
+        try:
+            if generation == 2:
+                assert pool.pipe.tip == parent
+            train_once(home, pool, generation)
+            assert not (pool.root / "retention.json").exists()
+            keep = pool.pipe._seed_digests | set(pool.pipe.state["digests"])
+            stored = {"sha256:" + p.stem for p in worker.root.glob("*/*.safetensors")}
+            assert stored == keep
+            if generation == 1:
+                parent = pool.pipe.tip
+                assert worker.reclaimed_history_bytes == 0
+            else:
+                assert pool.pipe.journal.verify(parent)["generation"] == 1
+                assert worker.reclaimed_history_bytes > 0 and worker.reclaimed_history_shards > 0
+                print("Verified automatic cleanup after restart, freed", worker.reclaimed_history_bytes, "bytes", flush=True)
+        finally:
+            pool.close()
+
     results = []
 
     def report(event):
@@ -710,10 +734,9 @@ def packaged_subjects(home):
         try:
             pipe = pool.pipe
             if restart:
-                assert pipe.compact_history and pipe.tip == tip and pipe.study_guard.limits == limits
+                assert pipe.tip == tip and pipe.study_guard.limits == limits
             else:
-                assert not pipe.compact_history and pipe.study_guard is None
-                pool.post("/api/pool/retention", dict(compact_history=True, confirm_delete=True))
+                assert pipe.study_guard is None
             with patch.object(BookQueue, "acquire", return_value=(None, 60)):
                 train(pipe, identity, pool.evaluation, discover_books=True, mixed_curriculum=True,
                       steps=3, cancel=Event(), report=report)
@@ -723,7 +746,7 @@ def packaged_subjects(home):
         finally:
             pool.close()
     assert len(SUBJECTS) == 6 and tuple(results) == SUBJECTS
-    print("Verified six packaged subjects, seven retention checks and solo cleanup settings across restart.", flush=True)
+    print("Verified six packaged subjects, seven retention checks and automatic solo cleanup across restart.", flush=True)
 
 
 def main():

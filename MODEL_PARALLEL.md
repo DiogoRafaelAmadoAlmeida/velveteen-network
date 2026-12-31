@@ -1,6 +1,6 @@
 # One Velveteen model across computers
 
-In v0.1.9-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.10-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
@@ -63,7 +63,7 @@ Updated readers ask each worker to stage new blocks in temporary storage during 
 
 ### Keeping solo training small
 
-**Solo weight cleanup is off by default.** With training stopped, open **This computer → Solo weight cleanup**, choose **Enable…** and confirm permanent deletion. After a successful solo update, Velveteen checks the new model before removing weights it saved for the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. Turning cleanup off stops future deletions. You can’t restore deleted versions from the signed history alone.
+**Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
 
 During uninterrupted solo training, the steady weight store needs roughly two model copies plus space for a candidate during evaluation. At 4.9 MiB per model that means about 9.8 MiB between steps. Larger models need more space. Signed records, book progress and Holochain data grow separately. A peer joining, an interrupted save or a failed file check can leave additional weights on disk. **Freed since launch** counts discarded trials and replaced solo weights separately.
 

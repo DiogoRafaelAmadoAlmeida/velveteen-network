@@ -73,7 +73,7 @@ def test_desktop_links_and_consent(page, suffixes):
     assert "adjusts the learning rate" in hero and "Only verified improvements advance the generation" in hero
     assert "Include six other subjects" in hero and "books only" in hero
     assert "INTERNET_EDUCATION.md#mixed-curriculum" in raw and "separate position and learning rate" in raw
-    assert "Solo weight cleanup</strong> is off by default" in raw and "permanent deletion" in raw
+    assert "Solo weight cleanup</strong> is automatic" in raw and "permanently removes weights" in raw
     assert "reuse verified records while the app stays open" in raw
     assert "development build only" not in raw.lower()
     assert "INTERNET_EDUCATION.md#reading-progress-and-chat" in hero
@@ -112,7 +112,7 @@ def test_desktop_readmes_link_current_release_and_describe_reader_privacy():
         assert "Join Velveteen Network" in guide and "Disconnect and quit" in guide
         assert "as soon as any upload and required checks finish" in guide
         assert "Upgrading" in guide and "workspace" in guide
-        assert "Include six other subjects" in guide and "Solo weight cleanup is off by default" in guide
+        assert "Include six other subjects" in guide and "Solo weight cleanup is automatic" in guide
         assert "reuse verified records while the app stays open" in guide
     assert f"{DOWNLOAD}SHA256SUMS" in (ROOT / "README.md").read_text()
 

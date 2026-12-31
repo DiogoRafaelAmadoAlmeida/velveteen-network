@@ -102,7 +102,6 @@ aside > section > button { min-width: 114px }
 .limit .maximum { font-weight: 600; font-variant-numeric: tabular-nums }
 .limit .maximum + p { margin-top: 2px }
 .limit .usage { margin: 4px 0 0 }
-#change-retention { padding: 6px 12px }
 .limit meter { display: block; width: 100%; height: 14px; margin: 2px 0; accent-color: var(--violet) }
 .limit meter::-webkit-meter-bar { background: #edeef6; border: 0 }
 .limit meter::-webkit-meter-optimum-value { background: var(--violet) }
@@ -121,8 +120,6 @@ dialog { width: min(448px, 92vw); color: inherit; box-shadow: 0 15px 50px #24233
 .subject-option input { width: 18px; height: 18px; margin: 0; accent-color: var(--violet); flex: none }
 dialog::backdrop { background: #18142f52 }
 dialog .actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 20px }
-dialog .danger { color: white; background: #a33125; border-color: #a33125 }
-dialog .danger:hover:not(:disabled) { background: #86271d }
 @media (max-width: 910px) {
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .intro p { max-width: 50ch }

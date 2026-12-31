@@ -173,12 +173,6 @@ function controls() {
   $("disk").disabled = locked;
   $("review-disk").disabled = locked;
   $("apply-disk").disabled = locked || selectedDisk === null;
-  const retention = typeof current?.compact_history === "boolean";
-  show("retention", retention);
-  show("retention-lock", training || stopping);
-  $("change-retention").disabled = !retention || locked || training || stopping;
-  write("retention-state", current?.compact_history ? "On" : "Off");
-  write("change-retention", current?.compact_history ? "Disable" : "Enable…");
   write("activity", busy || current?.activity || "");
   write("chat-status", busy === "Generating a reply…" ? busy : "");
   show("prompt-help", busy !== "Generating a reply…");
@@ -254,7 +248,7 @@ function limits() {
     show("review-disk", canRaise);
   }
   write("reclaimed", freed(reclaimed_bytes, reclaimed_shards));
-  show("history-usage", typeof current.compact_history === "boolean");
+  show("history-usage", Number.isFinite(current.reclaimed_history_bytes));
   write("history-reclaimed", freed(current.reclaimed_history_bytes, current.reclaimed_history_shards));
 }
 function render() {
@@ -328,21 +322,6 @@ $("disk-allowance").onsubmit = event => {
     await json(await fetch("/api/pool/storage", post({ storage_gib })));
     selectedDisk = null;
   });
-};
-function saveRetention(enabled) {
-  const body = enabled ? { compact_history: true, confirm_delete: true } : { compact_history: false };
-  return run("Saving solo weight cleanup…", async () => json(await fetch("/api/pool/retention", post(body))));
-}
-$("change-retention").onclick = () => {
-  if ($("change-retention").disabled) return;
-  if (current.compact_history) return saveRetention(false);
-  const dialog = $("retention-consent");
-  dialog.returnValue = "";
-  dialog.showModal();
-};
-$("retention-consent").onclose = () => {
-  if ($("retention-consent").returnValue === "enable" && !$("change-retention").disabled && current.compact_history === false)
-    return saveRetention(true);
 };
 $("refresh").onclick = () => run("Checking layer placement…", async () => json(await fetch("/api/pool/refresh", post({}))));
 $("train").onclick = () => {

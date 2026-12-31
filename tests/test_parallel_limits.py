@@ -331,42 +331,16 @@ def test_chat_uses_last_verified_revision_if_growth_exceeds_disk_space(sessions,
     assert p.status()["storage_blocked"]
 
 
-def test_cleanup_requires_local_consent_and_idle_state(sessions):
+def test_cleanup_has_no_preference_and_counters_stay_local(sessions):
     p = desktop(sessions[0])
-    assert not p.status()["compact_history"] and not p.retention.exists()
-    for request in ({}, {"compact_history": True}, dict(ENABLE, confirm_delete=1),
-                    dict(ENABLE, compact_history=1), dict(ENABLE, compact_history="true")):
-        with pytest.raises(ValueError, match="permanent"):
-            p.post(RETENTION, request)
-    for status in ("running", "stopping"):
-        p.job = dict(status=status)
-        with pytest.raises(ValueError, match="Stop local"):
-            p.post(RETENTION, ENABLE)
-    assert not p.retention.exists()
-    p.job = dict(status="idle")
-    assert p.post(RETENTION, ENABLE)["compact_history"]
-    p = desktop(p)
     state = p.status()
-    assert state["compact_history"] and not p.settings.exists()
+    assert "compact_history" not in state and not (p.root / "retention.json").exists()
     assert state["reclaimed_history_bytes"] == state["reclaimed_history_shards"] == 0
     assert not {"compact_history", "reclaimed_history_bytes", "reclaimed_history_shards"} & p._hello().keys()
-    assert not p.post(RETENTION, {"compact_history": False})["compact_history"]
-    assert not desktop(p).pipe.compact_history
-
-
-def test_untrusted_or_unsafe_cleanup_setting_never_authorizes_deletion(sessions):
-    p, foreign = map(desktop, sessions[:2])
-    foreign.post(RETENTION, ENABLE)
-    for raw in (b'{', b'{"compact_history":true}', foreign.retention.read_bytes()):
-        p.retention.write_bytes(raw)
-        assert not desktop(p).pipe.compact_history
-    p.retention.unlink()
-    for target in (p.retention, p.retention.with_suffix(".tmp")):
-        target.symlink_to(foreign.retention)
-        assert not desktop(p).pipe.compact_history
-        with pytest.raises(ValueError, match="Unsafe"):
-            p.post(RETENTION, ENABLE)
-        target.unlink()
+    for request in (ENABLE, {"compact_history": False}):
+        with pytest.raises(ValueError, match="Unknown desktop action"):
+            p.post(RETENTION, request)
+    assert not (p.root / "retention.json").exists()
 
 
 @pytest.mark.parametrize("route,body", [(DISK, {"storage_gib": 16}), (RETENTION, ENABLE)])
@@ -383,12 +357,16 @@ def test_storage_route_is_loopback_and_same_origin_only(sessions, route, body):
                 if extra:
                     with pytest.raises(HTTPError) as err:
                         urlopen(req, timeout=5)
-                    assert err.value.code == 403 and not p.settings.exists() and not p.retention.exists()
+                    assert err.value.code == 403 and not p.settings.exists()
+                elif route == RETENTION:
+                    with pytest.raises(HTTPError) as err:
+                        urlopen(req, timeout=5)
+                    assert err.value.code == 404 and not (p.root / "retention.json").exists()
                 else:
                     with urlopen(req, timeout=5) as response:
                         info = json.load(response)
-                    assert info["storage_limit"] == (16 if route == DISK else 1) * GIB and info["budget"] == 64 * MIB
-                    assert info["compact_history"] == (route == RETENTION)
+                    assert info["storage_limit"] == 16 * GIB and info["budget"] == 64 * MIB
+                    assert "compact_history" not in info
                     assert info["job"]["status"] == "idle" and not info["storage_blocked"]
         finally:
             server.shutdown()

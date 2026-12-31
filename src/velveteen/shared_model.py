@@ -32,7 +32,6 @@ class SharedPipeline(Pipeline):
 
     def __init__(self, root, identity, worker, seed, evaluation, copies=0):
         super().__init__(root, identity, worker, copies=copies, progressive=True)
-        self.compact_history = False
         self._receipt = self.root / "local-retention.json"
         self._publication = None
         self.tokenizer = ByteBPETokenizer.load(Path(seed) / "tokenizer.json")
@@ -196,7 +195,7 @@ class SharedPipeline(Pipeline):
                 _sync_directory(self.root)
 
     def _solo(self):
-        return (self.compact_history is True and set(self.capacities) == {self.owner}
+        return (set(self.capacities) == {self.owner}
                 and (self.wire is None or not self.wire.members() and not self.wire.pending))
 
     def _publish_weights(self, candidate, trial, staged, head):
