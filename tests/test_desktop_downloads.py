@@ -44,6 +44,14 @@ def test_desktop_links_and_consent(page, suffixes):
     for url in files:
         assert url in (ROOT / "README.md").read_text()
     assert 'href="#join"' in hero and 'id="join"' in raw
+    controls = hero.split('<div class="actions">', 1)[1].split('<p class="quick">', 1)[0]
+    selector, installers = controls.split('<div class="installers">')
+    assert '<nav class="os-switch" aria-label="Operating system">' in selector
+    assert re.findall(r'<a href="([^"]+)"( aria-current="page")?>([^<]+)</a>', selector) == [
+        ("#desktop" if page == name else f"{name}.html#desktop", ' aria-current="page"' if page == name else "", label)
+        for name, label in (("index", "Linux"), ("macos", "Mac"))
+    ]
+    assert all(url in installers for url in files)
     assert 'src="velveteen.png"' in hero and (ROOT / "docs/velveteen.png").is_file()
     assert 'href="onboarding.css"' in raw and (ROOT / "docs/onboarding.css").is_file()
     assert "Online chat" in hero and "review what you’ll share" in hero

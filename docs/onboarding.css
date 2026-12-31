@@ -73,7 +73,41 @@ main { padding: 54px 0 44px; }
 h1 { margin: 0; color: var(--ink); font: 730 clamp(38px, 6vw, 72px)/1.02 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.065em; }
 h1 em { background: var(--accent); background-clip: text; -webkit-background-clip: text; color: transparent; font-style: normal; font-weight: 730; }
 .lead { max-width: 660px; margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
-.actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 24px; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 24px; }
+.installers { display: flex; flex-wrap: wrap; gap: 11px; }
+.os-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  width: 176px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid #cdd1e8;
+  border-radius: 12px;
+  background: #e9ecf8;
+  color: #404663;
+  font-size: 14px;
+}
+.os-switch a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  border-radius: 8px;
+}
+.os-switch a:hover { background: white; color: #433c8d; }
+.os-switch [aria-current] { background: #252941; color: white; }
+.os-switch [aria-current]::before {
+  content: "";
+  width: 5px;
+  height: 9px;
+  margin-top: -3px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.os-switch a:focus-visible { outline-offset: 1px; }
 .button {
   display: inline-flex;
   justify-content: center;
@@ -167,7 +201,6 @@ footer { display: flex; justify-content: space-between; gap: 14px; padding: 19px
 @media (max-width: 420px) {
   .brand small { font-size: 7px; letter-spacing: .13em; }
   nav { max-width: 150px; }
-  .actions { align-items: stretch; flex-direction: column; }
   .button { width: 100%; }
   .step { padding: 16px; }
   pre { padding: 11px; font-size: 11px; }
@@ -211,9 +244,12 @@ nav, .platform-choice .button, .platform-choice strong { font-size: 12px; }
   .hero { display: block; }
   .hero > .art { display: none; }
   .hero .lead { font-size: 15px; }
+  .installers { flex: 1 1 auto; }
   .button.download { flex: 1 1 188px; }
 }
 @media (max-width: 520px) {
+  .actions { align-items: stretch; flex-direction: column; }
+  .os-switch { width: 100%; }
   .button.download { flex: auto; width: 100%; }
   .hero h1 { font-size: clamp(35px, 9.5vw, 46px); }
   .hero .eyebrow { font-size: 10px; }
