@@ -1,7 +1,5 @@
 # Velveteen Network
 
-> The v0.1.10-alpha download links below go live after native verification. Until then, use the [published installers](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.9-alpha).
-
 ## Get Velveteen Network v0.1.10-alpha
 
 Every desktop conversation uses [Online chat](#run-one-model-across-computers) with the shared model. **Use public text only.** Other computers can help generate each reply. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
