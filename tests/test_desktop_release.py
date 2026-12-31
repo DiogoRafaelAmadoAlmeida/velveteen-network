@@ -65,3 +65,16 @@ def test_dispatch_is_manual_and_stops_at_an_unpublished_draft():
     script = (root / "desktop/stage_release.py").read_text()
     assert '"--draft", "--prerelease"' in script and '"--target", sha' in script
     assert '"--clobber"' not in script
+
+
+def test_draft_reports_sizes_and_checksums_of_exact_uploads(tmp_path, capsys):
+    assets = [tmp_path / name for group in release.files(package.VERSION).values() for name in group]
+    for asset in assets:
+        asset.write_bytes(asset.name.encode())
+    sums = release.write_checksums(tmp_path, assets)
+    assert sums.name == "SHA256SUMS"
+    assert sums.read_text().splitlines() == [f"{release.digest(a)}  {a.name}" for a in assets]
+    log = capsys.readouterr().out.splitlines()
+    for asset in [*assets, sums]:
+        assert f"Asset bytes {asset.stat().st_size}  {asset.name}" in log
+        assert f"{release.digest(asset)}  {asset.name}" in log

@@ -103,6 +103,17 @@ def verify_linux(deb, rpm):
     print(f"Matched {len(seen)} Linux files and links, including {len(sources)} project files.", flush=True)
 
 
+def write_checksums(work, assets):
+    sums = work / "SHA256SUMS"
+    sums.write_text("".join(f"{digest(asset)}  {asset.name}\n" for asset in assets))
+    print(sums.read_text(), flush=True)
+    # Compare the uploaded draft with the exact native packages before publication.
+    for asset in [*assets, sums]:
+        print(f"Asset bytes {asset.stat().st_size}  {asset.name}", flush=True)
+    print(f"{digest(sums)}  {sums.name}", flush=True)
+    return sums
+
+
 def stage(work, repo, run_id, sha):
     require(re.fullmatch(r"[0-9]+", run_id) and re.fullmatch(r"[0-9a-f]{40}", sha), "invalid build reference")
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], check=True)
@@ -135,9 +146,7 @@ def stage(work, repo, run_id, sha):
         print(artifact["name"], artifact["digest"], flush=True)
     assets = [work / name for names in variants.values() for name in names]
     verify_linux(*assets[:2])
-    sums = work / "SHA256SUMS"
-    sums.write_text("".join(f"{digest(asset)}  {asset.name}\n" for asset in assets))
-    print(sums.read_text(), flush=True)
+    sums = write_checksums(work, assets)
     subprocess.run(["gh", "release", "create", "v" + version, "--repo", repo, "--draft", "--prerelease",
                     "--target", sha, "--title", f"Velveteen Network v{version}", "--notes-file", notes,
                     *assets, sums], check=True)
