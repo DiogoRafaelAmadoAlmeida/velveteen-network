@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 from . import enrollment as en
+from .adaptive_reading import ReadingPlan
 from .checkpoint_sync import _durable_json
 from .study_guard import TOLERANCE
 from .study_material import TITLES
@@ -100,6 +101,7 @@ class LearningHealth:
                 periods = [Period(**row) for row in body["completed"]]
                 self.active = Period(**body["active"])
                 self.completed = periods[-HISTORY:]
+                self.reading = ReadingPlan(body.get("reading"))
                 self.trial = body.get("trial")
                 if self.trial and self.trial["status"] == "testing":
                     self.trial = dict(self.trial, status="interrupted", remaining=0)
@@ -112,6 +114,7 @@ class LearningHealth:
 
     def _reset(self, pipe):
         self.tip = pipe.tip
+        self.reading = ReadingPlan()
         self.trial = None
         self.completed, self.active, self.scores = [], Period(), None
         try:
@@ -140,7 +143,7 @@ class LearningHealth:
                              loss=pipe.state["loss"], series=self.series, retention=retention,
                              active=self.active.report(), completed=[p.report() for p in self.completed],
                              plateau=assessment(self.completed, self.active), unsaved=self.unsaved,
-                             trial=self.trial)
+                             trial=self.trial, reading=self.reading.report())
 
     def due(self, pipe):
         return (pipe.tip == self.tip and not self.unsaved and
@@ -163,13 +166,15 @@ class LearningHealth:
             self._reset(pipe)
         self._publish(pipe, self._retention(pipe))
 
-    def record(self, pipe, parent, seconds):
+    def record(self, pipe, parent, seconds, *, reading=None):
         """Observe only a fully completed step, after the reading cursor commits."""
         if not math.isfinite(seconds) or seconds <= 0:
             return
         if self.tip != parent:
             self._reset(pipe)
             self.series = []
+        if reading:
+            self.reading.record(**reading, result=pipe.last, seconds=seconds)
         if pipe.last["accepted"]:
             self.scores = None
             self.series = ((self.series or [pipe.last["before"]]) + [pipe.state["loss"]])[-POINTS:]
@@ -189,6 +194,7 @@ class LearningHealth:
                 raise ValueError("unsafe statistics path")
             body = dict(genesis=pipe.space, tip=self.tip, active=asdict(self.active),
                         completed=[asdict(p) for p in self.completed], scores=self.scores, trial=self.trial,
+                        reading=self.reading.state,
                         limits=pipe.study_guard.limits if pipe.study_guard else None)
             _durable_json(self.path, dict(body=body, signature=en.sign(pipe.key, DOMAIN, body)))
             self.unsaved = False

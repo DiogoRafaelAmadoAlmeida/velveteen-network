@@ -99,6 +99,7 @@ function progress(job) {
   if (job.status !== "running") return "";
   const p = job.progress || {};
   if (p.status === "storage") return "Waiting for space to save the next update.";
+  if (job.practice && p.status === "training") return "Practicing a previous passage. Reading positions stay saved.";
   if (p.status === "evaluating") {
     const action = p.phase === "during book review" ? "Reviewing the book’s held-out passages" :
       "Checking held-out text " + p.phase + " the update";
@@ -119,6 +120,13 @@ function acceptedCount(accepted, attempted) {
 function readingProgress(job) {
   const active = ["running", "stopping"].includes(job.status);
   show("mixed-mode", active && job.mixed_curriculum === true);
+  if (active && job.practice) {
+    const practice = job.practice;
+    write("reader", (practice.mode === "retry" ? "Retry" : "Spaced review") + " · " +
+      practice.title + " · Learning rate " + practice.lr.toLocaleString("en", { maximumSignificantDigits: 4 }));
+    show("reading", false);
+    return;
+  }
   // The last book stays in job.reading while a subject is being scored.
   // Pick exactly one cursor and keep it through evaluation and storage waits.
   const study = job.study;
@@ -375,6 +383,21 @@ function expansionAdvice({ plateau: rule, active, retention, completed, trial, u
   $("health-progress").max = rule.window;
   $("health-progress").value = active.attempts;
 }
+function adaptiveReading(data) {
+  show("adaptive-reading", !!data);
+  if (!data) return;
+  const { last, modes, interval, sources } = data;
+  const labels = { fresh: "First pass", retry: "Retry", review: "Spaced review" };
+  write("adaptive-context", "· " + last.context + " tokens of context");
+  write("adaptive-last", "Last step · " + labels[last.mode] + " · " + last.name + " · " +
+    (last.accepted ? "Update accepted" : "Previous weights kept"));
+  write("adaptive-rule", "Each step predicts up to " + last.width + " new tokens. Earlier text can give the reader more context when the model fits locally. After warm-up, up to one extra step per " +
+    interval + " new passages retries a rejected passage at a different rate or revisits an earlier success. Efficient sources get priority with regular turns for others.");
+  const row = (name, value) => healthRow([name, healthCount(value.accepted) + " / " +
+    healthCount(value.attempts), healthNumber(value.gain), healthNumber(value.per_hour)]);
+  $("adaptive-modes").replaceChildren(...Object.keys(labels).filter(k => modes[k]).map(k => row(labels[k], modes[k])));
+  $("adaptive-sources").replaceChildren(...sources.map(source => row(source.name, source)));
+}
 let lastHealth = "";
 function learningHealth(data, model) {
   const available = data && data.revision === model.revision && data.generation === model.generation;
@@ -408,6 +431,7 @@ function learningHealth(data, model) {
   ])));
   lossTrend(data);
   retentionChecks(retention);
+  adaptiveReading(data.reading);
   expansionAdvice(data);
   lastHealth = key;
 }

@@ -84,7 +84,9 @@ class SharedPipeline(Pipeline):
     def _event(self, tip):
         return self.journal.read(tip)
 
-    def serve(self, agent, op, meta, payload):
+    def serve(self, agent, op, meta, payload, *, reading_length=None):
+        if reading_length is not None and (agent != self.owner or op not in ("forward", "backward")):
+            raise ValueError("extended reading requires local training")
         if op not in {"capacity", "forget", "put", "check", "read", "stored", "backup", "forward", "backward",
                       "promote"}:
             raise ValueError("unknown shared operation")
@@ -120,6 +122,8 @@ class SharedPipeline(Pipeline):
             Stage(cfg, i, payload)
             with self.worker.lock:
                 return dict(digest=self.worker._store(self.space, payload)), b""
+        if reading_length is not None:
+            return self.worker.handle(self.space, op, meta, payload, reading_length=reading_length)
         return self.worker.handle(self.space, op, meta, payload)
 
     def _call(self, agent, op, meta, payload=b""):

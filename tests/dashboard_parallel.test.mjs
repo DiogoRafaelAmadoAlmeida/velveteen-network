@@ -677,6 +677,27 @@ test("low efficiency warns without recommending growth on one slow period or mis
   assert.deepEqual(posts, []);
 });
 
+test("adaptive reading distinguishes practice from coverage and shows efficiency for each material", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  const h = data.learning_health = sampleHealth();
+  data.model.revision = h.revision;
+  const meter = { attempts: 6, accepted: 2, gain: .00002, per_hour: .00045 };
+  h.reading = { interval: 16, fresh: 48, modes: { fresh: meter, retry: meter, review: meter },
+    last: { name: "Science", mode: "review", context: 128, width: 64, accepted: false },
+    sources: [{ ...meter, name: "Science" }, { ...meter, name: "A verified book" }] };
+  Object.assign(data.job, { status: "running", progress: { status: "training" },
+    practice: { mode: "retry", title: "Test passage", lr: .0000125 } });
+  await api.refresh();
+  assert.equal(get("#adaptive-reading").hidden, false);
+  assert.match(get("#adaptive-context").textContent, /128 tokens/);
+  assert.match(get("#adaptive-last").textContent, /Spaced review.*Science.*Previous weights/);
+  assert.match(get("#adaptive-sources").textContent, /Science.*0.000450.*A verified book/);
+  assert.match(get("#adaptive-modes").textContent, /First pass.*Retry.*Spaced review/);
+  assert.match(get("#reader").textContent, /Retry.*Test passage.*0.0000125/);
+  assert.equal(get("#reading").hidden, true);
+  assert.deepEqual(posts, []);
+});
+
 test("automatic layer checks show progress, outcomes and cooldown without a browser training request", async () => {
   const { get, api, data, posts } = await sharedLimits();
   const h = data.learning_health = sampleHealth();

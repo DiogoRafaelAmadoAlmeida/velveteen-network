@@ -321,7 +321,7 @@ class Worker:
             if now - trial.touched > MAX_TAPE_AGE:
                 self._discard(key)
 
-    def handle(self, agent, op, meta, data=b""):
+    def handle(self, agent, op, meta, data=b"", *, reading_length=None):
         if not _id(agent) or self.allowed is not None and agent not in self.allowed:
             raise ValueError("owner is not allowed")
         with self.lock:
@@ -381,10 +381,18 @@ class Worker:
             if step is not None and (not self.training or not _id(step)):
                 raise ValueError("training requires worker consent and a step ID")
             key = agent, step, digest, index
+            # Only the local reader can supply this keyword. The network packet
+            # and the stage's persistent configuration retain their old limits.
+            compute = config
+            if reading_length is not None:
+                if (not step or type(reading_length) is not int or
+                        not config.context_length < reading_length <= min(256, 4 * config.context_length)):
+                    raise ValueError("invalid local reading context")
+                compute = replace(config, context_length=reading_length)
             if op == "forward":
-                x = decode(data, config)
+                x = decode(data, compute)
                 with torch.no_grad():
-                    result = encode(layer(x))
+                    result = encode(layer(x) if reading_length is None else layer(x, reading_length=reading_length))
                 if step:
                     if key in self.tapes:
                         raise ValueError("duplicate forward pass")
@@ -395,11 +403,12 @@ class Worker:
             if op != "backward" or not step or key not in self.tapes:
                 raise ValueError("no matching forward pass")
             _, saved = self.tapes.pop(key)
-            x = decode(saved, config).requires_grad_()
-            gradient = decode(data, config, x.shape)
+            x = decode(saved, compute).requires_grad_()
+            gradient = decode(data, compute, x.shape)
             # Recompute this block to avoid keeping every intermediate activation alive.
             candidate = deepcopy(layer)
-            candidate(x).backward(gradient)
+            output = candidate(x) if reading_length is None else candidate(x, reading_length=reading_length)
+            output.backward(gradient)
             data = updated(candidate, meta["lr"])
             if meta.get("stage") is True:
                 new = self._stage(agent, step, index, data)

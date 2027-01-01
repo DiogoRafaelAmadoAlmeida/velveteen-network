@@ -229,8 +229,8 @@ class Stage(nn.Module):
             raise ValueError("invalid stage token IDs")
         return self.embedding_dropout(self.token_embedding(ids))
 
-    def _check_hidden(self, hidden: Tensor) -> None:
-        if (hidden.ndim != 3 or not hidden.shape[0] or not 1 <= hidden.shape[1] <= self.config.context_length
+    def _check_hidden(self, hidden: Tensor, width=None) -> None:
+        if (hidden.ndim != 3 or not hidden.shape[0] or not 1 <= hidden.shape[1] <= (width or self.config.context_length)
                 or hidden.shape[2] != self.config.d_model or hidden.dtype != torch.float32
                 or hidden.device.type != "cpu" or not torch.isfinite(hidden).all()):
             raise ValueError("invalid decoder hidden states")
@@ -241,10 +241,13 @@ class Stage(nn.Module):
         self._check_hidden(hidden)
         return F.linear(self.final_norm(hidden), self.token_embedding.weight)
 
-    def forward(self, hidden: Tensor) -> Tensor:
+    def forward(self, hidden: Tensor, *, reading_length=None) -> Tensor:
         if self.stage == 0:
             raise ValueError("use embed or project on stage zero")
-        self._check_hidden(hidden)
+        if reading_length is not None and not self.config.context_length < reading_length <= min(
+                256, 4 * self.config.context_length):
+            raise ValueError("invalid reading context")
+        self._check_hidden(hidden, reading_length)
         return self.blocks[str(self.stage - 1)](hidden)
 
 

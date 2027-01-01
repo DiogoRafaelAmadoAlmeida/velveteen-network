@@ -54,6 +54,8 @@ To make room for a new update, select **Review disk limit** and increase the dis
 
 ## Learning Health in development builds
 
+Open [Adaptive reading](../MODEL_PARALLEL.md#adaptive-reading) inside Learning Health to see the last step’s context and the loss reduction per hour for recent books and subjects. The reader uses a small share of training time for retries and spaced review. These steps can improve the model while the book progress counter stays in place.
+
 Expand **Learning Health** above chat to inspect the last 30 model updates, training efficiency on this computer and subject checks for the selected weights. The panel explains each measurement and reports [automatic layer tests](../MODEL_PARALLEL.md#automatic-layer-tests) after sustained slow progress. The test runs during training. Stop training also cancels it. Only a passing test can trigger expansion from a plateau. These measurements start with this build. The v0.1.10-alpha downloads predate the panel.
 
 ## Legacy browser workflows

@@ -372,7 +372,15 @@ class Pipeline:
         with self.worker.lock:
             return self.worker._load(self.owner, digest, self.config, 0)
 
-    def _blocks(self, state, x, step, route, failed):
+    def _compute(self, host, operation, meta, payload, compute):
+        if compute is self.config:
+            return self._call(host, operation, meta, payload)
+        if host != self.owner:
+            raise ValueError("cannot transfer extended activations")
+        return self.serve(host, operation, meta, payload, reading_length=compute.context_length)
+
+    def _blocks(self, state, x, step, route, failed, compute=None):
+        compute = compute or self.config
         for i in range(1, self.config.n_layers + 1):
             h, peers = state["digests"][i], state["placements"][i]
             payload = encode(x)
@@ -380,11 +388,11 @@ class Pipeline:
                 if host in failed:
                     continue
                 try:
-                    ack, output = self._call(host, "forward", self._meta(i, h, step=step,
-                                             trial=state.get("_trial")), payload)
+                    ack, output = self._compute(host, "forward", self._meta(i, h, step=step,
+                                                trial=state.get("_trial")), payload, compute)
                     if ack["digest"] != h:
                         raise ValueError("wrong forward revision")
-                    x = decode(output, self.config, x.shape)
+                    x = decode(output, compute, x.shape)
                     route[i] = host
                     break
                 except FAULT:
@@ -474,7 +482,8 @@ class Pipeline:
                     raise ValueError("invalid candidate promotion")
         self._install(0, candidate["digests"][0], head, candidate["placements"][0])
 
-    def train_step(self, ids, targets, *, lr=.01, holdout=None, provenance=None, cancel=None, subject=None):
+    def train_step(self, ids, targets, *, lr=.01, holdout=None, provenance=None, cancel=None, subject=None,
+                   prefix=None):
         """Distributed reverse-mode SGD. The CLI always requires an independent holdout.
 
         Low-level experiments may omit holdout for direct numerical comparisons.
@@ -493,13 +502,26 @@ class Pipeline:
                 raise ValueError("invalid learning rate")
             step = en.digest([self.tip, secrets.token_hex(24)])
             state = self.state
+            compute = self.config
+            if prefix is not None:
+                width = self.config.context_length
+                if (holdout is None or ids.shape != (1, width) or prefix.ndim != 2 or prefix.size(0) != 1
+                        or not 0 < prefix.size(1) <= min(256 - width, 3 * width)
+                        or any(hosts != [self.owner] for hosts in state["placements"])):
+                    raise ValueError("invalid local reading prefix")
+                compute = replace(self.config, context_length=width + prefix.size(1))
             before = self._evaluate(state, holdout) if holdout is not None else None
             route = {}
             try:
                 head = deepcopy(self._local(state))
                 embedded = head.embed(ids)
-                activation = self._blocks(state, embedded.detach(), step, route, set()).requires_grad_()
-                loss = F.cross_entropy(head.project(activation).flatten(0, 1), targets.flatten())
+                if prefix is not None:
+                    embedded = torch.cat([*(head.embed(part) for part in prefix.split(width, dim=1)), embedded], dim=1)
+                activation = self._blocks(state, embedded.detach(), step, route, set(), compute).requires_grad_()
+                # Only the usual next-token targets contribute to the loss. The
+                # causal prefix supplies earlier keys and values at every block.
+                predictions = head.project(activation[:, -ids.size(1):])
+                loss = F.cross_entropy(predictions.flatten(0, 1), targets.flatten())
                 if not torch.isfinite(loss):
                     raise ValueError("invalid training loss")
                 loss.backward()
@@ -510,11 +532,11 @@ class Pipeline:
                     if cancel is not None and cancel.is_set():
                         raise InterruptedError("training cancelled")
                     host = route[i]
-                    ack, payload = self._call(host, "backward", self._meta(i, digests[i], step=step, lr=lr, stage=True),
-                                              encode(gradient))
+                    ack, payload = self._compute(host, "backward", self._meta(i, digests[i], step=step, lr=lr,
+                                                  stage=True), encode(gradient), compute)
                     if ack["parent"] != digests[i] or not _id(ack["digest"]):
                         raise ValueError("mismatched backward revision")
-                    gradient = decode(payload, self.config, embedded.shape)
+                    gradient = decode(payload, compute, embedded.shape)
                     digests[i] = ack["digest"]
                     if ack.get("staged") is True:
                         staged.add(i)

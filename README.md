@@ -72,6 +72,8 @@ The first implementation is a CPU-first research prototype. It contains an indep
 
 ## Current status
 
+The desktop development build adds [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). The reader can use longer local context, retry selected rejections at a different rate and review earlier successes. **Learning Health → Adaptive reading** compares progress per hour for recent books, subjects and types of practice. The first pass continues in order.
+
 **Desktop development build.** Open [Learning Health](MODEL_PARALLEL.md#learning-health) to follow evaluation loss, compare improvement per active training hour and inspect retention across seven subjects. Short explanations beside each measurement show which direction is better. When progress stalls, the desktop reader automatically [tests one extra layer](MODEL_PARALLEL.md#automatic-layer-tests) on private copies. It only adds the layer if the larger copy passes the learning and retention checks. The published v0.1.10-alpha installers predate this feature.
 
 **Legacy browser workflow.** [Learn on one computer and add peers](#learn-on-one-computer-and-add-peers). Each device can train and update its own chat without a vote, roster, issuer or connection. With sharing enabled, independently trained branches exchange signed models through the original Holochain app. Each computer tests them against its own current model. A device can keep learning while others are offline.

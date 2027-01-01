@@ -40,6 +40,8 @@ Five generators produce 4,096 training examples each in this edition. The contem
 
 ### Reading progress and chat
 
+The desktop development build adds [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). Only first-pass work advances book and subject positions. Selected retries and reviews use verified training passages from the existing local cache or bundled units, with the same checks on proposed weights. All attempts count in Learning Health. Practice cannot turn a reserved paragraph into training text.
+
 In v0.1.10-alpha, the shared reader works through the entire prepared book. It follows the original order within each split. About 80% of eligible paragraphs supply training examples. The reader scores the remaining paragraphs separately without changing weights. **Book progress** counts next-token predictions in the training split, including the last short passage.
 
 **Resuming after an upgrade.** Keep your workspace, choose **Train** and confirm. The reader resumes an unfinished pass first. It alternates previously sampled editions with new books when both are available. Earlier releases did not record every sampled position, so the first full pass through each of those books starts at the beginning. The reader checks cached copies, requests missing editions again from the approved mirror and defers unavailable or changed copies. Your model, identity and signed history stay in place.

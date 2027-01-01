@@ -200,8 +200,13 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
             _check(cancel)
             if not pipeline.worker.training:
                 raise ValueError("training requires opt-in")
-            supplement = study is not None and study.due
-            if discover_books and page is None and not supplement:
+            observer = getattr(pipeline, "health", None) if discover_books else None
+            practice = None
+            if observer and not observer.unsaved:
+                plan = observer.reading
+                practice = plan.choose(books, pipeline, mixed_curriculum, lr, _tokens, cancel)
+            supplement = not practice and study is not None and study.due
+            if discover_books and page is None and not supplement and not practice:
                 reader, wait = books.acquire(cancel, report)
                 _check(cancel)
                 if reader is None and study is None:
@@ -214,7 +219,12 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                     data, evidence = _checked_reader(reader, books.holdouts, pipeline.root, pipeline.owner)
                     tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
                     page = progress.open(data.manifest, tokens.numel() - 1)
-            if supplement:
+            if practice:
+                material, source, rate = practice.material, practice.source, practice.rate
+                start, inputs, labels = practice.window(context)
+                details = dict(practice=dict(mode=practice.mode, title=material.manifest["source"],
+                                             position=practice.page.position, lr=rate))
+            elif supplement:
                 lesson, material = study.next()
                 if not set(material.train_documents).isdisjoint(test.validation_documents):
                     raise ValueError("study unit overlaps evaluation material")
@@ -240,7 +250,7 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
             _check(cancel)
             # Between completed cursor transactions only. The comparison never
             # consumes a real target, teaches on an exam or times a normal step.
-            if discover_books and getattr(pipeline, "health", None) and pipeline.health.due(pipeline):
+            if observer and not practice and observer.due(pipeline):
                 from .layer_trial import try_layer
                 try_layer(pipeline, lesson.tokens if supplement else tokens,
                           lesson.page.position if supplement else page.position, rate,
@@ -253,9 +263,22 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                            for row in pipeline.state["placements"] for p in row):
                         raise ValueError("a pipeline participant has not consented to training")
                 _check(cancel)
+                if practice and (plan is not observer.reading or observer.tip != pipeline.tip):
+                    observer.select(pipeline)
+                    continue  # Synchronization changed the head after selection.
+                topic = practice.topic if practice else lesson.topic if supplement else None
+                prefix = reading = None
+                if observer:
+                    current = practice.page if practice else lesson.page if supplement else page
+                    stream = practice.tokens if practice else lesson.tokens if supplement else tokens
+                    if not observer.unsaved:
+                        prefix = observer.reading.prefix(pipeline, stream, start)
+                    reading = dict(page=current, title=material.manifest["source"], topic=topic,
+                                   dataset=source["dataset"], width=context, practice=practice,
+                                   used=context + (prefix.size(1) if prefix is not None else 0))
                 if supplement:
                     study.begin(lesson, source["dataset"], start)
-                elif page is not None:
+                elif page is not None and not practice:
                     review = None
                     if page.position + context >= page.total:
                         # The book's own reserved paragraphs get a forward pass
@@ -273,13 +296,16 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                 parent, started = pipeline.tip, monotonic()
                 pipeline.train_step(inputs, labels, lr=rate, holdout=holdout,
                                     provenance=provenance, cancel=cancel,
-                                    **({"subject": lesson.topic} if supplement else {}))
+                                    **({"prefix": prefix} if prefix is not None else {}),
+                                    **({"subject": topic} if topic else {}))
                 elapsed = monotonic() - started
                 completed += 1
                 pipeline.last.update(completed=completed, attempt=completed)
                 result = dict(status="completed", title=material.manifest["source"],
                               generation=pipeline.state["generation"], **deepcopy(pipeline.last))
-                if supplement:
+                if practice:
+                    result.update(details)
+                elif supplement:
                     result["study"] = study.finish(lesson, result["accepted"])
                 elif page is not None:
                     page = progress.finish(page, result["accepted"])
@@ -287,6 +313,6 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                     if page.position == page.total:
                         page = None
                 if getattr(pipeline, "health", None) is not None:
-                    pipeline.health.record(pipeline, parent, elapsed)
+                    pipeline.health.record(pipeline, parent, elapsed, reading=reading)
             report(deepcopy(result))
         return result

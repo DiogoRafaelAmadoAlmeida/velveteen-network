@@ -438,7 +438,11 @@ class Pool:
             # decision and book cursor through scoring, discovery and waits.
             changes = {"progress": event}
             status = event.get("status")
-            if event.get("study"):
+            if status == "training":
+                changes["practice"] = event.get("practice")
+            if event.get("practice"):
+                changes["practice"] = event["practice"]
+            elif event.get("study"):
                 changes["study"] = event["study"]
             elif status == "training":
                 changes["study"] = None

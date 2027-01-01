@@ -129,6 +129,20 @@
           <p class="fine" id="health-gain"></p>
         </div>
       </div>
+      <details id="adaptive-reading" class="health-history" hidden>
+        <summary>Adaptive reading <span id="adaptive-context"></span></summary>
+        <p id="adaptive-last"></p>
+        <p class="fine" id="adaptive-rule"></p>
+        <table>
+          <thead><tr><th scope="col">Pass</th><th scope="col">Accepted</th><th scope="col">Loss drop</th><th scope="col">Per hour</th></tr></thead>
+          <tbody id="adaptive-modes"></tbody>
+        </table>
+        <table>
+          <thead><tr><th scope="col">Book or subject</th><th scope="col">Accepted</th><th scope="col">Loss drop</th><th scope="col">Per hour</th></tr></thead>
+          <tbody id="adaptive-sources"></tbody>
+        </table>
+        <p class="fine">Higher loss reduction per active hour means faster progress on the fixed test. Short samples can be misleading. These figures cover recent books and subjects since adaptive reading began here or the model changed through growth or synchronization.</p>
+      </details>
       <details class="health-history">
         <summary>Compare periods and see how automatic layer tests work</summary>
         <p><strong>How Velveteen decides</strong></p>
@@ -257,6 +271,7 @@
         <p>The catalog marks books as public domain in the U.S. Check your local rights before downloading. Participants exchange weights, activations and gradients through Holochain. These can reveal training text. Chat is excluded from training.</p>
         <p>When you train alone, Velveteen automatically removes superseded solo weights after verifying the new model. You can’t restore those versions from the signed history alone.</p>
         <p>After sustained slow progress, Velveteen can automatically test and add an extra layer. A successful expansion increases memory and computation per step. See Learning Health for the checks.</p>
+        <p>Adaptive reading can use earlier text as context and revisit selected public training passages. Only the first pass advances your reading position. Reviews and retries face the same checks.</p>
         <p>Stop training turns off this computer’s reader. Disconnect and quit to stop contributing computation as well.</p>
       </div>
       <div class="subject-option">

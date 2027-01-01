@@ -55,7 +55,7 @@ The [pool](src/velveteen/parallel_pool.py) exchanges authenticated presence mess
 
 The [learning loop](src/velveteen/parallel_learning.py) reads consecutive windows of an eligible book. The forward pass leaves temporary activations on assigned workers. The backward pass retraces the route and computes an immutable SGD candidate. Each attempt checks all tokens in the independent pinned evaluation before and after the step. An improvement of at least 0.000001 in mean cross-entropy, complete layers and any required backups are needed before signing. An interrupted or rejected attempt cannot switch part of a model.
 
-For book discovery, each reader saves its position and adaptive learning rate locally. The current model can process 64 inputs at once. A book with 1,000 training targets takes 16 attempts. The last window uses 24 previous tokens as context and scores the remaining 40 targets for training. The book’s reserved paragraphs receive a separate forward pass. Check [reading progress](INTERNET_EDUCATION.md#reading-progress-and-chat) to understand the counters. A peer can continue learning from the verified model with its own books and position.
+For book discovery, each reader saves its position and adaptive learning rate locally. The current model trains on up to 64 new targets per step. A book with 1,000 training targets takes 16 first-pass attempts. The last window uses 24 previous tokens as context and scores the remaining 40 targets for training. The book’s reserved paragraphs receive a separate forward pass. Check [reading progress](INTERNET_EDUCATION.md#reading-progress-and-chat) to understand the counters. A peer can continue learning from the verified model with its own books and position.
 
 On the explicit pipeline CLI, `--discover-books` uses the same traversal. `--steps` counts attempted windows, including rejections. A value of zero continues until stopped. Explicit `--dataset` experiments retain their fixed rate and sampling behavior. The separate legacy browser learner keeps its existing schedule.
 
@@ -73,6 +73,14 @@ In the desktop development build, expand **Learning Health** above chat. The v0.
 **Reading the recommendation.** Parameters are the numbers updated during training. Adding a layer increases the number of parameters and the work per step. A low acceptance rate alone tells you little about the value of the updates. Compare the actual loss drop with the period goal. A promising estimate per 1,000 attempts can change before the period ends. **Target reached** means the actual drop has already met the goal. The progress bar counts attempts. A higher drop per active hour means faster progress on this test.
 
 Each subject shows **Lower** for a visible improvement, **Stable** for a matching result or a small increase within tolerance, and **Review** when the current loss exceeds the allowed increase. Review a flagged subject first. Expand **Compare periods and see how automatic layer tests work** for the current sample and up to eight completed periods. Rates start with the first measured attempt and resume across restarts at the same revision. Adopting another model or changing layers starts a fresh comparison.
+
+### Adaptive reading
+
+In the desktop development build, open **Learning Health → Adaptive reading** after the first completed step. The first table separates new passages, retries and spaced reviews. The second compares individual books and subjects. Both include rejected attempts in the time spent. Higher loss reduction per hour means more improvement on the fixed test in the same time. Compare several periods before drawing conclusions about a source.
+
+The reader can use up to 256 tokens of local context with the current 64-token model. It still advances by at most 64 fresh targets. The dashboard shows the actual context of the last step. Earlier text can help predict later words in the same passage. This change leaves chat context unchanged.
+
+After a warm-up, up to one extra attempt per 16 fresh passages can retry a rejection at a different learning rate or revisit a previous success. More productive sources get priority with regular turns for others. Only the normal sequence advances the reading counters. A successful practice step counts toward generation and Learning Health. The [scheduling rules](ARCHITECTURE.md#adaptive-desktop-reading) preserve the same evaluation checks. Extra computation is worthwhile only if overall learning improves. These statistics cannot establish comprehension or long-term retention.
 
 ### Automatic layer tests
 
