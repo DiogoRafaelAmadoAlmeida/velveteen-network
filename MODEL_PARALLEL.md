@@ -1,6 +1,6 @@
 # One Velveteen model across computers
 
-In v0.1.14-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.15-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
@@ -33,7 +33,7 @@ Discovery takes time. A disconnected computer keeps the highest history it has a
 
 **If a new computer stays at 0**, leave the computer with the newer history connected and check whether both dashboards see peers. Training can stay off. With no peers, check that both use the same network and compatible seed. With peers present, the first download and verification of a long history can take time. Velveteen renews membership while fetching pages and reuses signed records after an interruption in the same session. Only a verified chain advances the counter.
 
-**If the computer counts differ**, upgrade both applications and keep both workspaces. In v0.1.14-alpha, a slow layer transfer makes room for connection checks. A missed reply leaves a previously verified computer visible until its 75-second lease expires. New connections still depend on Holochain discovery and a successful status exchange.
+**If the computer counts differ**, upgrade both applications and keep both workspaces. In v0.1.15-alpha, a slow layer transfer makes room for connection checks. A missed reply leaves a previously verified computer visible until its 75-second lease expires. New connections still depend on Holochain discovery and a successful status exchange.
 
 **To train together**, let both computers finish synchronizing. Matching generation numbers alone can describe different models. Look for **Online** on each dashboard and check that all visible peers report the same revision. During **Online · Catch-up**, only computers on the current revision share new lessons. One reader can supply the lessons while both computers run layers. Multiple active readers can take turns proposing updates. If a learning check rejects a branch, the dashboard warns you and keeps the selected model. Preserve both workspaces. Each branch retains its signed history and no automatic merge can promise to retain every new skill.
 
@@ -45,23 +45,23 @@ The separate [legacy browser workflow](README.md#learn-on-one-computer-and-add-p
 
 ### Asynchronous catch-up
 
-In v0.1.14-alpha on Linux and macOS, **Online · Catch-up** means the reader has proved that the older revisions belong to the same signed history. Two computers on the current revision can keep training together while a third catches up, even if it is more than eight updates behind. A lone leader gives the closest computer 12 seconds if it is one update behind. The active computers need enough memory, storage and verified layers to work without the others. A lone leader has no guaranteed second copy.
+In v0.1.15-alpha on Linux and macOS, **Online · Catch-up** means the reader has proved that the older revisions belong to the same signed history. Two computers on the current revision can keep training together while a third catches up, even if it is more than eight updates behind. A lone leader gives the closest computer 12 seconds if it is one update behind. The active computers need enough memory, storage and verified layers to work without the others. A lone leader has no guaranteed second copy.
 
 The connected count includes computers catching up. The layer map and backup indicator describe the current working group. Check **Shared learning** for each peer’s last reported generation. An upgraded peer can report that it is checking the model, retrying after an error, waiting for disk space or keeping its previous weights after a failed learning check. A peer can know the latest history before it can use the weights. Older apps may show just the difference in revisions and still follow their own wait rules.
 
 Each peer fetches missing records and checks the latest candidate locally. Mixed readers can reject a candidate after the short subject checks. A trained model must still pass the full exam before selection. Mixed readers can have different signed subject limits because they started on different revisions. A failed check can leave a computer on its earlier model until another candidate passes. Keep its workspace and limits intact. A different branch, an unverified history or an unavailable layer can still require a pause. The dashboard reports full synchronization only once everyone selects the same revision and placement succeeds.
 
-### Network retention in the development build
+### Network retention
 
 If a computer keeps its model after a failed learning check, leave Velveteen connected. It checks newer revisions automatically, even with its own reader stopped. Keep the existing workspace, identity and subject baseline. Reinstalling the same version leaves these checks unchanged.
 
-On a computer running this development build, **Learning Health → Network retention** shows which subjects need attention. The usual **Knowledge retention** table still compares this computer's selected weights with its own starting scores. A passing local table can coexist with a rejection on another computer.
+In v0.1.15-alpha, **Learning Health → Network retention** shows which subjects need attention. The usual **Knowledge retention** table still compares this computer's selected weights with its own starting scores. A passing local table can coexist with a rejection on another computer.
 
 Upgraded peers announce their baseline revision over Holochain. A computer that can verify and score those weights uses the strictest measured limit for each subject. After an older v0.1.14-alpha peer reports a refusal, its selected weights provide an **estimate**. That peer may have started mixed study earlier. Missing weights or an unavailable history can leave a reference pending. A verified reference with missing weights and a current report of failed subjects can guide practice only.
 
-Keep **Include six other subjects** enabled on the training computer for extra practice. Public lessons still use their own saved positions. Each accepted recovery step must improve the original exam, pass all local checks, reduce the combined excess above the measured limits and avoid introducing a new failure. Once the scores meet the limits, further local updates must keep them there while those peers remain connected. A peer only switches after its own independent checks pass. Recovery can take many lessons and convergence is not guaranteed. The published v0.1.14-alpha installers do not include this scheduling change.
+Keep **Include six other subjects** enabled on the training computer for extra practice. Public lessons still use their own saved positions. Each accepted recovery step must improve the original exam, pass all local checks, reduce the combined excess above the measured limits and avoid introducing a new failure. Once the scores meet the limits, further local updates must keep them there while those peers remain connected. A peer only switches after its own independent checks pass. Recovery can take many lessons and convergence is not guaranteed.
 
-**Mixed versions.** A reader with the original scheduler can still propose a model that improves the overall exam while making recovery harder. Newer computers check incoming proposals against their own original rules. Refusing all incoming work that missed another computer's target would risk splitting the network. Until every active reader has the new scheduler, you can select **Stop training** on the older readers and keep them connected. They can still contribute layer computations. Leave a reader with the new scheduler training and the lagging computer online.
+**Mixed versions.** Upgrade each active reader in place and keep its workspace. A reader running v0.1.14-alpha can still propose a model that improves the overall exam while making recovery harder. Newer computers check incoming proposals against their own original rules. Refusing all incoming work that missed another computer's target would risk splitting the network. Until every active reader has the new scheduler, you can select **Stop training** on the older readers and keep them connected. They can still contribute layer computations. Leave a reader with the new scheduler training and the lagging computer online.
 
 ## How progressive growth works
 
@@ -93,7 +93,7 @@ Updated readers ask each worker to stage new blocks in temporary storage during 
 
 Expand **Learning Health** above chat. The panel explains each measurement and shows how to interpret it.
 
-**Network progress in v0.1.14-alpha.** The verified count follows the selected model, including its history before the upgrade. Each upgraded reader signs cumulative totals for attempts, acceptances, seconds of active training and improvement on the fixed test. Compatible peers save and relay these reports through Holochain. A computer can go offline without removing its contribution from the display. Repeated reports from the same reader count once. Versions before v0.1.13-alpha can contribute verified updates but do not report attempts or time. Previously private measurements stay on the original computer.
+**Network progress in v0.1.15-alpha.** The verified count follows the selected model, including its history before the upgrade. Each upgraded reader signs cumulative totals for attempts, acceptances, seconds of active training and improvement on the fixed test. Compatible peers save and relay these reports through Holochain. A computer can go offline without removing its contribution from the display. Repeated reports from the same reader count once. Versions before v0.1.13-alpha can contribute verified updates but do not report attempts or time. Previously private measurements stay on the original computer.
 
 The network rates divide reported improvement by attempts or by the sum of active reader hours. Two readers training for an hour each contribute two hours. Rejected attempts contribute time and zero gain. Reports can include work on competing branches, and a reader can misreport its results. Use the loss chart to judge progress on the model you have. The report covers up to 32 readers known here. Reports can differ while computers are catching up. Retention uses this computer’s own baseline. Local measurements alone guide adaptive reading and automatic layer tests.
 
@@ -106,7 +106,7 @@ The network rates divide reported improvement by attempts or by the sum of activ
 
 **Reading the recommendation.** Parameters are the numbers updated during training. Adding a layer increases the number of parameters and the work per step. A low acceptance rate alone tells you little about the value of the updates. Compare the actual loss drop with the period goal. A promising estimate per 1,000 attempts can change before the period ends. **Target reached** means the actual drop has already met the goal. The progress bar counts attempts. A higher drop per active hour means faster progress on this test.
 
-Each subject shows **Lower** for a visible improvement, **Stable** for a matching result or a small increase within tolerance, and **Review** when the current loss exceeds the allowed increase. Review a flagged subject first. Expand **Compare periods and see how automatic layer tests work** for the current sample and up to eight completed periods. In v0.1.14-alpha these local periods survive restarts and verified peer updates along the same branch. Switching branches or changing layers starts a fresh local comparison. Network activity totals continue across both changes.
+Each subject shows **Lower** for a visible improvement, **Stable** for a matching result or a small increase within tolerance, and **Review** when the current loss exceeds the allowed increase. Review a flagged subject first. Expand **Compare periods and see how automatic layer tests work** for the current sample and up to eight completed periods. In v0.1.15-alpha these local periods survive restarts and verified peer updates along the same branch. Switching branches or changing layers starts a fresh local comparison. Network activity totals continue across both changes.
 
 ### Adaptive reading
 

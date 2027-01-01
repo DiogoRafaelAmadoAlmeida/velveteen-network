@@ -1,8 +1,8 @@
 # Velveteen Network desktop alpha
 
-The current source build includes [Network retention](../MODEL_PARALLEL.md#network-retention-in-the-development-build). The published v0.1.14-alpha installers still use the original catch-up scheduler. Keep computers connected after a rejected update so each can check later candidates independently.
+Version 0.1.15-alpha includes [Network retention](../MODEL_PARALLEL.md#network-retention). Upgrade each active reader so it can prioritize subjects that other computers need to retain. Keep computers connected after a rejected update so each can check later candidates independently.
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.14-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.15-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.
 
@@ -60,7 +60,7 @@ To make room for a new update, select **Review disk limit** and increase the dis
 
 **Shared learning** shows this computer’s book or unit, completed lessons since launch and work it performs for other readers. It also shows each connected computer’s last reported progress. [See how progress is counted](../MODEL_PARALLEL.md#how-progress-is-counted).
 
-In v0.1.14-alpha, **Online · Catch-up** means computers on the current revision can keep training while others verify it. The connected count includes computers catching up. The layer map covers the computers using the current revision. Upgrade each participant in place to see when a peer is checking weights, retrying, waiting for disk space or keeping its earlier model after a failed check. See [asynchronous catch-up](../MODEL_PARALLEL.md#asynchronous-catch-up).
+In v0.1.15-alpha, **Online · Catch-up** means computers on the current revision can keep training while others verify it. The connected count includes computers catching up. The layer map covers the computers using the current revision. Upgrade each participant in place to see when a peer is checking weights, retrying, waiting for disk space or keeping its earlier model after a failed check. See [asynchronous catch-up](../MODEL_PARALLEL.md#asynchronous-catch-up).
 
 **Learning Health → Network progress** shows verified updates and signed reports of attempts, accepted steps, active training time and improvement. Other participants can retain and relay these totals after you disconnect. Reports start with the first lesson on v0.1.13-alpha or later. Upgrading again keeps those totals. Detailed reading positions stay local.
 

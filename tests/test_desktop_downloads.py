@@ -160,6 +160,8 @@ def test_distributed_model_guides_explain_automatic_sharing_growth_and_privacy()
         hero, rest = page.split('<section id="distributed">')
         section = rest.split("</section>", 1)[0]
         sections.append(section)
+        assert "Learning Health → Network retention" in section
+        assert "Each computer switches only when its own checks pass" in section
         assert all(key in section for key in ("Enter", "Shift+Enter", "Send prompt"))
         assert "Join Velveteen Network" in section and "Disconnect and quit" in section
         assert "previous distributed workspace" in section and "earlier local training history" in section

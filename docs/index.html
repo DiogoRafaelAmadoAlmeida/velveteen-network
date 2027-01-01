@@ -17,7 +17,7 @@
     </header>
     <main id="top">
       <section class="hero" id="desktop">
-        <p class="eyebrow">DESKTOP · v0.1.14-alpha · LINUX X86_64</p>
+        <p class="eyebrow">DESKTOP · v0.1.15-alpha · LINUX X86_64</p>
         <h1>Velveteen Network<br><em>for Linux.</em></h1>
         <p class="lead">Velveteen Network is a decentralised AI platform that enables collaborative training and inference through Holochain. Using <a href="#distributed">model sharding</a>, participating computers combine their computational power and memory to train, run and progressively expand a shared language model.</p>
         <div class="actions">
@@ -26,11 +26,11 @@
             <a href="macos.html#desktop">Mac</a>
           </nav>
           <div class="installers">
-            <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.14-alpha/Velveteen-Network-0.1.14-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
-            <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.14-alpha/Velveteen-Network-0.1.14-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
+            <a class="button download" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.15-alpha/Velveteen-Network-0.1.15-alpha-linux-amd64.deb" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .deb<small>Ubuntu · Debian · x86_64</small></span></a>
+            <a class="button download rpm" href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.15-alpha/Velveteen-Network-0.1.15-alpha-linux-x86_64.rpm" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download .rpm<small>Fedora · x86_64</small></span></a>
           </div>
         </div>
-        <p class="quick"><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.14-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.14-alpha">Release notes</a></p>
+        <p class="quick"><a href="#join">Command-line setup</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.15-alpha/SHA256SUMS">Checksums</a><a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.15-alpha">Release notes</a></p>
         <div class="art" aria-hidden="true"><img src="velveteen.png" alt=""></div>
         <div class="objective">
           <h2>A decentralized, continuous machine learning.</h2>
@@ -87,6 +87,7 @@
         </div>
         <p><strong>Network generation</strong> shows the highest generation this computer has verified in the shared model’s signed history. A new computer can see it with training off. <strong>Local generation</strong> identifies the model selected here for chat. It can be lower if this computer has checked the newer history but cannot yet reach or verify all the weights. Disconnected computers can see different values.</p>
         <p><strong>Waiting for another computer?</strong> Upgrade each computer and keep its workspace. In Shared learning, check whether a peer is verifying the weights, retrying a transfer, waiting for disk space or keeping its previous model after a failed learning check. It rejoins once it verifies and selects the same model.</p>
+        <p><strong>Network retention.</strong> If a computer declines an update, leave it connected. It checks newer models automatically, even with training off. Open <strong>Learning Health → Network retention</strong> to see which subjects need practice. On the training computer, keep <strong>Include six other subjects</strong> checked so the reader can give those subjects extra practice. Each computer switches only when its own checks pass.</p>
         <p><strong>Still at generation 0?</strong> A new computer starts with the packaged seed. Leave both computers connected to the same network while the new one discovers a peer and checks its signed history. You can leave training off.</p>
         <p><strong>How the model grows.</strong> When the number of participating computers exceeds its previous peak, the model can add one trainable layer per additional computer if there is enough capacity. Each new layer initially preserves the model’s predictions. Reconnecting to the same group size does not add another layer.</p>
         <p><strong>When learning slows.</strong> Even on one computer, a sustained plateau can trigger a <a href="https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/blob/main/MODEL_PARALLEL.md#automatic-layer-tests">private test of one extra layer</a> if resources permit. Velveteen adds the layer only if the larger model learns more, improves faster and passes the retention checks. The new layer initially preserves existing predictions.</p>
