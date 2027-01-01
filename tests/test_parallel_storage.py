@@ -80,6 +80,8 @@ def test_full_joiner_does_not_trigger_bulk_uploads_during_chat(sessions, tmp_pat
     a.wire.calls.clear()
     assert a.post("/api/chat", CHAT) == expected
     assert a.status()["warning"] and not a.status()["synced"]
+    assert "disk space" in a.status()["warning"]
+    assert a.status()["reader_activity"]["peers"][0]["catchup_status"] == "storage"
     assert not any(op in ("shared/put", "shared/backup") for op, _, _ in a.wire.calls)
 
 

@@ -132,7 +132,14 @@ function readerActivity(activity) {
     " completed lessons · " + healthCount(activity.peer_blocks) + " backward passes for other readers.");
   const summaries = activity.peers.map((peer, i) => {
     const generation = peer.generation === null ? "verifying history" : "generation " + healthCount(peer.generation);
-    const state = peer.selected ? "same revision" : peer.seen ? "newer history seen" : "different revision";
+    let state = peer.selected ? "same revision" : peer.seen ? "newer history seen" : "different revision";
+    if (peer.catching_up) {
+      state = "catching up in the background";
+      if (peer.catchup_status === "checking") state = "fetching and checking the new model";
+      if (peer.catchup_status === "retry") state = "retrying transfer or verification";
+      if (peer.catchup_status === "storage") state = "waiting for disk space";
+      if (peer.catchup_status === "declined") state = "kept its model after a learning check failed";
+    }
     const work = !peer.reader ? "reader off" : peer.attempts === null ? "reader on" :
       healthCount(peer.attempts) + " completed lessons";
     return "Peer " + (i + 1) + " · " + generation + " · " + state + " · " + work;
@@ -485,9 +492,16 @@ function render() {
   const online = connected && current.peers > 1;
   const placed = model.placements.every(row => row.length);
   const route = online ? "Online" : "Online · One computer";
-  write("connection", !connected ? "Offline" : !synced ? "Synchronizing…" : route);
+  const behind = online && !synced && current.catching_up > 0 ? current.catching_up : 0;
+  write("connection", !connected ? "Offline" : behind ? "Online · Catch-up" : !synced ? "Synchronizing…" : route);
   $("connection").classList.toggle("ready", online && synced && placed);
   if (!placed) write("route", "Waiting for enough memory and a valid copy of every layer.");
+  else if (behind) {
+    const ready = current.peers - behind;
+    write("route", ready + (ready === 1 ? " computer has" : " computers have") +
+      " the current revision. " + behind + (behind === 1 ? " is" : " are") +
+      " on an earlier revision. Training can continue while they catch up.");
+  }
   else write("route", online ?
     "Other computers are online. Each prompt runs independently on one shared revision." :
     "No other computers are visible yet. Chat can use the shared model saved here while discovery continues.");

@@ -24,7 +24,7 @@ PROBE_SECONDS = 12
 TRANSFER_SECONDS = 90
 CATCHUP_SECONDS = 12
 TURN_SECONDS = 120
-MAX_LEAD = 8
+CATCHUP_STATES = ("checking", "retry", "storage", "declined")
 
 
 class Pool:
@@ -46,6 +46,8 @@ class Pool:
         self._verified_heads = {}
         self._lag_view = None
         self._lag_window = None
+        self._ancestry = None
+        self._checking = None
         self.training_thread = None
         self.warning = self.network_error = self.activity = ""
         self.operation, self.directory, self.probing = Lock(), Lock(), Lock()
@@ -184,9 +186,14 @@ class Pool:
         if row["reader"]:
             row["attempts"] = self._attempts
             row["ancestor_wait"] = True
+            row["async_catchup"] = True
         generation, tip = self._progress
         if generation > self.pipe.state["generation"]:
             row["history_tip"] = tip
+            checking = self._checking
+            if self.worker.training and checking and checking[0] == tip:
+                # Advisory only. No subject scores, local errors or book positions.
+                row["catchup_status"] = checking[1]
         return row
 
     def members(self):
@@ -232,9 +239,16 @@ class Pool:
                 self.online[agent] = (now + LEASE_SECONDS, lease[1])
 
     def status(self):
-        peers = self.members()
+        with self.directory:
+            peers = self._members_locked()
+            lag = self._lag_view
+            background = bool(lag and self._view(peers) == lag[0] and not self.pending
+                              and self.model["revision"] == self.pipe.tip and self.pipe.ready
+                              and self._progress[0] == self.model["generation"])
         current = set(peers) | {self.pipe.owner}
+        catching = {peer for peer, row in peers.items() if background and row["tip"] != self.pipe.tip}
         placed = set(self.model["assigned_bytes"]) == current and self.pipe.ready
+        protected = self.pipe.ready and set(self.model["assigned_bytes"]) == current - catching
         ram = memory_max_mib()
         with self.worker.lock:
             blocked = self._storage_blocked()
@@ -248,9 +262,11 @@ class Pool:
         for agent, peer in sorted(peers.items()):
             same = peer["tip"] == model["revision"]
             n = peer.get("attempts")
-            activity.append(dict(selected=same, reader=peer["reader"],
+            seen = peer.get("history_tip") == model["revision"]
+            state = peer.get("catchup_status") if seen and not same else None
+            activity.append(dict(selected=same, reader=peer["reader"], catching_up=agent in catching,
                                  generation=model["generation"] if same else verified.get(peer["tip"]),
-                                 seen=peer.get("history_tip") == model["revision"],
+                                 seen=seen, catchup_status=state if state in CATCHUP_STATES else None,
                                  attempts=n if peer["reader"] and type(n) is int and 0 <= n < 2**53 else None))
         if health and health["revision"] == model["revision"]:
             reports = self.totals.report()
@@ -274,7 +290,8 @@ class Pool:
                     reclaimed_history_shards=self.worker.reclaimed_history_shards,
                     connected=self.wire is not None and not self.stop.is_set(), peers=len(current),
                     readers=sum(p["reader"] for p in peers.values()) + int(self.job["status"] == "running"),
-                    backed_up=placed and len(current) > 1 and self.pipe.backed_up,
+                    catching_up=len(catching),
+                    backed_up=protected and len(current - catching) > 1 and self.pipe.backed_up,
                     synced=placed and not self.warning and self.model["revision"] == self.pipe.tip
                     and all(p["tip"] == self.pipe.tip for p in peers.values()))
 
@@ -332,14 +349,25 @@ class Pool:
 
     def announce(self, tip, data):
         for agent in self.members():
+            if agent not in self.pipe.capacities:
+                # Behind peers pull the newest signed suffix on their own
+                # heartbeat. Never wait here for their acknowledgements.
+                continue
             try:
                 self.call(agent, "announce", {"tip": tip}, data)
             except FAULT:
                 pass  # Peers also fetch complete missing suffixes on their next heartbeat.
 
-    def _probe(self, profiles):
-        with self.probing:
+    def _probe(self, profiles, *, lesson=False):
+        # A slow background status probe must not block a ready reader.
+        if not self.probing.acquire(blocking=not lesson):
+            return
+        try:
             known = self.members()
+            if lesson:
+                # The heartbeat still polls every participant. The fast
+                # group can exchange fresh turn counters independently.
+                known = {agent: row for agent, row in known.items() if row["tip"] == self.pipe.tip}
             # A signed Holochain profile can outlive its computer. Repeated
             # timeouts share the same sender as replies to newly arrived peers.
             # Keep looking for others, and accept incoming status immediately.
@@ -374,6 +402,8 @@ class Pool:
                             self._lag_window = None
                     if isinstance(exc, TimeoutError):
                         self._probe_retry[agent] = time.monotonic() + 30
+        finally:
+            self.probing.release()
 
     def _history(self, tip, agents, *, timeout=40):
         """Batch long histories. Old peers ignore 'until' and return one record."""
@@ -466,20 +496,24 @@ class Pool:
                     unresolved = True
         pipe.discover()
         for _, tip, body in sorted(candidates):
+            newer = tip == self._progress[1] and body["generation"] > pipe.state["generation"]
+            if newer:
+                self._checking = tip, "checking"
             try:
                 if pipe.adopt(tip, body):
+                    self._checking = None
                     break
+                if newer and pipe.study_guard and (pipe.tip, tip) in pipe.study_guard.declined:
+                    self._checking = tip, "declined"
             except FAULT:
                 unresolved = True
-        # Serve the current immutable revision while another computer checks
-        # it. Pushing our own placement in parallel can saturate both bridges
-        # and create competing growth events on unrelated parents.
+                if newer:
+                    self._checking = tip, "storage" if self._storage_blocked() else "retry"
+        # A proven lagging peer stays visible, but only holders of the
+        # selected revision take new assignments. Forks remain blocking.
         current = self.members()
         waiting = any(row["tip"] != pipe.tip for row in current.values())
         self._verified_heads = {tip: body["generation"] for _, tip, body in candidates}
-        if not waiting and not before_lesson:
-            pipe.rebalance()
-        self._snapshot()
         self.warning = ""
         if unresolved:
             self.warning = "Could not verify every update yet. Retrying from the last verified model."
@@ -489,9 +523,18 @@ class Pool:
             (pipe.tip, tip) in pipe.study_guard.declined for _, tip, _ in candidates)
         if not unresolved and declined:
             self.warning = "Kept the local model because a peer update failed the learning checks."
-        elif waiting and not unresolved and before_lesson and not tips:
+        elif waiting and not unresolved and not tips:
             self._lag_view = self._ancestor_view(current)
-        if not waiting or unresolved or declined or tips or (before_lesson and not self._lag_view):
+            if self._lag_view:
+                self.warning = ""
+                if any(row["tip"] != pipe.tip and row.get("history_tip") == pipe.tip
+                       and row.get("catchup_status") == "storage" for row in current.values()):
+                    self.warning = "A computer needs more disk space to finish catching up."
+        if not waiting or self._lag_view:
+            if not before_lesson or not pipe.ready:
+                pipe.rebalance()
+        self._snapshot()
+        if not self._lag_view:
             with self.directory:
                 self._lag_window = None
         if tips and not unresolved:
@@ -500,12 +543,14 @@ class Pool:
                     if self.pending.get(agent) == tip:
                         self.pending.pop(agent)
                 _durable_json(self.root / "pending.json", self.pending)
-        return not waiting and not (unresolved and live)
+        with self.directory:
+            return not waiting and not (live and (unresolved or self.pending)) and not declined
 
     def refresh(self, profiles):
         self._probe(profiles)
         if self.stop.is_set() or not self.operation.acquire(blocking=False):
             return
+        selected = self.pipe.tip
         try:
             if self.pipe.lock.acquire(blocking=False):
                 try:
@@ -520,6 +565,10 @@ class Pool:
                     self.pipe.lock.release()
         finally:
             self.operation.release()
+        if self.pipe.tip != selected and self.pipe.ready:
+            # Report a successful selection to its holders immediately,
+            # outside both locks, instead of waiting a full heartbeat.
+            self._probe([], lesson=True)
         self._relay_progress()
 
     def _latest(self):
@@ -542,10 +591,9 @@ class Pool:
             return result
 
     def _ancestor_view(self, members):
-        """Only tolerate a short, verified train-only lag. Never outrun a fork."""
+        """Only a proven prefix of the selected signed chain can catch up independently."""
         pipe = self.pipe
-        if (not pipe.ready or self._progress[0] != pipe.state["generation"]
-                or len(members) + 1 > pipe.state["growth_peak"]):
+        if self._progress[0] != pipe.state["generation"]:
             return None
         lag = {row["tip"] for row in members.values()} - {pipe.tip}
         if not lag or not lag <= self._verified_heads.keys():
@@ -554,22 +602,39 @@ class Pool:
         # authenticated local chain and require every advertised head on it.
         lag.update(row["history_tip"] for row in members.values() if _id(row.get("history_tip")))
         lag.discard(pipe.tip)
-        body = pipe.state
-        # Reserve one slot for the candidate itself. An acceptance must not
-        # extend a lead of eight into a lead of nine.
-        for distance in range(1, MAX_LEAD):
-            if body["action"] != "train":
+        # The selected chain has already passed journal replay, including
+        # deterministic growth. Cache only the exact ancestors proved for
+        # this parent, never a remote generation number or a disk marker.
+        needed = frozenset(lag)
+        if self._ancestry:
+            anchor, proven = self._ancestry
+            if anchor in (pipe.tip, pipe.state["previous"]):
+                lag.difference_update(proven)
+                lag.discard(anchor)
+        if lag:
+            try:
+                generations = [pipe.journal.read(t)["generation"] for t in lag]
+                oldest = min(generations)
+                body = pipe.state
+                while lag and body["previous"] and body["generation"] >= oldest:
+                    lag.discard(body["previous"])
+                    if lag:
+                        body = pipe.journal.read(body["previous"])
+            except FAULT:
                 return None
-            lag.discard(body["previous"])
-            if not lag:
-                return self._view(members), distance
-            body = pipe.journal.read(body["previous"])
-        return None
+            if lag:
+                return None
+        self._ancestry = pipe.tip, needed
+        # A nearby reader can still rejoin promptly, even if a different
+        # computer is thousands of updates behind.
+        nearest = max(self._verified_heads[row["tip"]] for row in members.values() if row["tip"] != pipe.tip)
+        distance = pipe.state["generation"] - nearest
+        return self._view(members), distance
 
     @staticmethod
     def _peer_view(row):
         return (row["tip"], row.get("history_tip"), row["reader"],
-                row.get("ancestor_wait") is True, row["budget"])
+                row.get("async_catchup") is True, row["budget"])
 
     def _view(self, members):
         return self.pipe.tip, tuple(sorted((k, self._peer_view(row)) for k, row in members.items()))
@@ -579,7 +644,7 @@ class Pool:
         # (including a rejection) advances the rotation on a common view.
         readers = {self.pipe.owner: self._attempts}
         for agent, row in (self.members() if members is None else members).items():
-            if continuing and (row["tip"] != self.pipe.tip or row.get("ancestor_wait") is not True):
+            if continuing and (row["tip"] != self.pipe.tip or row.get("async_catchup") is not True):
                 continue
             attempts = row.get("attempts")
             if row["reader"] and type(attempts) is int and 0 <= attempts < 2**63:
@@ -591,7 +656,7 @@ class Pool:
         with self.directory:
             members = self._members_locked()
             view, distance = self._lag_view
-            if (self.pending or self._progress[0] != self.pipe.state["generation"]
+            if (not self.pipe.ready or self.pending or self._progress[0] != self.pipe.state["generation"]
                     or self._view(members) != view):
                 self._lag_window = None
                 return {"status": "synchronizing"}
@@ -599,7 +664,10 @@ class Pool:
             # turn, but need not pay the same catch-up delay all over again.
             now = time.monotonic()
             if self._lag_window is None or self._lag_window[0] != view:
-                grace = min(TURN_SECONDS, CATCHUP_SECONDS * 2**(distance - 1))
+                # Give a just-published parent one short chance to rejoin.
+                # An established group or a longer gap never pays a delay.
+                alone = all(row["tip"] != self.pipe.tip for row in members.values())
+                grace = CATCHUP_SECONDS if alone and distance == 1 else 0
                 self._lag_window = view, now + grace
             remaining = math.ceil(self._lag_window[1] - now)
             if remaining > 0:
@@ -613,11 +681,11 @@ class Pool:
         waiting_since = view = None
         if self.members():
             # Advertise consent even if both readers started between heartbeats.
-            self._probe([])
+            self._probe([], lesson=True)
         while not self.cancel.is_set():
             with self.pipe.lock:
                 aligned = self._sync(before_lesson=True)
-                current = self.pipe.tip if aligned else None
+                current = self.pipe.tip if aligned else self._lag_view
                 if current != view:
                     view = current
                     waiting_since = time.monotonic()
@@ -628,8 +696,9 @@ class Pool:
                         progress = None
                 elif self._lag_view:
                     progress = self._catchup()
-                    self.warning = ("Reading from the verified model while earlier revisions catch up."
-                                    if progress is None else "A connected computer is catching up.")
+                    if (progress and progress["status"] == "turn"
+                            and time.monotonic() - waiting_since >= TURN_SECONDS):
+                        progress = None
                 if progress is None:
                     self.job = dict(self.job, progress=event)
                     return

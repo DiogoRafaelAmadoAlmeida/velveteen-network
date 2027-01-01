@@ -41,9 +41,17 @@ Discovery takes time. A disconnected computer keeps the highest history it has a
 
 In v0.1.12-alpha a single lagging computer can block new lessons indefinitely. In v0.1.13-alpha the dashboard shows a countdown when the leading reader has verified that other computers are only a few updates behind on the same branch. It allows 12 seconds for one update, 24 for two, then progressively longer waits up to two minutes. A rejected lesson keeps the elapsed wait if the group and model are unchanged. The countdown gives the time until a training check. Another reader may have the next turn.
 
-At a gap of eight updates the leading reader waits for a peer to catch up. Conflicting histories, incomplete verification and failed local learning checks also prevent continuation. Every computer still has to verify and select its own copy. A computer can use spare space inside its existing RAM allowance to reuse an unchanged remote layer for evaluation. Two upgraded computers can check several layer assignments in one Holochain call. Older peers remain compatible.
+At a gap of eight updates the v0.1.13-alpha reader waits for a peer to catch up. Conflicting histories, incomplete verification and failed local learning checks also prevent continuation. Every computer still has to verify and select its own copy. A computer can use spare space inside its existing RAM allowance to reuse an unchanged remote layer for evaluation. Two upgraded computers can check several layer assignments in one Holochain call. Older peers remain compatible.
 
 The separate [legacy browser workflow](README.md#learn-on-one-computer-and-add-peers) has its own optional sharing network. There, **Network generation** shows the highest published generation reported by reachable authors, including this computer. These are signed author reports about individual models. They can expire. Private training stays separate, and local chat keeps using the selected local checkpoint.
+
+### Asynchronous catch-up in development
+
+On Linux and macOS, **Online · Catch-up** means the reader has proved that the older revisions belong to the same signed history. Two computers on the current revision can keep training together while a third catches up, even if it is more than eight updates behind. A lone leader gives the closest computer 12 seconds if it is one update behind. The active computers need enough memory, storage and verified layers to work without the others. A lone leader has no guaranteed second copy.
+
+The connected count includes computers catching up. The layer map and backup indicator describe the current working group. Check **Shared learning** for each peer’s last reported generation. An upgraded peer can report that it is checking the model, retrying after an error, waiting for disk space or keeping its previous weights after a failed learning check. A peer can know the latest history before it can use the weights. Older apps may show just the difference in revisions and still follow their own wait rules.
+
+Each peer fetches missing records and checks the latest candidate locally. Mixed readers can have different signed subject limits because they started on different revisions. A failed check can leave a computer on its earlier model until another candidate passes. Keep its workspace and limits intact. A different branch, an unverified history or an unavailable layer can still require a pause. The dashboard reports full synchronization only once everyone selects the same revision and placement succeeds.
 
 ## How progressive growth works
 

@@ -546,6 +546,32 @@ async function sharedLimits(extra = {}) {
   return { api, get, data, choose, submit, posts };
 }
 
+test("Catch-up distinguishes delayed verification from a declined update and full agreement", async () => {
+  const peer = { generation: 135, selected: false, reader: false, seen: true, catching_up: true };
+  const { get, api, data } = await sharedLimits({ peers: 3, synced: false, catching_up: 1,
+    reader_activity: { attempts: 8, peer_blocks: 12, peers: [
+      { generation: 152, selected: true, reader: true, attempts: 3 }, peer] } });
+  assert.equal(get("#connection").textContent, "Online · Catch-up");
+  assert.match(get("#route").textContent, /2 computers have the current revision. 1 is on an earlier revision/);
+  assert.match(get("#peer-attempts").textContent, /generation 135 · catching up in the background/);
+  for (const [status, message] of [["checking", /fetching and checking/], ["retry", /retrying transfer/],
+    ["storage", /waiting for disk space/], ["declined", /kept its model after a learning check failed/]]) {
+    peer.catchup_status = status;
+    await api.refresh();
+    assert.match(get("#peer-attempts").textContent, message);
+  }
+  data.catching_up = 0;
+  peer.catching_up = false;
+  await api.refresh();
+  assert.equal(get("#connection").textContent, "Synchronizing…");
+  assert.doesNotMatch(get("#peer-attempts").textContent, /failed/);
+  data.synced = peer.selected = true;
+  peer.generation = 152;
+  await api.refresh();
+  assert.equal(get("#connection").textContent, "Online");
+  assert.doesNotMatch(get("#route").textContent, /earlier revision/);
+});
+
 function sampleHealth() {
   const active = { attempts: 200, accepted: 80, seconds: 900, gain: .0003, per_hour: .0012, per_thousand: .0015 };
   return { revision: "selected", generation: 152, loss: 3.86, series: [3.88, 3.87, 3.86],

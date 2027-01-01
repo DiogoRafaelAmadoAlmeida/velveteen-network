@@ -26,7 +26,9 @@ A new computer starts at **0** with the packaged seed. Leave both computers conn
 
 Upgrade all participating computers and keep each existing workspace. After joining, allow time for **Synchronizing…** to clear and compare the local and network generation counters. One active reader can supply lessons to the group. Multiple active readers can take turns proposing lessons. A missed reply can leave an offline computer in the count for up to 75 seconds.
 
-The dashboard shows a [catch-up countdown](MODEL_PARALLEL.md#how-progress-is-counted) for peers on recent verified revisions. The wait depends on how far behind they are. A reader can reuse the elapsed wait after a rejected lesson if the same computers still report the same model revisions.
+The published v0.1.13-alpha installers show a [catch-up countdown](MODEL_PARALLEL.md#how-progress-is-counted) for peers on recent verified revisions. At a gap of eight updates the reader waits for convergence.
+
+**Development build on Linux and macOS.** During **Online · Catch-up**, computers on the current revision can continue training while a peer on an earlier verified revision checks the new model. The peer stays visible and rejoins after selecting the same weights. See [asynchronous catch-up](MODEL_PARALLEL.md#asynchronous-catch-up-in-development) for the safety checks and limitations.
 
 See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted) for an example.
 

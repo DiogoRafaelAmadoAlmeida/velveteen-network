@@ -56,7 +56,9 @@ To make room for a new update, select **Review disk limit** and increase the dis
 
 ## Learning Health
 
-**Shared learning** shows this computer’s book or unit, completed lessons since launch and work it performs for other readers. A countdown appears while a peer catches up on the same verified branch. [See how the reader decides when to continue](../MODEL_PARALLEL.md#how-progress-is-counted).
+**Shared learning** shows this computer’s book or unit, completed lessons since launch and work it performs for other readers. The v0.1.13-alpha installers show a countdown while a peer catches up on the same verified branch. [See how the reader decides when to continue](../MODEL_PARALLEL.md#how-progress-is-counted).
+
+**Linux and macOS development builds** show **Online · Catch-up** when earlier revisions can catch up independently. The layer map covers the computers using the current revision. Connected computers can still be at different generations. The [catch-up guide](../MODEL_PARALLEL.md#asynchronous-catch-up-in-development) explains each peer status.
 
 **Learning Health → Network progress** shows verified updates and signed reports of attempts, accepted steps, active training time and improvement. Other participants can retain and relay these totals after you disconnect. Reports start with the first lesson on an upgraded reader. Earlier versions do not send them. Detailed reading positions stay local.
 

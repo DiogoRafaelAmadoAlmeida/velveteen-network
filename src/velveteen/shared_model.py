@@ -263,7 +263,22 @@ class SharedPipeline(Pipeline):
                 raw = self.worker.remote_bytes(self.space, digest)
                 if raw is not None:
                     return self._remember_bytes(digest, raw)
-        raw = super()._read(index, digest, list(hosts) + sorted(self.capacities))
+        try:
+            raw = super()._read(index, digest, list(hosts) + sorted(self.capacities))
+        except RuntimeError:
+            # A previous holder may have the only surviving copy. Recover
+            # immutable bytes by hash without assigning it any new work.
+            if self.wire is None:
+                raise
+            for peer in sorted(self.wire.members().keys() - self.capacities.keys()):
+                try:
+                    reply, raw = self.wire.call(peer, "read", self._meta(index, digest))
+                    if reply.get("digest") == digest and content(raw) == digest:
+                        break
+                except FAULT:
+                    pass
+            else:
+                raise
         if self._transfers is not None and not self.worker._path(self.space, digest).exists():
             return self._remember_bytes(digest, raw)
         return raw
@@ -331,10 +346,14 @@ class SharedPipeline(Pipeline):
         # their actual bytes. Inspect a temporary copy before installing them.
         return Stage(self.config, 0, self._read(0, digest, state["placements"][0]))
 
-    def discover(self):
+    def discover(self, *, target=None):
+        # Membership is wider than placement. A returning participant can
+        # fetch history and layers while the current group continues working.
+        revision = self.tip if target is None else target
         capacities = {self.owner: self._call(self.owner, "capacity", {})[0]}
         if self.wire:
-            capacities.update(self.wire.members())
+            capacities.update((peer, row) for peer, row in self.wire.members().items()
+                              if row["tip"] == revision)
         self.capacities = capacities
         return capacities
 
@@ -561,7 +580,7 @@ class SharedPipeline(Pipeline):
                 return False
             if self.study_guard and (self.tip, tip) in self.study_guard.declined:
                 return False
-            old = self.config
+            old, previous_hosts = self.config, self.capacities
             try:
                 # A newer branch can have a higher loss than our shorter one.
                 # It must still beat the actual pinned seed on our full holdout.
@@ -575,17 +594,21 @@ class SharedPipeline(Pipeline):
                         raise ValueError("invalid seed evaluation")
                     self._seed_score = baseline
                 self.config = checked_config(body["config"])
-                plan = self._plan(self.config)
+                plan = self._plan(self.config, self.discover(target=tip))
                 candidate = dict(body, placements=plan)
                 if body["loss"] is not None:
+                    # Check the small subject probes first. A failed gate
+                    # already rules out adoption. Passing still requires
+                    # the complete original exam on these exact weights.
+                    if self.study_guard and not self.study_guard.accepts(self, candidate):
+                        self.study_guard.declined.append((self.tip, tip))
+                        return False
                     measured = self._measure(candidate)
                     if (not math.isfinite(measured) or abs(measured - body["loss"]) > LOSS_TOLERANCE
                             or compare_seed and measured >= self._seed_score
                             or not compare_seed and measured > self._score + LOSS_TOLERANCE):
                         raise ValueError("incoming model failed local evaluation")
-                    if self.study_guard and (
-                            self._score is not None and measured > self._score + LOSS_TOLERANCE
-                            or not self.study_guard.accepts(self, candidate)):
+                    if self.study_guard and self._score is not None and measured > self._score + LOSS_TOLERANCE:
                         self.study_guard.declined.append((self.tip, tip))
                         return False
                 # Verify every hash even if the claimed growth carries no training score.
@@ -602,3 +625,4 @@ class SharedPipeline(Pipeline):
             finally:
                 if self.tip != tip:
                     self.config = old
+                    self.capacities = previous_hosts

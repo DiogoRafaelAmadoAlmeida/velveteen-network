@@ -240,6 +240,9 @@ def test_automatic_growth_convergence_and_online_chat(sessions):
     assert all(CHAT["prompt"].encode() not in data and "prompt" not in meta
                for _, meta, data in b.wire.calls)
     online(a, b, c)
+    # Peers rejoin placement on the status exchange after verifying growth.
+    for participant in (a, b, c):
+        participant.refresh(participant.wire.refresh())
     assert a.model == b.model == c.model and a.model["layers"] == 5
     assert all(len(row) >= 2 for row in a.model["placements"])
     online(c, b)
@@ -266,6 +269,8 @@ def test_chat_fetches_latest_before_the_next_heartbeat_and_preserves_history(ses
     new = b.pipe.tip
     assert b.pipe.journal.read(new)["previous"] == reply["revision"]
     online(a, b, c)
+    for participant in (a, b, c):
+        participant.refresh(participant.wire.refresh())
     assert a.model == b.model == c.model and c.model["generation"] == 2
     assert c.pipe.journal.read(new)["author"] == b.pipe.owner
     assert c.pipe.journal.read(c.pipe.tip)["previous"] == new

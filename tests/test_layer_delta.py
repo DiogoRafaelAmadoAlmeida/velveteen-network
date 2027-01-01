@@ -77,10 +77,28 @@ def test_replay_matches_every_worker_and_preserves_backup_and_promotion(sessions
     assert a.pipe._measure(a.pipe.state) == pytest.approx(a.pipe.state["loss"])
 
 
-def test_three_holders_can_reuse_a_parent_fetched_only_for_scoring(sessions, tmp_path):
+def cold_reader(sessions):
+    """Make one unassigned block genuinely remote even after a two-host placement."""
     online(*sessions)
-    a = next(p for p in sessions if any(not p.worker._path(p.pipe.space, d).exists()
-                                       for d in p.pipe.state["digests"][1:]))
+    assert all(p.status()["synced"] and p.status()["backed_up"] for p in sessions)
+    state = sessions[0].pipe.state
+    digest, hosts = state["digests"][-1], state["placements"][-1]
+    assert len(set(hosts)) == 2
+    for peer in sessions:
+        if peer.pipe.owner in hosts:
+            assert content(peer.worker.read(peer.pipe.space, digest)) == digest
+    a = next(p for p in sessions if p.pipe.owner not in hosts)
+    # A previous assignment may have left an extra disk copy on this
+    # disposable reader. Keep both assigned replicas intact.
+    path = a.worker._path(a.pipe.space, digest)
+    if path.exists():
+        a.worker.used -= path.stat().st_size
+        path.unlink()
+    return a
+
+
+def test_three_holders_can_reuse_a_parent_fetched_only_for_scoring(sessions, tmp_path):
+    a = cold_reader(sessions)
     missing = {d for d in a.pipe.state["digests"][1:] if not a.worker._path(a.pipe.space, d).exists()}
     # Growth may already have warmed the reader's exam cache during adoption.
     # Start cold so the test still proves that the first read is reused.
@@ -96,9 +114,7 @@ def test_three_holders_can_reuse_a_parent_fetched_only_for_scoring(sessions, tmp
 
 
 def test_repeated_rejections_reuse_only_selected_bytes_without_faking_a_replica(sessions, tmp_path):
-    online(*sessions)
-    a = next(p for p in sessions if any(not p.worker._path(p.pipe.space, d).exists()
-                                       for d in p.pipe.state["digests"][1:]))
+    a = cold_reader(sessions)
     pipe, worker = a.pipe, a.worker
     before = pipe.tip
     saved = set(pipe.state["digests"])
