@@ -298,15 +298,45 @@ function periodGain(gain, threshold) {
   return gain < threshold && Number(healthNumber(gain)) >= threshold ?
     "< " + threshold : healthNumber(gain);
 }
-function expansionAdvice({ plateau: rule, active, retention, completed }) {
+function showLayerTrial(trial) {
+  show("layer-trial", !!trial);
+  if (!trial) return;
+  const reasons = {
+    testing: "Comparing two private copies on the same passages. The current model stays available.",
+    added: "Added one layer with unchanged starting predictions. All previous weights were preserved.",
+    gain: "Kept the current size. The larger copy needed a clearer improvement across at least two accepted updates.",
+    speed: "Kept the current size. The extra layer did not improve learning per second enough.",
+    transfer: "Kept the current size. The larger copy did not beat both alternatives on separate examples.",
+    retention: "Kept the current size. A subject score got worse in the larger copy.",
+    baseline: "Kept the current size. The starting scores or the separate test could not be verified.",
+    deferred: "Test deferred. Both copies need enough resources and the participants need to be in sync.",
+    interrupted: "The test stopped before it finished. The reader can try again if progress is still slow.",
+    unavailable: "The comparison could not be verified. No experimental weights were selected."
+  };
+  write("trial-title", (trial.status === "testing" ? "Testing" : "Last layer test") + " · " +
+    trial.layers + " vs " + (trial.layers + 1) + " layers · Generation " + healthCount(trial.generation));
+  write("trial-result", reasons[trial.status] || "No verified result available.");
+  show("trial-scores", !!trial.attempts);
+  if (trial.attempts) {
+    const result = (gain, seconds, accepted) => healthNumber(gain) + " in " + seconds.toFixed(2) +
+      " s (" + accepted + " accepted)";
+    write("trial-scores", "Loss drop over " + trial.attempts + " attempts each · Original " +
+      result(trial.control_gain, trial.control_seconds, trial.control_accepted) + " · Extra layer " +
+      result(trial.larger_gain, trial.larger_seconds, trial.larger_accepted));
+  }
+  show("trial-retry", trial.remaining > 0);
+  if (trial.remaining > 0) write("trial-retry", "Next test possible after " + healthCount(trial.remaining) +
+    " more training attempts if progress is still slow.");
+}
+function expansionAdvice({ plateau: rule, active, retention, completed, trial, unsaved }) {
   const targetMet = active.gain >= rule.threshold;
   const states = {
     collecting: ["Gathering data", "Keep training at this size", "Complete the first period to see how much Velveteen improves before considering more parameters."],
     improving: ["No plateau", "Keep the current size", "The last full period met the improvement target."],
     slow: ["Slow improvement", "Keep the current size", "Check the learning rate and variety of material while the next period runs."],
     recovering: ["Gains recovering", "Keep the current size", "Learning has picked up. This period has already met the improvement target."],
-    possible_plateau: ["Possible plateau", "Consider a controlled trial",
-      "Check the learning rate, vary the material and test on fresh examples. If gains still stall, try one extra layer separately at equal training time."],
+    possible_plateau: ["Possible plateau", "Automatic test due",
+      "During training, Velveteen will compare one extra layer on copies once enough material and resources are available."],
     reached: ["Target reached", "Keep the current size", "Velveteen has already met the improvement target for this period. Let training continue."]
   };
   const status = targetMet && rule.status !== "recovering" ? "reached" : rule.status;
@@ -316,17 +346,25 @@ function expansionAdvice({ plateau: rule, active, retention, completed }) {
     label = "Check retention";
     advice = "Review retention first";
     reason = "Recheck the subjects marked Review on fresh examples before adding parameters.";
+  } else if (trial?.status === "testing") {
+    label = "Testing a layer";
+    advice = "Testing one extra layer";
+    reason = "Normal learning will resume after the comparison.";
+  } else if (status === "possible_plateau" && (trial?.remaining || unsaved)) {
+    advice = "Keep the current size";
+    reason = unsaved ? "Automatic tests wait until measurements can be saved." :
+      "Velveteen will gather more evidence before another comparison.";
   } else if (status === "possible_plateau" && !retention?.length) {
-    advice = "Check retention before expanding";
-    reason = "Verify previous skills and try fresh examples before testing more parameters. Slow progress alone cannot identify the cause.";
+    reason = "The automatic test will check retention in all seven subjects before any layer can be added.";
   }
+  showLayerTrial(trial);
   write("health-status", label);
   $("health-status").classList.toggle("watch", review || ["possible_plateau", "slow"].includes(status));
   $("health-status").classList.toggle("ready", ["improving", "recovering", "reached"].includes(status) && !review);
   write("health-advice", advice);
   write("health-reason", reason);
   write("health-rule", "A possible plateau means loss fell by less than " + rule.threshold + " in each of " +
-    rule.required + " full periods in a row. Only then consider testing more parameters.");
+    rule.required + " full periods in a row. This triggers an automatic layer test during training.");
   write("health-plateau", "Slow periods in a row · " + rule.consecutive + " of " + rule.required + " · " +
     healthCount(active.attempts) + " of " + healthCount(rule.window) + " attempts this period");
   const gain = active.attempts ? active.gain : completed.at(-1)?.gain;
@@ -409,7 +447,8 @@ function render() {
   write("backup", current.backed_up ? "Redundant copies" : "Limited redundancy");
   readingProgress(job);
   learningHealth(current.learning_health, model);
-  write("progress", progress(job));
+  write("progress", current.learning_health?.trial?.status === "testing" && job.status === "running" ?
+    "Testing one extra layer on private copies. Reading will resume at the same passage." : progress(job));
   controls();
 }
 

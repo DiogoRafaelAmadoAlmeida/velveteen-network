@@ -77,6 +77,12 @@
         <h3>Model expansion <span id="health-advice"></span></h3>
         <p id="health-reason"></p>
         <p class="fine">Parameters are the numbers Velveteen adjusts as it learns. An extra layer adds more of them and costs more time and memory per step.</p>
+        <div id="layer-trial" hidden>
+          <strong id="trial-title"></strong>
+          <p id="trial-result"></p>
+          <p class="fine" id="trial-scores" hidden></p>
+          <p class="fine" id="trial-retry" hidden></p>
+        </div>
       </div>
       <div class="health-grid">
         <div>
@@ -124,16 +130,17 @@
         </div>
       </div>
       <details class="health-history">
-        <summary>Compare periods and decide when to add parameters</summary>
-        <p><strong>When to try a larger model</strong></p>
-        <p>After a possible plateau, check the learning rate, vary the material and test on fresh examples. If progress still stalls and retention checks pass, try one extra layer separately. Keep it only if it does better on fresh tests with equal training time, retains previous skills and fits the available memory.</p>
+        <summary>Compare periods and see how automatic layer tests work</summary>
+        <p><strong>How Velveteen decides</strong></p>
+        <p>After a possible plateau, two temporary copies train on the same eight passages. One has an extra layer. It needs at least two accepted updates and at least 10% more improvement both overall and per second. It must also beat both the starting model and the regular copy on separate examples without worsening any of seven subject scores.</p>
+        <p>Only a winning layer is added, starting with unchanged predictions. Both practice runs are discarded. The reader resumes at the same passage with the usual checks. Testing takes extra time and memory. Stop training also stops the test.</p>
         <p>Each period covers 1,000 completed attempts on this computer. The timer includes training and scoring, including rejected attempts. It excludes downloads, pauses and time between steps. Only accepted updates reduce loss.</p>
         <table id="health-periods" hidden>
           <thead><tr><th scope="col">Period</th><th scope="col">Accepted</th><th scope="col">Loss drop</th><th scope="col">Per hour</th></tr></thead>
           <tbody id="health-history"></tbody>
         </table>
         <p>Timing starts with this feature and resumes across restarts. Adopting another revision from a peer or changing layers starts a new comparison. The chart follows the selected model’s signed history, including peer updates.</p>
-        <p>A plateau means progress has slowed. It can have several causes. These checks reuse fixed material and can miss changes in other skills. This advice updates automatically and never changes the model.</p>
+        <p>A plateau has several possible causes. These tests can miss changes in skills they don’t cover. A brief trial cannot guarantee long-term gains. Computers joining the network can still trigger separate growth.</p>
       </details>
     </details>
     <div class="grid">
@@ -249,6 +256,7 @@
         <p>Velveteen works through each book in short passages and reviews reserved text separately. It may download previously sampled books again. Only updates that improve the score on a separate test advance the generation.</p>
         <p>The catalog marks books as public domain in the U.S. Check your local rights before downloading. Participants exchange weights, activations and gradients through Holochain. These can reveal training text. Chat is excluded from training.</p>
         <p>When you train alone, Velveteen automatically removes superseded solo weights after verifying the new model. You can’t restore those versions from the signed history alone.</p>
+        <p>After sustained slow progress, Velveteen can automatically test and add an extra layer. A successful expansion increases memory and computation per step. See Learning Health for the checks.</p>
         <p>Stop training turns off this computer’s reader. Disconnect and quit to stop contributing computation as well.</p>
       </div>
       <div class="subject-option">

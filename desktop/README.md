@@ -54,7 +54,7 @@ To make room for a new update, select **Review disk limit** and increase the dis
 
 ## Learning Health in development builds
 
-Expand **Learning Health** above chat to inspect the last 30 model updates, training efficiency on this computer and subject checks for the selected weights. The panel explains each measurement and updates its recommendation as evidence arrives. [Reading the measurements](../MODEL_PARALLEL.md#learning-health) covers the timing, plateau rule and limits of the expansion advice. These measurements start with this build. The v0.1.10-alpha downloads predate the panel.
+Expand **Learning Health** above chat to inspect the last 30 model updates, training efficiency on this computer and subject checks for the selected weights. The panel explains each measurement and reports [automatic layer tests](../MODEL_PARALLEL.md#automatic-layer-tests) after sustained slow progress. The test runs during training. Stop training also cancels it. Only a passing test can trigger expansion from a plateau. These measurements start with this build. The v0.1.10-alpha downloads predate the panel.
 
 ## Legacy browser workflows
 

@@ -222,7 +222,7 @@ class SharedPipeline(Pipeline):
                 or body["tip"] != parent):
             return {}
         previous = self.journal.read(parent)
-        if (previous["action"] != "train" or previous["author"] != self.owner
+        if (previous["action"] not in ("train", "grow") or previous["author"] != self.owner
                 or not set(body["files"]).issubset(previous["digests"])):
             return {}
         return body["files"]
@@ -245,7 +245,7 @@ class SharedPipeline(Pipeline):
                         or saved["body"]["tip"] != self.tip):
                     return
                 selected = self.journal.read(self.tip)
-                if selected["action"] != "train" or selected["author"] != self.owner:
+                if selected["action"] not in ("train", "grow") or selected["author"] != self.owner:
                     return
                 for i, digest in enumerate(selected["digests"]):
                     Stage(self.config, i, self.worker.read(self.space, digest))
@@ -260,6 +260,26 @@ class SharedPipeline(Pipeline):
                 self.worker._retire_history(self.space, obsolete)
             except FAULT:
                 return
+
+    def install_tested_layer(self, parent, plan, block, cancel):
+        """Publish only the tested identity block. No experimental training is signed."""
+        with self.lock:
+            cfg = replace(self.config, n_layers=self.config.n_layers + 1)
+            if (self.tip != parent or not self.worker.training or cancel.is_set()
+                    or block != self._new_block(cfg, cfg.n_layers, int(parent[7:23], 16))):
+                raise ValueError("layer trial no longer matches the selected model")
+            peak = self.state["growth_peak"] + 1
+            if not self._solo():
+                return self._grow(1, plan, peak)
+            # Keep eligibility for earlier solo files without ever classifying an
+            # existing file as new. A peer can invalidate the receipt at any time.
+            with self.worker.lock:
+                digest = content(block)
+                fresh = set() if self.worker._path(self.space, digest).exists() else {digest}
+                result = self._grow(1, plan, peak)
+                self._publication = (self.state, fresh)
+                self._compact(self.state)
+                return result
 
     def _select(self, tip, body, plan, protected):
         if self.tip != tip or not self.path.exists():

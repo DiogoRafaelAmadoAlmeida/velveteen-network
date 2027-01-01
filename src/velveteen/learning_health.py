@@ -1,4 +1,4 @@
-"""Bounded local observations for the desktop. Never used to select or change a model."""
+"""Bounded desktop measurements. A plateau schedules a comparison, never a promotion."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -100,6 +100,9 @@ class LearningHealth:
                 periods = [Period(**row) for row in body["completed"]]
                 self.active = Period(**body["active"])
                 self.completed = periods[-HISTORY:]
+                self.trial = body.get("trial")
+                if self.trial and self.trial["status"] == "testing":
+                    self.trial = dict(self.trial, status="interrupted", remaining=0)
                 guard = pipe.study_guard
                 if guard and body["limits"] == guard.limits:
                     self.scores = body["scores"]
@@ -109,6 +112,7 @@ class LearningHealth:
 
     def _reset(self, pipe):
         self.tip = pipe.tip
+        self.trial = None
         self.completed, self.active, self.scores = [], Period(), None
         try:
             self.series = _recent(pipe)
@@ -135,7 +139,21 @@ class LearningHealth:
         self.snapshot = dict(revision=self.tip, generation=pipe.state["generation"],
                              loss=pipe.state["loss"], series=self.series, retention=retention,
                              active=self.active.report(), completed=[p.report() for p in self.completed],
-                             plateau=assessment(self.completed, self.active), unsaved=self.unsaved)
+                             plateau=assessment(self.completed, self.active), unsaved=self.unsaved,
+                             trial=self.trial)
+
+    def due(self, pipe):
+        return (pipe.tip == self.tip and not self.unsaved and
+                (not self.trial or not self.trial["remaining"] and self.trial["status"] != "testing")
+                and len(self.completed) >= PATIENCE
+                and all(p.attempts == WINDOW for p in self.completed[-PATIENCE:])
+                and assessment(self.completed, self.active)["status"] == "possible_plateau")
+
+    def trial_result(self, pipe, status, remaining, **details):
+        if self.tip != pipe.tip:
+            self._reset(pipe)
+        self.trial = dict(status=status, remaining=remaining, **details)
+        self._save(pipe)
 
     def select(self, pipe):
         """Discard timing comparisons across peer adoptions, rollbacks or layer growth."""
@@ -160,12 +178,17 @@ class LearningHealth:
         if self.active.attempts == WINDOW:
             self.completed = (self.completed + [self.active])[-HISTORY:]
             self.active = Period()
+        if self.trial and self.trial["remaining"] > 0:
+            self.trial = dict(self.trial, remaining=self.trial["remaining"] - 1)
+        self._save(pipe)
+
+    def _save(self, pipe):
         retention = self._retention(pipe)
         try:
             if not _safe(self.path) or not _safe(self.path.with_suffix(".tmp")):
                 raise ValueError("unsafe statistics path")
             body = dict(genesis=pipe.space, tip=self.tip, active=asdict(self.active),
-                        completed=[asdict(p) for p in self.completed], scores=self.scores,
+                        completed=[asdict(p) for p in self.completed], scores=self.scores, trial=self.trial,
                         limits=pipe.study_guard.limits if pipe.study_guard else None)
             _durable_json(self.path, dict(body=body, signature=en.sign(pipe.key, DOMAIN, body)))
             self.unsaved = False

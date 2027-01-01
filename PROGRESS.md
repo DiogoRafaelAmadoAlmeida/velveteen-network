@@ -4,9 +4,23 @@ Updated: 2027-01-01
 
 ## Session handoff
 
+### Automatic layer trials · development build · 1 January 2027
+
+**Start here.** [Learning Health](MODEL_PARALLEL.md#automatic-layer-tests) now schedules a [private comparison](src/velveteen/layer_trial.py) during desktop reading, including solo training. Three consecutive full periods of 1,000 attempts below the 0.0005 loss reduction target trigger a test if progress has not recovered. The dashboard reports which sizes ran, the decision, improvements, accepted updates, elapsed time and retry delay.
+
+**Preserving the selected model.** Both copies train on the same eight windows. The larger one must learn at least 10% more overall and per second, beat the starting and control models on separate examples, and preserve all seven subject scores. See the [complete checks and limits](ARCHITECTURE.md#automatic-layer-trials). Both sets of experimental updates are discarded. A win appends only the exact identity layer tested at the start. All earlier weight digests, predictions and the generation are unchanged at that point. Normal learning resumes at the same passage. Growth uses the existing signed journal and counts toward its next participant threshold.
+
+**Read-only comparison.** At generation 9,408 a private copy of the four-layer pilot accepted three updates on eight multilingual windows and reduced evaluation loss by 0.00000444 in 42.25 seconds. The five-layer copy accepted two and reduced loss by 0.00000273 in 48.42 seconds. The rule kept four layers. This single sample used one CPU thread during other work. It does not predict every future result. No test weights or measurements were written into the pilot.
+
+**Verification.** The Linux regression run passed 894 tests with one Apple Silicon-only skip. A subsequent focused run passed 22 tests, including an additional check that a control step exactly reproduced ordinary training weight digests and loss. All 54 dashboard and four Holochain client tests passed. A synthetic example with greater total improvement but slower learning per second failed the speed check. A separate test forced only the final verdict to exercise a win. The signed growth preserved logits across restart, allowed further learning, kept solo cleanup working and synchronized to a peer.
+
+**Private network.** A disposable reader started with three synthetic slow periods. It compared both sizes, rejected the extra layer and restored the result after restart. Three of 24 ordinary attempts advanced the model. A second Holochain conductor caught up to generation 3, with participant growth to six layers. After the first conductor stopped, the survivor independently checked the exam and seven subjects, answered chat and advanced alone to generation 4.
+
+**Deployment.** The live pilot continued training on its installed guidance build. Installing the reader requires a separately approved restart. The published v0.1.10-alpha downloads remain unchanged. Monitor repeated comparisons on varied material before revising the thresholds. Short tests cannot guarantee long-term gains or preservation of skills outside the checks.
+
 ### Learning Health guidance · development build · 1 January 2027
 
-**Start here.** [Learning Health](MODEL_PARALLEL.md#learning-health) now explains what each measure means and which direction is better. The recommendation appears first. **Target reached** uses the actual loss drop, even before a period finishes. The rate per 1,000 attempts is an estimate during a partial period. Subjects show Lower, Stable or Review. Failed checks take priority over expansion advice and missing scores prompt a retention check before a trial.
+[Learning Health](MODEL_PARALLEL.md#learning-health) now explains what each measure means and which direction is better. The recommendation appears first. **Target reached** uses the actual loss drop, even before a period finishes. The rate per 1,000 attempts is an estimate during a partial period. Subjects show Lower, Stable or Review. Failed checks take priority over expansion advice and missing scores prompt a retention check before a trial.
 
 **Decision.** The panel updates advice automatically. A sustained slowdown on fixed examples cannot show whether a larger model will help. Before expanding, check the learning rate and material, then compare one extra layer separately at equal training time on fresh examples. Keep monitoring retention and resource use. This dashboard change leaves the reader, measurements, model, Holochain messages and existing participant-based growth rules unchanged. Published installers still predate Learning Health.
 

@@ -238,6 +238,14 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
             report(dict(status="training", attempt=completed + 1, completed=completed,
                         title=material.manifest["source"], dataset=source["dataset"], **details))
             _check(cancel)
+            # Between completed cursor transactions only. The comparison never
+            # consumes a real target, teaches on an exam or times a normal step.
+            if discover_books and getattr(pipeline, "health", None) and pipeline.health.due(pipeline):
+                from .layer_trial import try_layer
+                try_layer(pipeline, lesson.tokens if supplement else tokens,
+                          lesson.page.position if supplement else page.position, rate,
+                          lesson.topic if supplement else None, material.train_documents, cancel)
+                _check(cancel)
             with pipeline.lock:
                 if pipeline.wire is not None:
                     pipeline.rebalance()

@@ -608,12 +608,13 @@ test("cold start, partial data, stalled training and recovery give distinct guid
   assert.equal(get("#health-hour").textContent, "0.001200");
   assert.equal(get("#health-history").children.length, 3);
   assert.equal(get("#health-status").textContent, "Possible plateau");
-  assert.match(get("#health-advice").textContent, /Check retention/);
+  assert.match(get("#health-reason").textContent, /measurements can be saved/);
+  health.unsaved = false;
   health.retention = [{ subject: "Science", passed: true, loss: 3.180005, baseline: 3.18 }];
   await api.refresh();
   assert.match(get("#health-checks").textContent, /Stable/);
-  assert.match(get("#health-advice").textContent, /controlled trial/);
-  assert.match(get("#health-reason").textContent, /fresh examples/);
+  assert.match(get("#health-advice").textContent, /Automatic test due/);
+  assert.match(get("#health-reason").textContent, /on copies/);
   health.plateau.status = "recovering";
   await api.refresh();
   assert.match(get("#health-advice").textContent, /current size/);
@@ -672,7 +673,37 @@ test("low efficiency warns without recommending growth on one slow period or mis
   Object.assign(h.plateau, { status: "possible_plateau", consecutive: 4 });
   await api.refresh();
   assert.equal(get("#health-retained").textContent, "Off");
-  assert.match(get("#health-advice").textContent, /Check retention/);
+  assert.match(get("#health-reason").textContent, /check retention in all seven subjects/);
+  assert.deepEqual(posts, []);
+});
+
+test("automatic layer checks show progress, outcomes and cooldown without a browser training request", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  const h = data.learning_health = sampleHealth();
+  data.model.revision = h.revision;
+  data.job.status = "running";
+  Object.assign(h.plateau, { status: "possible_plateau", consecutive: 3 });
+  h.trial = { generation: 152, layers: 4, status: "testing", remaining: 0 };
+  await api.refresh();
+  assert.match(get("#health-status").textContent, /Testing a layer/);
+  assert.match(get("#trial-title").textContent, /4 vs 5 layers/);
+  assert.match(get("#progress").textContent, /private copies/);
+  assert.equal(get("#trial-scores").hidden, true);
+  Object.assign(h.trial, { status: "retention", attempts: 8, control_gain: .0001, larger_gain: .0002,
+    control_seconds: 12, larger_seconds: 14, control_accepted: 3, larger_accepted: 4, remaining: 2999 });
+  await api.refresh();
+  assert.match(get("#trial-result").textContent, /subject score got worse/);
+  assert.match(get("#trial-scores").textContent, /0.000100.*12.00.*3 accepted.*0.000200.*14.00.*4 accepted/);
+  assert.match(get("#trial-retry").textContent, /2,999/);
+  assert.match(get("#health-advice").textContent, /current size/);
+  Object.assign(h.trial, { status: "added", remaining: 0 });
+  Object.assign(h.plateau, { status: "collecting", consecutive: 0 });
+  await api.refresh();
+  assert.match(get("#trial-result").textContent, /unchanged starting predictions/);
+  assert.equal(get("#trial-retry").hidden, true);
+  h.trial = null;
+  await api.refresh();
+  assert.equal(get("#layer-trial").hidden, true);
   assert.deepEqual(posts, []);
 });
 

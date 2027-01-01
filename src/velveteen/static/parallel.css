@@ -97,6 +97,9 @@ details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px
 #health-subjects tr.review td:last-child { color: #873e19 }
 .health-advice { background: #f5f4fd; padding: 15px 18px; border-radius: 12px }
 .health-advice h3 span { display: inline-block; margin-left: 6px }
+#layer-trial { margin-top: 12px; padding-top: 10px; border-top: 1px solid #dcd7f0 }
+#layer-trial strong { font-size: 14px }
+#trial-scores { color: #343857; font-weight: 600 }
 .health progress { display: block; width: 100%; height: 9px; margin-top: 9px; accent-color: var(--violet) }
 .health-history { margin-block: 15px 18px }
 .health-history p { margin-top: 10px }

@@ -34,10 +34,8 @@ class StudyGuard:
     """
 
     @classmethod
-    def open(cls, pipe, evaluation, *, enable=False, cancel=None):
-        path = pipe.root / "study-baseline.json"
-        if not enable and not os.path.lexists(path):
-            return None
+    def for_measurement(cls, pipe):
+        """Build the seven checks without enabling mixed study or writing a baseline."""
         guard = cls()
         guard.cached = None
         guard.checked = None
@@ -55,6 +53,14 @@ class StudyGuard:
                 gap = width + 1 - len(seq)
                 pairs.append((seq[:-1] + [PAD_ID] * gap, seq[1:] + [-100] * gap))
             guard.items[topic] = torch.tensor(pairs, dtype=torch.long).unbind(1)
+        return guard
+
+    @classmethod
+    def open(cls, pipe, evaluation, *, enable=False, cancel=None):
+        path = pipe.root / "study-baseline.json"
+        if not enable and not os.path.lexists(path):
+            return None
+        guard = cls.for_measurement(pipe)
         binding = en.digest([DOMAIN, evaluation, pipe.tokenizer.tokenizer_id, pipe.config.context_length, probes()])
         if path.is_symlink() or path.with_suffix(".tmp").is_symlink():
             raise ValueError("unsafe study baseline")
