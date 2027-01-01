@@ -73,6 +73,8 @@ def test_desktop_links_and_consent(page, suffixes):
     assert "adjusts the learning rate" in hero and "Only verified improvements advance the generation" in hero
     assert "Include six other subjects" in hero and "books only" in hero
     assert "Learning Health" in hero and "MODEL_PARALLEL.md#adaptive-reading" in hero
+    assert "Online · Catch-up" in hero and "MODEL_PARALLEL.md#asynchronous-catch-up" in hero
+    assert "waiting for disk space" in raw and "failed learning check" in raw
     assert "retries and spaced reviews" in hero and "256 tokens" in hero
     assert "MODEL_PARALLEL.md#automatic-layer-tests" in raw and "one extra layer" in raw
     assert "INTERNET_EDUCATION.md#mixed-curriculum" in raw and "separate position and learning rate" in raw

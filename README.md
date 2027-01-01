@@ -1,14 +1,14 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.13-alpha
+## Get Velveteen Network v0.1.14-alpha
 
 Every desktop conversation uses [Online chat](#run-one-model-across-computers) with the shared model. **Use public text only.** Other computers can help generate each reply. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.13-alpha/Velveteen-Network-0.1.13-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.13-alpha/Velveteen-Network-0.1.13-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.13-alpha/Velveteen-Network-0.1.13-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.14-alpha/Velveteen-Network-0.1.14-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.14-alpha/Velveteen-Network-0.1.14-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.14-alpha/Velveteen-Network-0.1.14-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
 
@@ -26,9 +26,7 @@ A new computer starts at **0** with the packaged seed. Leave both computers conn
 
 Upgrade all participating computers and keep each existing workspace. After joining, allow time for **Synchronizing…** to clear and compare the local and network generation counters. One active reader can supply lessons to the group. Multiple active readers can take turns proposing lessons. A missed reply can leave an offline computer in the count for up to 75 seconds.
 
-The published v0.1.13-alpha installers show a [catch-up countdown](MODEL_PARALLEL.md#how-progress-is-counted) for peers on recent verified revisions. At a gap of eight updates the reader waits for convergence.
-
-**Development build on Linux and macOS.** During **Online · Catch-up**, computers on the current revision can continue training while a peer on an earlier verified revision checks the new model. The peer stays visible and rejoins after selecting the same weights. See [asynchronous catch-up](MODEL_PARALLEL.md#asynchronous-catch-up-in-development) for the safety checks and limitations.
+**Online · Catch-up** means computers on the current revision can continue training while a peer on an earlier verified revision checks the new model. The peer stays visible and rejoins after selecting the same weights. See [asynchronous catch-up](MODEL_PARALLEL.md#asynchronous-catch-up) for the safety checks and limitations.
 
 See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted) for an example.
 
@@ -46,7 +44,7 @@ The reader works through one book at a time in short passages. It revisits previ
 
 The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or retries later. Bundled lessons can continue during retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.13-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.13-alpha/SHA256SUMS).
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.14-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.14-alpha/SHA256SUMS).
 
 ### Set independent RAM and disk limits
 
@@ -78,11 +76,11 @@ The first implementation is a CPU-first research prototype. It contains an indep
 
 ## Current status
 
-Velveteen Network v0.1.13-alpha improves peer visibility and [synchronization](MODEL_PARALLEL.md#how-progress-is-counted) during slow layer transfers. The desktop includes [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). The reader can use longer local context, retry selected rejections at a different rate and review earlier successes. **Learning Health → Adaptive reading** compares progress per hour for recent books, subjects and types of practice. The first pass continues in order.
+In v0.1.14-alpha, **Shared learning** can show whether a peer is checking weights, retrying a transfer, waiting for disk space or keeping its previous model after a failed learning check. The desktop includes [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). The reader can use longer local context, retry selected rejections at a different rate and review earlier successes. **Learning Health → Adaptive reading** compares progress per hour for recent books, subjects and types of practice. The first pass continues in order.
 
 Open [Learning Health](MODEL_PARALLEL.md#learning-health) to follow evaluation loss, compare improvement per active training hour and inspect retention across seven subjects. Short explanations beside each measurement show which direction is better. When progress stalls, the desktop reader automatically [tests one extra layer](MODEL_PARALLEL.md#automatic-layer-tests) on private copies. It only adds the layer if the larger copy passes the learning and retention checks.
 
-**Distributed training in v0.1.13-alpha.** The desktop reader can reconstruct an update from a local copy and check it against the worker’s result. Two upgraded computers can also send smaller lossless layer differences over Holochain. **Learning Health → Network progress** keeps verified updates separate from signed reports of attempts, accepted steps, active time and test improvement. Reports start with the first lesson on the upgraded reader and remain available after disconnection. Computers running earlier versions can contribute verified updates but do not send these reports.
+**Distributed training in v0.1.14-alpha.** The desktop reader can reconstruct an update from a local copy and check it against the worker’s result. Two upgraded computers can also send smaller lossless layer differences over Holochain. **Learning Health → Network progress** keeps verified updates separate from signed reports of attempts, accepted steps, active time and test improvement. Reports start with the first lesson on the upgraded reader and remain available after disconnection. Computers running versions before v0.1.13-alpha can contribute verified updates but do not send these reports.
 
 **Legacy browser workflow.** [Learn on one computer and add peers](#learn-on-one-computer-and-add-peers). Each device can train and update its own chat without a vote, roster, issuer or connection. With sharing enabled, independently trained branches exchange signed models through the original Holochain app. Each computer tests them against its own current model. A device can keep learning while others are offline.
 

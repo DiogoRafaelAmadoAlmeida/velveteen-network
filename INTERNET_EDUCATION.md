@@ -14,7 +14,7 @@ The [desktop app](desktop/README.md) uses one shared model for every conversatio
 
 ### Mixed curriculum
 
-In v0.1.13-alpha, **Train → Include six other subjects** starts a rotation alongside the online book reader. Training still needs an explicit confirmation. The option starts checked in the dialog. Clear it for books only. The reader keeps separate positions and adaptive rates for each subject and for books. It alternates one subject window and one book window, rotating through all six subjects before repeating. The book can resume mid-paragraph. When the mirror has no usable book, bundled lessons can continue during retries.
+In v0.1.14-alpha, **Train → Include six other subjects** starts a rotation alongside the online book reader. Training still needs an explicit confirmation. The option starts checked in the dialog. Clear it for books only. The reader keeps separate positions and adaptive rates for each subject and for books. It alternates one subject window and one book window, rotating through all six subjects before repeating. The book can resume mid-paragraph. When the mirror has no usable book, bundled lessons can continue during retries.
 
 | Subject | Training material | Examples |
 |---|---|---|
@@ -40,9 +40,9 @@ Five generators produce 4,096 training examples each in this edition. The contem
 
 ### Reading progress and chat
 
-Velveteen Network v0.1.13-alpha includes [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). Only first-pass work advances book and subject positions. Selected retries and reviews use verified training passages from the existing local cache or bundled units, with the same checks on proposed weights. All attempts count in Learning Health. Practice cannot turn a reserved paragraph into training text.
+Velveteen Network v0.1.14-alpha includes [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). Only first-pass work advances book and subject positions. Selected retries and reviews use verified training passages from the existing local cache or bundled units, with the same checks on proposed weights. All attempts count in Learning Health. Practice cannot turn a reserved paragraph into training text.
 
-In v0.1.13-alpha, the shared reader works through the entire prepared book. It follows the original order within each split. About 80% of eligible paragraphs supply training examples. The reader scores the remaining paragraphs separately without changing weights. **Book progress** counts next-token predictions in the training split, including the last short passage.
+In v0.1.14-alpha, the shared reader works through the entire prepared book. It follows the original order within each split. About 80% of eligible paragraphs supply training examples. The reader scores the remaining paragraphs separately without changing weights. **Book progress** counts next-token predictions in the training split, including the last short passage.
 
 **Resuming after an upgrade.** Keep your workspace, choose **Train** and confirm. The reader resumes an unfinished pass first. It alternates previously sampled editions with new books when both are available. Earlier releases did not record every sampled position, so the first full pass through each of those books starts at the beginning. The reader checks cached copies, requests missing editions again from the approved mirror and defers unavailable or changed copies. Your model, identity and signed history stay in place.
 
@@ -109,7 +109,7 @@ These are three texts from **one provider**. Project Gutenberg lists each as pub
 
 ## Verification, failure and recovery
 
-**Mirror metadata in v0.1.13-alpha.** The mirror added an ISBN and updated the footer on Alice, Aesop and the independent Wizard evaluation book. The downloader accepts each reviewed revision only at its exact size and SHA-256 digest. It restores the original notices locally and verifies the entire original file again before committing it to the cache. Both sizes and hashes appear in the download result when this happens. Existing files, signed catalog entries, prepared split IDs and the evaluation set stay unchanged.
+**Mirror metadata since v0.1.13-alpha.** The mirror added an ISBN and updated the footer on Alice, Aesop and the independent Wizard evaluation book. The downloader accepts each reviewed revision only at its exact size and SHA-256 digest. It restores the original notices locally and verifies the entire original file again before committing it to the cache. Both sizes and hashes appear in the download result when this happens. Existing files, signed catalog entries, prepared split IDs and the evaluation set stay unchanged.
 
 For the three pinned readers, the transport connects to the checked public numeric address with the original TLS host name, disables proxy discovery, forbids redirects, requests plain text and rejects other content types and compressed responses. Expected bytes cap each transfer. Only an exact range response can append to a partial file. Preparation checks UTF-8, document quality, contacts, exact duplicates, SimHash neighbors and the seeded split. A mismatched cached split fails closed. Stop the worker and quarantine the offending reader in its own cache before reacquisition. Never edit a policy or expected hash to match a new download.
 
