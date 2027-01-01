@@ -183,6 +183,22 @@ def test_catchup_holds_the_parent_then_uses_each_remote_tensor_once(sessions, tm
     assert a.pipe._transfers is b.pipe._transfers is None
 
 
+def test_missing_assignment_reply_does_not_start_a_blind_upload(sessions, monkeypatch):
+    a, b, _ = sessions
+    online(a, b)
+    operations = []
+
+    def offline(agent, op, *args, **kwargs):
+        operations.append(op)
+        raise TimeoutError
+
+    monkeypatch.setattr(a.wire, "call", offline)
+    digest = a.pipe.state["digests"][1]
+    with pytest.raises(TimeoutError):
+        a.pipe._install(1, digest, a.worker.read(a.pipe.space, digest), [b.pipe.owner])
+    assert operations == ["shared/check"] and a.status()["peers"] == 2
+
+
 def test_opted_in_readers_rotate_after_rejection_and_release_on_stop(sessions):
     a, b, _ = sessions
     for p in (a, b):

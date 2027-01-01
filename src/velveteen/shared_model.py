@@ -184,6 +184,9 @@ class SharedPipeline(Pipeline):
                     ack, _ = self._call(host, "check", self._meta(index, digest))
                     if ack.get("digest") == digest:
                         continue
+                except TimeoutError:
+                    # Do not start a 90-second upload to an unresponsive holder.
+                    raise
                 except FAULT:
                     pass
             super()._install(index, digest, data, [host])

@@ -69,11 +69,35 @@ def test_repeated_rejections_preserve_every_version_and_backup(sessions, count, 
             restored.close()
 
 
-def test_full_remote_store_cannot_block_a_complete_verified_chat(sessions, tmp_path, monkeypatch):
+def test_full_joiner_does_not_trigger_bulk_uploads_during_chat(sessions, tmp_path):
     a, b = sessions[:2]
     online(a)
     assert a.train_once(tmp_path / "lesson")["accepted"]
     expected = a.post("/api/chat", CHAT)
+    b.worker.set_disk_budget(b.worker.used)
+    online(a, b)
+    assert a.pipe.tip != b.pipe.tip and b.status()["storage_blocked"]
+    a.wire.calls.clear()
+    assert a.post("/api/chat", CHAT) == expected
+    assert a.status()["warning"] and not a.status()["synced"]
+    assert not any(op in ("shared/put", "shared/backup") for op, _, _ in a.wire.calls)
+
+
+def test_full_remote_store_cannot_block_a_complete_verified_chat(sessions, tmp_path, monkeypatch):
+    a, b = sessions[:2]
+    online(a, b)
+    assert a.train_once(tmp_path / "lesson")["accepted"]
+    online(a, b)
+    expected = a.post("/api/chat", CHAT)
+    assert a.status()["synced"] and a.status()["backed_up"]
+    # A missing cold backup on a synchronized but full participant still
+    # requires a real repair attempt, even with deferred initial placement.
+    state = a.pipe.state
+    index = next(i for i, hosts in enumerate(state["placements"]) if hosts == [a.pipe.owner])
+    cold = b.worker._path(b.pipe.space, state["digests"][index])
+    size = cold.stat().st_size
+    cold.unlink()
+    b.worker.used -= size
     b.worker.set_disk_budget(b.worker.used)
     send = a.wire.call
     refusals = []
@@ -86,10 +110,9 @@ def test_full_remote_store_cannot_block_a_complete_verified_chat(sessions, tmp_p
             raise RuntimeError("RPC listener closed or remote request rejected") from None
 
     monkeypatch.setattr(a.wire, "call", request)
-    online(a, b)
-    refusals.clear()
     assert a.post("/api/chat", CHAT) == expected
-    assert refusals and "last verified model" in a.status()["warning"]
+    assert refusals == ["shared/backup"] and "last verified model" in a.status()["warning"]
+    assert not cold.exists() and not a.status()["backed_up"]
 
 
 def test_subprecision_update_in_native_drill_is_rejected(sessions, tmp_path):

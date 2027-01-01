@@ -487,14 +487,17 @@ class Pool:
 
     def _before_lesson(self, event):
         """Wait outside the model lock and before opening a reading transaction."""
-        start = time.monotonic()
+        waiting_since = parent = None
         if self.members():
             # Advertise consent even if both readers started between heartbeats.
             self._probe([])
         while not self.cancel.is_set():
             with self.pipe.lock:
                 aligned = self._sync(before_lesson=True)
-                if aligned and (self._reader_turn() or time.monotonic() - start >= 120):
+                if not aligned or parent != self.pipe.tip:
+                    parent = self.pipe.tip if aligned else None
+                    waiting_since = time.monotonic()
+                if aligned and (self._reader_turn() or time.monotonic() - waiting_since >= 120):
                     self.job = dict(self.job, progress=event)
                     return
             self.job = dict(self.job, progress={"status": "turn" if aligned else "synchronizing"})
