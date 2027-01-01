@@ -14,7 +14,7 @@ The [desktop app](desktop/README.md) uses one shared model for every conversatio
 
 ### Mixed curriculum
 
-In v0.1.10-alpha, **Train → Include six other subjects** starts a rotation alongside the online book reader. Training still needs an explicit confirmation. The option starts checked in the dialog. Clear it for books only. The reader keeps separate positions and adaptive rates for each subject and for books. It alternates one subject window and one book window, rotating through all six subjects before repeating. The book can resume mid-paragraph. When the mirror has no usable book, bundled lessons can continue during retries.
+In v0.1.11-alpha, **Train → Include six other subjects** starts a rotation alongside the online book reader. Training still needs an explicit confirmation. The option starts checked in the dialog. Clear it for books only. The reader keeps separate positions and adaptive rates for each subject and for books. It alternates one subject window and one book window, rotating through all six subjects before repeating. The book can resume mid-paragraph. When the mirror has no usable book, bundled lessons can continue during retries.
 
 | Subject | Training material | Examples |
 |---|---|---|
@@ -40,9 +40,9 @@ Five generators produce 4,096 training examples each in this edition. The contem
 
 ### Reading progress and chat
 
-The desktop development build adds [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). Only first-pass work advances book and subject positions. Selected retries and reviews use verified training passages from the existing local cache or bundled units, with the same checks on proposed weights. All attempts count in Learning Health. Practice cannot turn a reserved paragraph into training text.
+Velveteen Network v0.1.11-alpha adds [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). Only first-pass work advances book and subject positions. Selected retries and reviews use verified training passages from the existing local cache or bundled units, with the same checks on proposed weights. All attempts count in Learning Health. Practice cannot turn a reserved paragraph into training text.
 
-In v0.1.10-alpha, the shared reader works through the entire prepared book. It follows the original order within each split. About 80% of eligible paragraphs supply training examples. The reader scores the remaining paragraphs separately without changing weights. **Book progress** counts next-token predictions in the training split, including the last short passage.
+In v0.1.11-alpha, the shared reader works through the entire prepared book. It follows the original order within each split. About 80% of eligible paragraphs supply training examples. The reader scores the remaining paragraphs separately without changing weights. **Book progress** counts next-token predictions in the training split, including the last short passage.
 
 **Resuming after an upgrade.** Keep your workspace, choose **Train** and confirm. The reader resumes an unfinished pass first. It alternates previously sampled editions with new books when both are available. Earlier releases did not record every sampled position, so the first full pass through each of those books starts at the beginning. The reader checks cached copies, requests missing editions again from the approved mirror and defers unavailable or changed copies. Your model, identity and signed history stay in place.
 

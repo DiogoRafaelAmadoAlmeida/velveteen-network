@@ -1,6 +1,6 @@
 # One Velveteen model across computers
 
-In v0.1.10-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.11-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
@@ -63,7 +63,7 @@ Updated readers ask each worker to stage new blocks in temporary storage during 
 
 ### Learning Health
 
-In the desktop development build, expand **Learning Health** above chat. The v0.1.10-alpha installers predate this panel.
+In v0.1.11-alpha, expand **Learning Health** above chat. The panel explains each measurement and shows how to interpret it.
 
 - **Evaluation loss** shows up to 30 changes in the selected model’s signed history, including updates from peers. Lower loss means better predictions on the same fixed evaluation text. The graph adjusts its scale to the values shown. Use the numerical difference to judge the size of a change.
 - **Learning efficiency** counts the attempts this computer completed and the percentage accepted. It divides the total drop in evaluation loss by the number of attempts or by active training time. Rejected attempts cost time and contribute zero gain. The timer includes training and scoring, and excludes downloads, pauses and time between steps. Rates per 1,000 attempts and per hour can fluctuate widely early in a period.
@@ -76,7 +76,7 @@ Each subject shows **Lower** for a visible improvement, **Stable** for a matchin
 
 ### Adaptive reading
 
-In the desktop development build, open **Learning Health → Adaptive reading** after the first completed step. The first table separates new passages, retries and spaced reviews. The second compares individual books and subjects. Both include rejected attempts in the time spent. Higher loss reduction per hour means more improvement on the fixed test in the same time. Compare several periods before drawing conclusions about a source.
+Open **Learning Health → Adaptive reading** after the first completed step. The first table separates new passages, retries and spaced reviews. The second compares individual books and subjects. Both include rejected attempts in the time spent. Higher loss reduction per hour means more improvement on the fixed test in the same time. Compare several periods before drawing conclusions about a source.
 
 The reader can use up to 256 tokens of local context with the current 64-token model. It still advances by at most 64 fresh targets. The dashboard shows the actual context of the last step. Earlier text can help predict later words in the same passage. This change leaves chat context unchanged.
 

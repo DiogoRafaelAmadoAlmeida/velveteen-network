@@ -687,6 +687,7 @@ def drill(root, seed, uri):
 def packaged_subjects(home):
     """Run the installed reader on disposable weights, without a mirror or real workspace."""
     from unittest.mock import patch
+    from velveteen import layer_trial, learning_health
     from velveteen.book_queue import BookQueue
     from velveteen.identity import create_identity
     from velveteen.parallel_learning import train
@@ -729,12 +730,13 @@ def packaged_subjects(home):
             results.append(event["study"]["subject"])
 
     for restart in (False, True):
-        worker = Worker(home / "shared-v2/shards", POOL_BUDGET, allow_training=True)
+        worker = Worker(home / "shared-v2/shards", 16 * 1024**2, allow_training=True)
         pool = Pool(home, identity, worker, home / "run", home / "holdout")
         try:
             pipe = pool.pipe
             if restart:
                 assert pipe.tip == tip and pipe.study_guard.limits == limits
+                assert pipe.health.snapshot["reading"] == reading
             else:
                 assert pipe.study_guard is None
             with patch.object(BookQueue, "acquire", return_value=(None, 60)):
@@ -743,6 +745,30 @@ def packaged_subjects(home):
             tip, limits = pipe.tip, pipe.study_guard.limits
             assert set(limits) == {"literature", *SUBJECTS}
             assert pipe.study_guard.accepts(pipe, pipe.state) and not worker.trials
+            reading = pipe.health.snapshot["reading"]
+            assert reading["fresh"] == len(reading["sources"]) == len(results)
+            assert reading["modes"]["fresh"]["attempts"] == len(results)
+            if restart:
+                # Simulate the scheduling thresholds only. Use real installed
+                # weights, lessons, comparison arms and evaluation checks.
+                observer = pipe.health
+                observer.reading.state["level"] = 2
+                with patch.object(BookQueue, "acquire", return_value=(None, 60)):
+                    def step():
+                        train(pipe, identity, pool.evaluation, discover_books=True, mixed_curriculum=True,
+                              steps=1, cancel=Event(), report=lambda _: None)
+                    step()
+                    assert observer.snapshot["reading"]["last"]["context"] == 2 * pipe.config.context_length
+                    observer.active = learning_health.Period()
+                    observer.completed = [learning_health.Period(learning_health.WINDOW, seconds=1.)] * learning_health.PATIENCE
+                    assert observer.due(pipe)
+                    step()
+                trial = observer.snapshot["trial"]
+                assert trial["attempts"] == layer_trial.STEPS
+                assert observer.active.attempts == 1 and not worker.trials
+                assert pipe.study_guard.accepts(pipe, pipe.state)
+                print("Verified Learning Health across restart, extended context and a simulated plateau",
+                      "with a measured layer comparison:", trial["status"], flush=True)
         finally:
             pool.close()
     assert len(SUBJECTS) == 6 and tuple(results) == SUBJECTS

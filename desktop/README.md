@@ -1,6 +1,6 @@
 # Velveteen Network desktop alpha
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.10-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.11-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.
 
@@ -52,11 +52,11 @@ To make room for a new update, select **Review disk limit** and increase the dis
 
 **Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
 
-## Learning Health in development builds
+## Learning Health
 
 Open [Adaptive reading](../MODEL_PARALLEL.md#adaptive-reading) inside Learning Health to see the last step’s context and the loss reduction per hour for recent books and subjects. The reader uses a small share of training time for retries and spaced review. These steps can improve the model while the book progress counter stays in place.
 
-Expand **Learning Health** above chat to inspect the last 30 model updates, training efficiency on this computer and subject checks for the selected weights. The panel explains each measurement and reports [automatic layer tests](../MODEL_PARALLEL.md#automatic-layer-tests) after sustained slow progress. The test runs during training. Stop training also cancels it. Only a passing test can trigger expansion from a plateau. These measurements start with this build. The v0.1.10-alpha downloads predate the panel.
+Expand **Learning Health** above chat to inspect the last 30 model updates, training efficiency on this computer and subject checks for the selected weights. The panel explains each measurement and reports [automatic layer tests](../MODEL_PARALLEL.md#automatic-layer-tests) after sustained slow progress. The test runs during training. Stop training also cancels it. Only a passing test can trigger expansion from a plateau. The app can show earlier evaluation scores from your history. Timing measurements start with the first attempt on a version that records them.
 
 ## Legacy browser workflows
 
@@ -83,7 +83,7 @@ The [native build workflow](../.github/workflows/desktop-alpha.yml) runs by manu
 
 - [build_payload.py](build_payload.py) checks the released seed, prepared datasets, runtimes, client and both pinned hApps. [package.py](package.py) builds the Linux installers or signs and packages the Mac application on its native platform.
 - [app/main.cjs](app/main.cjs) opens the existing dashboard in a sandboxed Electron window. [runtime.py](runtime.py) owns the local services. Only the supervisor’s own children are stopped on exit.
-- The GUI test opens the installed app in a disposable profile. The [runtime test](runtime_smoke.py) uses the installed payload and a private loopback network. Separate compatibility checks exercise earlier local learning and transfer workflows. The [three-participant drill](../scripts/ci/run_model_parallel.py) checks layer placement, distributed inference and training, and recovery from a stopped conductor on the same host. Two more isolated installations then train one shared model, disconnect the first conductor, advance the model on the survivor and verify convergence on return. A separate disposable reader checks each of the six bundled subjects, the seven retained scores and automatic removal of superseded solo weights across a restart.
+- The GUI test opens the installed app in a disposable profile. The [runtime test](runtime_smoke.py) uses the installed payload and a private loopback network. Separate compatibility checks exercise earlier local learning and transfer workflows. The [three-participant drill](../scripts/ci/run_model_parallel.py) checks layer placement, distributed inference and training, and recovery from a stopped conductor on the same host. Two more isolated installations then train one shared model, disconnect the first conductor, advance the model on the survivor and verify convergence on return. A separate disposable reader checks the six bundled subjects, seven retention scores, automatic solo cleanup and saved Learning Health measurements across a restart. It also exercises longer context and runs a real layer comparison after a simulated plateau.
 - For a release, review the successful run on both platforms. Include its URL and the exact version in `desktop/releases/<version>.md`. Dispatch the [draft workflow](../.github/workflows/desktop-draft.yml) from main with that build’s run ID and full commit hash. The [staging check](stage_release.py) verifies the workflow origin and archived assets, compares the Linux packages and checks the bundled project files. It stages the original installers and SHA256SUMS in an unpublished prerelease at the tested commit.
 - Compare all four draft asset names, sizes and digests against the workflow and check the target commit before publishing. Verify the public tag, downloads and checksum file before deploying the onboarding pages. The build and draft workflows never publish a release automatically.
 

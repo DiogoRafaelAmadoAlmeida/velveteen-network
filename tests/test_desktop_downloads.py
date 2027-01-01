@@ -72,6 +72,9 @@ def test_desktop_links_and_consent(page, suffixes):
     assert "saves its position after each decision" in hero and "confirm to resume" in hero
     assert "adjusts the learning rate" in hero and "Only verified improvements advance the generation" in hero
     assert "Include six other subjects" in hero and "books only" in hero
+    assert "Learning Health" in hero and "MODEL_PARALLEL.md#adaptive-reading" in hero
+    assert "retries and spaced reviews" in hero and "256 tokens" in hero
+    assert "MODEL_PARALLEL.md#automatic-layer-tests" in raw and "one extra layer" in raw
     assert "INTERNET_EDUCATION.md#mixed-curriculum" in raw and "separate position and learning rate" in raw
     assert "Solo weight cleanup</strong> is automatic" in raw and "permanently removes weights" in raw
     assert "reuse verified records while the app stays open" in raw
