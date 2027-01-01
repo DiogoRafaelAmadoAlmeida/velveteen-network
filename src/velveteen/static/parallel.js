@@ -137,11 +137,23 @@ function readerActivity(activity) {
       state = "catching up in the background";
       if (peer.catchup_status === "checking") state = "fetching and checking the new model";
       if (peer.catchup_status === "retry") state = "retrying transfer or verification";
+      if (peer.catchup_status === "missing") state = "waiting for missing model weights";
       if (peer.catchup_status === "storage") state = "waiting for disk space";
       if (peer.catchup_status === "declined") state = "kept its model after a learning check failed";
     }
     const work = !peer.reader ? "reader off" : peer.attempts === null ? "reader on" :
       healthCount(peer.attempts) + " completed lessons";
+    if (peer.anchor_reported) {
+      const anchor = Number.isSafeInteger(peer.study_anchor) ?
+        "baseline at generation " + healthCount(peer.study_anchor) : "baseline reported";
+      const outcome = { measured: "measured here", estimated: "using an estimate",
+        missing: "missing weights", retry: "verification pending" }[peer.retention];
+      state += " · " + anchor + ", " + (outcome || "awaiting verification");
+      if (Number.isSafeInteger(peer.rejected_generation) && peer.study_failed?.length) {
+        state += " · reported failed checks at generation " + healthCount(peer.rejected_generation) +
+          " in " + new Intl.ListFormat("en").format(peer.study_failed);
+      }
+    }
     return "Peer " + (i + 1) + " · " + generation + " · " + state + " · " + work;
   });
   write("peer-attempts", summaries.join(". ") + (summaries.length ? ". Counts are per launch." : ""));
@@ -333,7 +345,9 @@ function retentionChecks(checks) {
 function networkRetention(data) {
   const { state, subjects, peers, estimated, revision, pending } = data || {};
   const labels = {
-    declined: "Update declined here", waiting: "Waiting for subject limits",
+    declined: "Update declined here", waiting: "Waiting for verified subject limits",
+    storage: "Waiting for storage", retry: "Transfer or verification failed",
+    missing: data?.reason === "candidate" ? "Missing model weights" : "Missing baseline weights",
     guidance: "Optional practice", recovering: "Restoring subject scores", protected: "Shared limits in use",
   };
   const known = Object.hasOwn(labels, state);
@@ -345,8 +359,22 @@ function networkRetention(data) {
   let detail, note;
   if (state === "declined") {
     detail = "This computer kept its model because " + (generation || "a newer model") +
-      " failed " + (names ? "local checks in " + names : "a local learning check") + ".";
+      " failed " + (names ? "local checks in " + names :
+        data.reason === "exam" ? "the local exam" : "a local learning check") + ".";
     note = "Stay connected to check later updates automatically. Local checks stay in place even with training off.";
+  } else if (state === "storage") {
+    detail = "More disk space is needed to finish synchronization.";
+    note = "Velveteen will retry when space is available. The selected model stays in place.";
+  } else if (state === "retry") {
+    detail = data.reason === "candidate" ? "Could not retrieve or verify a shared update." :
+      "Could not verify the weights needed to compare subject scores.";
+    note = "Velveteen will retry automatically. The selected model stays in place during verification.";
+  } else if (state === "missing" && data.reason === "candidate") {
+    detail = "The available computers lack a required layer of the newer model.";
+    note = "Velveteen will retry automatically. Signed history alone cannot replace the selected weights.";
+  } else if (state === "missing") {
+    detail = "Some historical model weights are unavailable. Velveteen will check other computers for a copy.";
+    note = "Local checks remain active. Only independently measured scores can set training limits.";
   } else if (state === "waiting") {
     detail = "Subject limits are unavailable for " + computers + (generation ? " at " + generation : "") + ".";
     note = "Each computer keeps its own checks. Leave Velveteen connected to retry automatically.";
@@ -358,6 +386,7 @@ function networkRetention(data) {
     detail = state === "recovering" ?
       "Training targets lower loss in " + (names || "subjects above the shared limits") +
         ". New lessons must reduce the total gap and keep other subjects within their limits." :
+      estimated ? "The current model meets the estimated targets. Only the other computer can confirm its original limits." :
       "The current model meets the shared subject limits. New lessons must keep those scores within bounds.";
     note = (estimated ? "Estimated limits" : "Confirmed limits") + " for " + computers +
       (generation ? " · " + (estimated ? "Based on " : "Oldest baseline at ") + generation : "") +
@@ -365,6 +394,11 @@ function networkRetention(data) {
     if (pending > 0) note += " Limits are still pending for " + healthCount(pending) +
       (pending === 1 ? " additional computer." : " additional computers.");
   }
+  if (data.missing && state !== "missing") note += " Some baseline weights are missing.";
+  if (data.practice?.length && state !== "guidance") {
+    note += " Reported for extra practice in mixed study · " + new Intl.ListFormat("en").format(data.practice) + ".";
+  }
+  if (data.offline) note += " Recently disconnected computers are included for up to ten minutes.";
   write("retention-status", labels[state]);
   write("retention-detail", detail);
   write("retention-note", note);

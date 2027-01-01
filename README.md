@@ -30,6 +30,8 @@ Upgrade all participating computers and keep each existing workspace. After join
 
 Version 0.1.15-alpha adds [Network retention](MODEL_PARALLEL.md#network-retention) to Learning Health. When another computer declines an update, the reader can prioritize subjects that need practice while preserving each computer's independent checks. Keep the existing workspace on every computer.
 
+For the source changes after v0.1.15-alpha, see [recovery diagnostics and upgrade order](MODEL_PARALLEL.md#recovery-after-v0115-alpha). The published installers above still contain the original scheduler.
+
 See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted) for an example.
 
 ### Train on public books

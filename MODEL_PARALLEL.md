@@ -63,6 +63,31 @@ Keep **Include six other subjects** enabled on the training computer for extra p
 
 **Mixed versions.** Upgrade each active reader in place and keep its workspace. A reader running v0.1.14-alpha can still propose a model that improves the overall exam while making recovery harder. Newer computers check incoming proposals against their own original rules. Refusing all incoming work that missed another computer's target would risk splitting the network. Until every active reader has the new scheduler, you can select **Stop training** on the older readers and keep them connected. They can still contribute layer computations. Leave a reader with the new scheduler training and the lagging computer online.
 
+### Recovery after v0.1.15-alpha
+
+The following changes are in the source tree. The published v0.1.15-alpha installers retain their original behavior. A faster reader can receive a report about an earlier candidate while another computer checks a newer one. In **Shared learning**, look for the reported baseline, the result of local measurement and the exact generation of a reported failure. A reported failure on an earlier revision says nothing about whether the latest one will pass.
+
+| Dashboard indication | What it means |
+| --- | --- |
+| Waiting for verified subject limits | The reader still needs a compatible reference and verified history. |
+| Missing baseline weights | A historical layer is absent. Leave computers holding earlier copies connected for another Holochain transfer. |
+| Optional practice | A validated report can prioritize lessons. There is no measured limit for that report. |
+| Restoring subject scores | Proposals must reduce the measured gap without introducing another failure. |
+| Shared limits in use | The current model meets the measured targets. An **estimate** uses independently scored earlier weights and can differ from the original baseline. |
+| Update declined here | The named candidate failed this computer’s actual subject checks or local exam. The local table describes the model still in use. |
+| Missing model weights | The available holders reported an absent layer required to check the candidate. |
+| Transfer or verification failed | A transfer, integrity check or measurement did not complete successfully. Leave verified holders connected for retry. |
+
+A recent explicit reference can guide training for up to ten minutes during a disconnection. After recovery the reader can briefly hold a revision steady so the slower computer has time to evaluate it. Reconnecting cannot waive any check. If neither the original nor a suitable earlier copy can be scored, subject names alone cannot establish protection.
+
+#### Safe upgrade on Linux and macOS
+
+1. Use a verified build containing this fix. Before switching versions, stop training at a lesson boundary. Record the selected generation and revision, the seven local limits, the current scores and the reading positions on each computer. Confirm that there is no unfinished lesson. Quit cleanly and keep a private, consistent backup of each entire workspace and any external storage. Include the original identity, Holochain state, tokens, signed history, weights, baseline, reading database and journals. Keep each computer’s files separate.
+2. Upgrade the computer proposing updates first. Upgrade **every** other active reader before it proposes additional work. Replace only the application, keep the same workspace and verify its original selection and saved limits on restart. Keep training off on older readers. They can stay joined to supply their existing layers.
+3. Upgrade the lagging computer in place for accurate historical refusal reports. A v0.1.15-alpha peer can still share its anchor and independently accept an improved candidate. Using the fixed build on both sides gives the full reporting and recovery behavior. Leave the lagging reader connected even with training off.
+4. Resume mixed study on a verified, current reader with consent. Look for actual lesson attempts, a measured baseline or clearly marked estimate, and progress on the affected subjects. Compare the **same revision hash**, local generation, synchronization status and seven passing checks on each computer. Confirm another collaborative lesson and recheck agreement. A higher network counter alone does not establish synchronization.
+5. If the identity, baseline, history, stored layers or reading positions differ unexpectedly, pause and investigate before training. Keep both the current workspace and backup intact. Reverting the application binary can use the same compatible workspace. Never overwrite newer history with an older backup to resolve a refusal.
+
 ## How progressive growth works
 
 The tied vocabulary matrix and final normalization form stage zero. Each following stage is one complete decoder block. On a given membership and capacity view, every computer calculates the same placement. The first entry in each row is the primary storage assignment. Other entries are standby replicas. Any computer can use a temporary copy of stage zero to answer its own chat or take a training step.

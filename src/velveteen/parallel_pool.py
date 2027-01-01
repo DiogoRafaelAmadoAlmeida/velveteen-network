@@ -12,7 +12,7 @@ from .checkpoint_sync import _durable_json
 from .generations import _id
 from .layer_delta import CODEC
 from .learning_health import LearningHealth
-from .model_parallel import FAULT
+from .model_parallel import FAULT, MissingWeights
 from .network_retention import NetworkRetention
 from .parallel_capacity import memory_choices, memory_max_mib, storage_choices, storage_max_gib
 from .parallel_learning import train
@@ -24,8 +24,10 @@ LEASE_SECONDS = 75
 PROBE_SECONDS = 12
 TRANSFER_SECONDS = 90
 CATCHUP_SECONDS = 12
+REJOIN_SECONDS = 120
+REJOIN_INTERVAL = 600
 TURN_SECONDS = 120
-CATCHUP_STATES = ("checking", "retry", "storage", "declined")
+CATCHUP_STATES = ("checking", "retry", "storage", "missing", "declined")
 
 
 class Pool:
@@ -48,6 +50,7 @@ class Pool:
         self._verified_heads = {}
         self._lag_view = None
         self._lag_window = None
+        self._rejoin = None
         self._ancestry = None
         self._checking = None
         self.training_thread = None
@@ -270,7 +273,9 @@ class Pool:
             n = peer.get("attempts")
             seen = peer.get("history_tip") == model["revision"]
             state = peer.get("catchup_status") if seen and not same else None
+            info = self.retention.detail(agent, peer)
             activity.append(dict(selected=same, reader=peer["reader"], catching_up=agent in catching,
+                                 anchor_reported=_id(peer.get("study_anchor")), **info,
                                  generation=model["generation"] if same else verified.get(peer["tip"]),
                                  seen=seen, catchup_status=state if state in CATCHUP_STATES else None,
                                  attempts=n if peer["reader"] and type(n) is int and 0 <= n < 2**53 else None))
@@ -494,6 +499,7 @@ class Pool:
             sources.setdefault(tip, [])
         candidates = []
         unresolved = False
+        issue = "retry"
         for tip, preferred in sources.items():
             if tip != pipe.tip:
                 try:
@@ -512,10 +518,11 @@ class Pool:
                     break
                 if newer and pipe.study_guard and (pipe.tip, tip) in pipe.study_guard.declined:
                     self._checking = tip, "declined"
-            except FAULT:
+            except FAULT as error:
                 unresolved = True
                 if newer:
-                    self._checking = tip, "storage" if self._storage_blocked() else "retry"
+                    issue = "missing" if isinstance(error, MissingWeights) else "retry"
+                    self._checking = tip, "storage" if self._storage_blocked() else issue
         # A proven lagging peer stays visible, but only holders of the
         # selected revision take new assignments. Forks remain blocking.
         current = self.members()
@@ -543,12 +550,17 @@ class Pool:
         self._snapshot()
         # Neither an unverified hint nor an unrelated branch can steer study.
         eligible = not (unresolved or declined) and (not waiting or self._lag_view)
-        self.retention.update(pipe, current if eligible else {}, self._verified_heads)
+        self.retention.update(pipe, current, self._verified_heads, eligible=bool(eligible))
         if declined:
             for _, tip, body in sorted(candidates):
                 if (pipe.tip, tip) in pipe.study_guard.declined:
                     self.retention.refusal(pipe, tip, body)
                     break
+        if unresolved:
+            # A prior candidate's refusal is still advertised by its own hash.
+            # Do not present it as the reason for an incomplete verification.
+            self.retention.status = dict(state="storage" if self._storage_blocked() else issue,
+                                         peers=len(current), subjects=[], reason="candidate")
         if not self._lag_view:
             with self.directory:
                 self._lag_window = None
@@ -585,6 +597,7 @@ class Pool:
             # outside both locks, instead of waiting a full heartbeat.
             self._probe([], lesson=True)
         self._relay_progress()
+        self.retention.fetch(self)
 
     def _latest(self):
         if self.wire:
@@ -666,6 +679,24 @@ class Pool:
                 readers[agent] = attempts
         return sorted(readers)[sum(readers.values()) % len(readers)] == self.pipe.owner
 
+    def _rejoin_wait(self, members, now):
+        """Give a protected revision time to transfer, with a pool-wide cooldown."""
+        status = self.retention.status
+        if not status or status["state"] != "protected":
+            return 0
+        tip = self.pipe.tip
+        ready = any(row["tip"] != tip and self.retention.detail(agent, row).get("retention")
+                    in ("measured", "estimated") and (row.get("history_tip") != tip
+                    or row.get("catchup_status") not in ("declined", "retry", "storage", "missing"))
+                    for agent, row in members.items())
+        if not ready:
+            return 0
+        if (not self._rejoin or now >= self._rejoin[2]) and self._lag_view[1] > 1:
+            self._rejoin = tip, now + REJOIN_SECONDS, now + REJOIN_INTERVAL
+        if self._rejoin and self._rejoin[0] == tip:
+            return max(0, self._rejoin[1] - now)
+        return 0
+
     def _catchup(self):
         """Charge the grace period once per stable branch and participant view."""
         with self.directory:
@@ -680,11 +711,10 @@ class Pool:
             now = time.monotonic()
             if self._lag_window is None or self._lag_window[0] != view:
                 # Give a just-published parent one short chance to rejoin.
-                # An established group or a longer gap never pays a delay.
                 alone = all(row["tip"] != self.pipe.tip for row in members.values())
                 grace = CATCHUP_SECONDS if alone and distance == 1 else 0
                 self._lag_window = view, now + grace
-            remaining = math.ceil(self._lag_window[1] - now)
+            remaining = math.ceil(max(self._lag_window[1] - now, self._rejoin_wait(members, now)))
             if remaining > 0:
                 return dict(status="catchup", behind=distance, remaining=remaining)
             if not self._reader_turn(continuing=True, members=members):

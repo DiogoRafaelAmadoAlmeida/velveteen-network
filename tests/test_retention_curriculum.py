@@ -109,3 +109,18 @@ def test_changed_pending_topic_cannot_consume_a_different_cursor(sessions, monke
         mixed(a)
     assert rows(a.pipe, "SELECT * FROM study_position") == []
     assert rows(a.pipe, "SELECT topic FROM study_pending") == [(topic,)]
+
+
+def test_first_lesson_reselects_after_sync_before_any_cursor_transaction(sessions, mirror):
+    a = sessions[0]
+    hints(a)
+    attempts = []
+    def sync(event):
+        if event["status"] == "training":
+            attempts.append(event["study"]["subject"])
+            a.pipe.study_guard.recovery_topics = ("science",)
+    result = mixed(a, report=sync)
+    assert attempts == [SUBJECTS[0], "science"]
+    assert result["study"]["subject"] == "science"
+    assert rows(a.pipe, "SELECT subject,attempts FROM study_position") == [("science", 1)]
+    assert rows(a.pipe, "SELECT * FROM study_pending") == []

@@ -27,6 +27,10 @@ DOMAIN = "velveteen-distributed-decoder-v1"
 FAULT = (OSError, RuntimeError, ValueError, KeyError, TypeError, OverflowError)
 
 
+class MissingWeights(RuntimeError):
+    """Every contacted holder explicitly lacked these immutable bytes."""
+
+
 def placement(config, owner, budgets, copies=1):
     """Plan tied local ends and equal-sized decoder blocks across heterogeneous machines.
 
@@ -158,14 +162,17 @@ class Pipeline:
     def _read(self, index, digest, hosts):
         # A former local assignment may still have the exact bytes on disk.
         # Prefer verified local history and active replicas over a lost holder.
+        missing = True
         for host in dict.fromkeys([self.owner] + sorted(hosts, key=lambda p: p not in self.capacities)):
             try:
                 reply, payload = self._call(host, "read", self._meta(index, digest))
                 if reply.get("digest") == digest and content(payload) == digest:
                     return payload
+                missing &= reply.get("present") is False and not payload
             except FAULT:
-                continue
-        raise RuntimeError(f"stage {index} unavailable from all known holders")
+                missing = False
+        error = MissingWeights if missing else RuntimeError
+        raise error(f"stage {index} unavailable from all known holders")
 
     def _event(self, tip):
         if not _id(tip):
@@ -558,8 +565,13 @@ class Pipeline:
                 if cancel is not None and cancel.is_set():
                     raise InterruptedError("training cancelled")
                 accepted = before is None or before - after >= 1e-6
-                if accepted and self.study_guard is not None:
-                    accepted = self.study_guard.accepts(self, trial, subject, cancel)
+                guard = self.study_guard
+                if guard is None and holdout is not None:
+                    network = getattr(self, "network_guard", None)
+                    if network and network.network_limits:
+                        guard = network  # Proposal only. No local study enrollment.
+                if accepted and guard is not None:
+                    accepted = guard.accepts(self, trial, subject, cancel)
                     if cancel is not None and cancel.is_set():
                         raise InterruptedError("training cancelled")
                 self.last = dict(accepted=accepted, loss=float(loss.detach()), before=before, after=after,

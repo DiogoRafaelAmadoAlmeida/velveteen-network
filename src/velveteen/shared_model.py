@@ -139,6 +139,11 @@ class SharedPipeline(Pipeline):
             if base is None:
                 return {"need_full": True}, b""
             payload = layer_delta.restore(base, payload, meta["digest"])
+        if (op == "read" and meta.get("report_missing") is True and "trial" not in meta
+                and type(meta.get("index")) is int and 0 <= meta["index"] <= cfg.n_layers
+                and _id(meta.get("digest")) and not self.worker._path(self.space, meta["digest"]).exists()):
+            # Only an explicit absence is distinguishable from a failed transfer.
+            return {"present": False}, b""
         if op == "read" and "prefer_delta" in meta:
             # Authorize and resolve the exact trial or durable file first.
             ack, raw = self.worker.handle(self.space, op, meta, payload)
@@ -174,6 +179,8 @@ class SharedPipeline(Pipeline):
         return self.worker.handle(self.space, op, meta, payload)
 
     def _call(self, agent, op, meta, payload=b""):
+        if op == "read" and "trial" not in meta:
+            meta = dict(meta, report_missing=True)
         if agent == self.owner:
             return self.serve(agent, op, meta, payload)
         if self.wire is None or agent not in self.capacities:
@@ -265,20 +272,22 @@ class SharedPipeline(Pipeline):
                     return self._remember_bytes(digest, raw)
         try:
             raw = super()._read(index, digest, list(hosts) + sorted(self.capacities))
-        except RuntimeError:
+        except RuntimeError as error:
             # A previous holder may have the only surviving copy. Recover
             # immutable bytes by hash without assigning it any new work.
             if self.wire is None:
                 raise
             for peer in sorted(self.wire.members().keys() - self.capacities.keys()):
                 try:
-                    reply, raw = self.wire.call(peer, "read", self._meta(index, digest))
+                    reply, raw = self.wire.call(peer, "read", self._meta(index, digest, report_missing=True))
                     if reply.get("digest") == digest and content(raw) == digest:
                         break
+                    if reply.get("present") is not False or raw:
+                        error = RuntimeError("unavailable or invalid layer")
                 except FAULT:
-                    pass
+                    error = RuntimeError("unavailable or invalid layer")
             else:
-                raise
+                raise error
         if self._transfers is not None and not self.worker._path(self.space, digest).exists():
             return self._remember_bytes(digest, raw)
         return raw
@@ -467,6 +476,10 @@ class SharedPipeline(Pipeline):
                 fresh.update({d: stamp for d, stamp in previous.items() if d in current})
                 receipt = dict(tip=self.tip, files=fresh)
                 _durable_json(self._receipt, dict(body=receipt, signature=en.sign(self.key, RETENTION, receipt)))
+                # Baseline files can still be needed for independent scoring by
+                # another participant after the next solo update.
+                if self.study_guard and self.study_guard.baseline_tip:
+                    current.update(self.journal.read(self.study_guard.baseline_tip)["digests"])
                 obsolete = {d: stamp for d, stamp in previous.items()
                             if d not in current and d not in self._seed_digests}
                 self.worker._retire_history(self.space, obsolete)
@@ -601,7 +614,7 @@ class SharedPipeline(Pipeline):
                     # already rules out adoption. Passing still requires
                     # the complete original exam on these exact weights.
                     if self.study_guard and not self.study_guard.accepts(self, candidate):
-                        self.study_guard.declined.append((self.tip, tip))
+                        self.study_guard.decline(self.tip, tip, candidate.get("_failed", ()))
                         return False
                     measured = self._measure(candidate)
                     if (not math.isfinite(measured) or abs(measured - body["loss"]) > LOSS_TOLERANCE
@@ -609,7 +622,7 @@ class SharedPipeline(Pipeline):
                             or not compare_seed and measured > self._score + LOSS_TOLERANCE):
                         raise ValueError("incoming model failed local evaluation")
                     if self.study_guard and self._score is not None and measured > self._score + LOSS_TOLERANCE:
-                        self.study_guard.declined.append((self.tip, tip))
+                        self.study_guard.decline(self.tip, tip)
                         return False
                 # Verify every hash even if the claimed growth carries no training score.
                 checked = self._checked_placements(body["digests"], plan)

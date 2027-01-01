@@ -1,7 +1,7 @@
 """Local, independently scored retention checks in addition to the original exam."""
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict
 import json
 import math
 import os
@@ -40,12 +40,11 @@ class StudyGuard:
         guard.cached = None
         guard.checked = None
         guard.baseline_tip = None
-        guard.failed = {}
         guard.network_limits = {}
         guard.recovery_topics = ()
         # A connected peer can advertise the same previously measured
         # revision on every heartbeat. Only cache completed refusals.
-        guard.declined = deque(maxlen=32)
+        guard.declined = OrderedDict()
         guard.items = {}
         width = min(pipe.config.context_length, 64)
         for topic, examples in probes().items():
@@ -132,7 +131,7 @@ class StudyGuard:
             if "_trial" not in candidate:
                 # Only expose names for the exact rejected candidate. The signed
                 # local limits and numeric results never leave this computer.
-                self.failed = {tuple(candidate["digests"]): tuple(failures)}
+                candidate["_failed"] = tuple(failures)
             return False
         if topic is not None and proposed[topic] >= self.measure(pipe, pipe.state, cancel)[topic]:
             return False
@@ -144,6 +143,12 @@ class StudyGuard:
                 return False
         self.checked = tuple(candidate["digests"]), proposed
         return True
+
+    def decline(self, parent, tip, topics=()):
+        """Evict the decision and its explanation together. Empty means the exam."""
+        self.declined[parent, tip] = topics
+        if len(self.declined) > 32:
+            self.declined.popitem(last=False)
 
     @staticmethod
     def excess(scores, limits):

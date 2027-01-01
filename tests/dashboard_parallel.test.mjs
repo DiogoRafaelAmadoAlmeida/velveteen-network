@@ -1667,3 +1667,31 @@ test("pilot health refresh never clears an in-flight reply or replaces its statu
   await conversation;
   assert.match(get("#messages").textContent, /Still here/);
 });
+
+test("Historical weights, transfer errors and old reports stay separate from a current refusal", async () => {
+  const { get, api, data } = await sharedLimits({ peers: 2, synced: false, catching_up: 1 });
+  const health = data.learning_health = sampleHealth();
+  data.model.revision = health.revision;
+  data.reader_activity = { attempts: 2, peer_blocks: 0, peers: [{
+    generation: 9946, selected: false, seen: true, catching_up: true, reader: false,
+    anchor_reported: true, study_anchor: 9944, retention: "estimated", catchup_status: "checking",
+    rejected_generation: 10467, study_failed: ["Mathematics", "Science"]
+  }] };
+  data.network_retention = { state: "missing", peers: 1, practice: ["Science"], subjects: [] };
+  await api.refresh();
+  assert.match(get("#retention-status").textContent, /Missing baseline weights/);
+  assert.match(get("#retention-note").textContent, /practice.*Science/);
+  assert.match(get("#peer-attempts").textContent, /checking.*baseline at generation 9,944, using an estimate/);
+  assert.match(get("#peer-attempts").textContent, /generation 10,467 in Mathematics and Science/);
+  data.network_retention = { state: "retry", reason: "candidate", peers: 1 };
+  await api.refresh();
+  assert.match(get("#retention-status").textContent, /Transfer or verification failed/);
+  assert.doesNotMatch(get("#generation-note").textContent, /declined/);
+  data.network_retention = { state: "declined", peers: 1, revision: 10489, subjects: [], reason: "exam" };
+  await api.refresh();
+  assert.match(get("#retention-detail").textContent, /10,489 failed the local exam/);
+  data.network_retention = { state: "recovering", peers: 1, revision: 9946, estimated: true, missing: 1,
+    subjects: ["Science"], offline: 1 };
+  await api.refresh();
+  assert.match(get("#retention-note").textContent, /Estimated limits.*weights are missing.*ten minutes/);
+});

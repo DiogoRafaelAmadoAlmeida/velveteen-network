@@ -181,7 +181,8 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
         with pipeline.lock:
             if pipeline.study_guard is None:
                 pipeline.study_guard = StudyGuard.open(pipeline, evaluation_id, enable=mixed_curriculum, cancel=cancel)
-        reserved = {text for examples in probes().values() for text in examples} if pipeline.study_guard else set()
+        # A book-only reader can receive a network objective mid-session.
+        reserved = {text for examples in probes().values() for text in examples}
         if dataset is not None and not reserved.isdisjoint(data.train_documents):
             raise ValueError("training overlaps study evaluation")
         if discover_books:
@@ -219,6 +220,7 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                     data, evidence = _checked_reader(reader, books.holdouts, pipeline.root, pipeline.owner)
                     tokens = _tokens(pipeline.tokenizer, data.train_documents, cancel)
                     page = progress.open(data.manifest, tokens.numel() - 1)
+            priorities = study._recovery if study else ()
             if practice:
                 material, source, rate = practice.material, practice.source, practice.rate
                 start, inputs, labels = practice.window(context)
@@ -248,6 +250,11 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
             report(dict(status="training", attempt=completed + 1, completed=completed,
                         title=material.manifest["source"], dataset=source["dataset"], **details))
             _check(cancel)
+            # The continuous reader synchronizes during the training report.
+            # Rechoose a fresh window if that changed recovery priorities.
+            # No transaction or cursor has been opened for this attempt yet.
+            if study and not practice and priorities != study._recovery:
+                continue
             # Between completed cursor transactions only. The comparison never
             # consumes a real target, teaches on an exam or times a normal step.
             if observer and not practice and observer.due(pipeline):
