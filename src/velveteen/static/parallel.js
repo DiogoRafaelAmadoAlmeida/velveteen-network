@@ -99,6 +99,7 @@ function progress(job) {
   if (job.status !== "running") return "";
   const p = job.progress || {};
   if (p.status === "storage") return "Waiting for space to save the next update.";
+  if (p.status === "catchup") return "A peer is on an earlier revision. After two stable minutes a reader on the latest verified model can try one lesson.";
   if (p.status === "synchronizing") return "Checking the shared model before the next lesson. Reading position saved.";
   if (p.status === "turn") return "Another reader has the next lesson. This computer can still run shared layers.";
   if (job.practice && p.status === "training") return "Practicing a previous passage. Reading positions stay saved.";
@@ -118,6 +119,21 @@ function progress(job) {
 function acceptedCount(accepted, attempted) {
   return accepted.toLocaleString("en") + " of " + attempted.toLocaleString("en") +
     (attempted === 1 ? " attempt" : " attempts");
+}
+function readerActivity(activity) {
+  show("local-attempts", Boolean(activity));
+  show("peer-attempts", Boolean(activity?.peers?.length));
+  if (!activity) return;
+  write("local-attempts", "Since launch on this computer · " + healthCount(activity.attempts) +
+    " completed lessons · " + healthCount(activity.peer_blocks) + " backward passes for other readers.");
+  const summaries = activity.peers.map((peer, i) => {
+    const generation = peer.generation === null ? "verifying history" : "generation " + healthCount(peer.generation);
+    const state = peer.selected ? "same revision" : peer.seen ? "newer history seen" : "different revision";
+    const work = !peer.reader ? "reader off" : peer.attempts === null ? "reader on" :
+      healthCount(peer.attempts) + " completed lessons";
+    return "Peer " + (i + 1) + " · " + generation + " · " + state + " · " + work;
+  });
+  write("peer-attempts", summaries.join(". ") + (summaries.length ? ". Counts are per launch." : ""));
 }
 function readingProgress(job) {
   const active = ["running", "stopping"].includes(job.status);
@@ -495,6 +511,7 @@ function render() {
   limits();
   write("backup", current.backed_up ? "Redundant copies" : "Limited redundancy");
   readingProgress(job);
+  readerActivity(current.reader_activity);
   learningHealth(current.learning_health, model);
   write("progress", current.learning_health?.trial?.status === "testing" && job.status === "running" ?
     "Testing one extra layer on private copies. Reading will resume at the same passage." : progress(job));

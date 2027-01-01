@@ -21,6 +21,8 @@ from .shared_model import SharedPipeline
 LEASE_SECONDS = 75
 PROBE_SECONDS = 12
 TRANSFER_SECONDS = 90
+CATCHUP_SECONDS = 120
+MAX_LEAD = 8
 
 
 class Pool:
@@ -38,6 +40,9 @@ class Pool:
         self.stop, self.cancel = Event(), Event()
         self.job = {"status": "idle"}
         self._attempts = 0
+        self._peer_blocks = 0
+        self._verified_heads = {}
+        self._lag_view = None
         self.training_thread = None
         self.warning = self.network_error = self.activity = ""
         self.operation, self.directory, self.probing = Lock(), Lock(), Lock()
@@ -174,6 +179,7 @@ class Pool:
             row["reader_totals"] = self.totals.export()
         if row["reader"]:
             row["attempts"] = self._attempts
+            row["ancestor_wait"] = True
         generation, tip = self._progress
         if generation > self.pipe.state["generation"]:
             row["history_tip"] = tip
@@ -224,6 +230,17 @@ class Pool:
             used, storage, memory = self.worker.used, self.worker.disk_budget, self.worker.budget
             disk = storage_max_gib(self.worker.root, used)
         model, health = self.model, self.pipe.health.snapshot
+        verified = self._verified_heads
+        # These are observed session counters, never a guess at a remote book
+        # cursor. Do not expose keys, prompts, titles or offsets here.
+        activity = []
+        for agent, peer in sorted(peers.items()):
+            same = peer["tip"] == model["revision"]
+            n = peer.get("attempts")
+            activity.append(dict(selected=same, reader=peer["reader"],
+                                 generation=model["generation"] if same else verified.get(peer["tip"]),
+                                 seen=peer.get("history_tip") == model["revision"],
+                                 attempts=n if peer["reader"] and type(n) is int and 0 <= n < 2**53 else None))
         if health and health["revision"] == model["revision"]:
             reports = self.totals.report()
             reports["legacy"] = sum(not isinstance(p.get("reader_totals"), list) for p in peers.values())
@@ -232,6 +249,7 @@ class Pool:
             health = None
         return dict(agent=self.pipe.owner, model=model, activity=self.activity,
                     learning_health=health,
+                    reader_activity=dict(attempts=self._attempts, peer_blocks=self._peer_blocks, peers=activity),
                     network_generation=self._progress[0],
                     warning=self.warning or self.network_error, budget=memory,
                     resident=self.worker.current_bytes, storage=used,
@@ -260,6 +278,9 @@ class Pool:
         if agent not in self.members():
             raise ValueError("refresh membership first")
         result = self._serve(agent, method, meta, data)
+        if method == "backward":
+            with self.directory:
+                self._peer_blocks += 1
         self._touch(agent)
         return result
 
@@ -358,7 +379,7 @@ class Pool:
                     now = time.monotonic()
                     if (lease[0] <= now + timeout + PROBE_SECONDS
                             or now - refreshed.setdefault(peer, now) >= 30):
-                        row, _ = self.wire.call(peer, "shared/status", self._hello(),
+                        row, _ = self.wire.call(peer, "shared/status", self._greeting(lease[1]),
                                                 timeout=min(timeout, PROBE_SECONDS))
                         self._remember(peer, row)
                         refreshed[peer] = time.monotonic()
@@ -410,6 +431,7 @@ class Pool:
     def _sync(self, *, before_lesson=False):
         """Compare *verified* revisions, independent of discovery order or who came online first."""
         pipe = self.pipe
+        self._lag_view = None
         with self.directory:
             tips = dict(self.pending)
         live = self.members()
@@ -437,7 +459,9 @@ class Pool:
         # Serve the current immutable revision while another computer checks
         # it. Pushing our own placement in parallel can saturate both bridges
         # and create competing growth events on unrelated parents.
-        waiting = any(row["tip"] != pipe.tip for row in self.members().values())
+        current = self.members()
+        waiting = any(row["tip"] != pipe.tip for row in current.values())
+        self._verified_heads = {tip: body["generation"] for _, tip, body in candidates}
         if not waiting and not before_lesson:
             pipe.rebalance()
         self._snapshot()
@@ -446,9 +470,12 @@ class Pool:
             self.warning = "Could not verify every update yet. Retrying from the last verified model."
         elif waiting:
             self.warning = "Waiting for connected computers to verify the same model before sharing new lessons."
-        if not unresolved and pipe.study_guard and any(
-                (pipe.tip, tip) in pipe.study_guard.declined for _, tip, _ in candidates):
+        declined = pipe.study_guard and any(
+            (pipe.tip, tip) in pipe.study_guard.declined for _, tip, _ in candidates)
+        if not unresolved and declined:
             self.warning = "Kept the local model because a peer update failed the learning checks."
+        elif waiting and not unresolved and before_lesson and not tips:
+            self._lag_view = self._ancestor_view(current)
         if tips and not unresolved:
             with self.directory:
                 for agent, tip in tips.items():
@@ -496,11 +523,40 @@ class Pool:
             self._snapshot()
             return result
 
-    def _reader_turn(self):
+    def _ancestor_view(self, members):
+        """Only tolerate a short, verified train-only lag. Never outrun a fork."""
+        pipe = self.pipe
+        if (not pipe.ready or self._progress[0] != pipe.state["generation"]
+                or len(members) + 1 > pipe.state["growth_peak"]):
+            return None
+        lag = {row["tip"] for row in members.values()} - {pipe.tip}
+        if not lag or not lag <= self._verified_heads.keys():
+            return None
+        # Hints can block continuation but cannot prove ancestry. Walk the
+        # authenticated local chain and require every advertised head on it.
+        lag.update(row["history_tip"] for row in members.values() if _id(row.get("history_tip")))
+        lag.discard(pipe.tip)
+        body = pipe.state
+        for _ in range(MAX_LEAD):
+            if body["action"] != "train":
+                return None
+            lag.discard(body["previous"])
+            if not lag:
+                return self._view(members)
+            body = pipe.journal.read(body["previous"])
+        return None
+
+    def _view(self, members):
+        return self.pipe.tip, tuple(sorted((k, row["tip"], row.get("history_tip"), row["reader"])
+                                           for k, row in members.items()))
+
+    def _reader_turn(self, *, continuing=False):
         # A courtesy turn, never a signing permission. Each completed attempt
         # (including a rejection) advances the rotation on a common view.
         readers = {self.pipe.owner: self._attempts}
         for agent, row in self.members().items():
+            if continuing and (row["tip"] != self.pipe.tip or row.get("ancestor_wait") is not True):
+                continue
             attempts = row.get("attempts")
             if row["reader"] and type(attempts) is int and 0 <= attempts < 2**63:
                 readers[agent] = attempts
@@ -508,20 +564,28 @@ class Pool:
 
     def _before_lesson(self, event):
         """Wait outside the model lock and before opening a reading transaction."""
-        waiting_since = parent = None
+        waiting_since = view = None
         if self.members():
             # Advertise consent even if both readers started between heartbeats.
             self._probe([])
         while not self.cancel.is_set():
             with self.pipe.lock:
                 aligned = self._sync(before_lesson=True)
-                if not aligned or parent != self.pipe.tip:
-                    parent = self.pipe.tip if aligned else None
+                current = self.pipe.tip if aligned else self._lag_view
+                if current is None or current != view:
+                    view = current
                     waiting_since = time.monotonic()
-                if aligned and (self._reader_turn() or time.monotonic() - waiting_since >= 120):
+                elapsed = time.monotonic() - waiting_since
+                continuing = (not aligned and view is not None and elapsed >= CATCHUP_SECONDS
+                              and not self.pending and self._view(self.members()) == view
+                              and self._reader_turn(continuing=True))
+                if continuing or aligned and (self._reader_turn() or elapsed >= CATCHUP_SECONDS):
+                    if continuing:
+                        self.warning = "Reading from the verified model while earlier revisions catch up."
                     self.job = dict(self.job, progress=event)
                     return
-            self.job = dict(self.job, progress={"status": "turn" if aligned else "synchronizing"})
+            status = "turn" if aligned else "catchup" if view is not None else "synchronizing"
+            self.job = dict(self.job, progress={"status": status})
             self.cancel.wait(3)
         raise InterruptedError("training stopped")
 

@@ -786,6 +786,21 @@ test("the optional subject mix requires Train and books alone retain the origina
   ]);
 });
 
+test("peer computation and verified generation never advance a local unit", async () => {
+  const { get, api, data } = await sharedLimits({ job: { status: "running", mixed_curriculum: true,
+    study: { title: "Mathematics", unit: 1, position: 0, total: 1024, attempted: 0, accepted: 0, lr: .001 },
+    progress: { status: "catchup" } }, reader_activity: { attempts: 0, peer_blocks: 19,
+      peers: [{ selected: false, generation: 151, reader: true, attempts: 3, seen: true }] } });
+  assert.match(get("#local-attempts").textContent, /0 completed lessons.*19 backward/);
+  assert.match(get("#peer-attempts").textContent, /151.*newer history seen.*3 completed lessons/);
+  assert.match(get("#progress").textContent, /two stable minutes/);
+  data.network_generation++;
+  data.reader_activity.peer_blocks++;
+  await api.refresh();
+  assert.equal(get("#book-progress").value, 0);
+  assert.match(get("#local-attempts").textContent, /20 backward/);
+});
+
 test("subject progress survives evaluation without inheriting the last book or confusing totals", async () => {
   const { get, api, data, posts } = await sharedLimits();
   const job = data.job = { status: "running", mixed_curriculum: true, reader: { title: "Previous book" },
