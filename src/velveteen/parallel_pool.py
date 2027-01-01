@@ -9,6 +9,7 @@ import time
 
 from .checkpoint_sync import _durable_json
 from .generations import _id
+from .learning_health import LearningHealth
 from .model_parallel import FAULT
 from .parallel_capacity import memory_choices, memory_max_mib, storage_choices, storage_max_gib
 from .parallel_learning import train
@@ -26,6 +27,7 @@ class Pool:
         self._storage_change = Event()
         self._restore_limits()
         self.pipe = SharedPipeline(self.root / "model", identity, worker, seed, evaluation, copies)
+        self.pipe.health = LearningHealth(self.pipe)
         self.wire = None
         self.stop, self.cancel = Event(), Event()
         self.job = {"status": "idle"}
@@ -70,6 +72,7 @@ class Pool:
             "replica_bytes", "assigned_bytes", "placements", "growth_peak")}
         self.model["previous"] = self.pipe.state["previous"]
         self.model["replica_bytes"] = max(0, self.model["replica_bytes"])
+        self.pipe.health.select(self.pipe)
         self._observe(self.pipe.tip, self.pipe.state)
 
     def _observe(self, tip, body, *, save=True):
@@ -190,7 +193,9 @@ class Pool:
             blocked = self._storage_blocked()
             used, storage, memory = self.worker.used, self.worker.disk_budget, self.worker.budget
             disk = storage_max_gib(self.worker.root, used)
-        return dict(agent=self.pipe.owner, model=self.model, activity=self.activity,
+        model, health = self.model, self.pipe.health.snapshot
+        return dict(agent=self.pipe.owner, model=model, activity=self.activity,
+                    learning_health=health if health and health["revision"] == model["revision"] else None,
                     network_generation=self._progress[0],
                     warning=self.warning or self.network_error, budget=memory,
                     resident=self.worker.current_bytes, storage=used,

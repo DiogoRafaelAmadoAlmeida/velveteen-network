@@ -1,12 +1,24 @@
 # Progress
 
-Updated: 2026-12-31
+Updated: 2027-01-01
 
 ## Session handoff
 
+### Learning Health · development build · 1 January 2027
+
+**Start here.** Open [Learning Health](MODEL_PARALLEL.md#learning-health) above chat. The chart uses signed evaluation history. Local rates begin with the first timed step. The [observer](ARCHITECTURE.md#learning-health) reuses the seven subject checks and keeps up to eight completed periods plus the current one. Three consecutive periods of 1,000 attempts with less than 0.0005 loss reduction each trigger a possible plateau. This advisory rule needs testing against longer runs and fresh evaluation material before drawing conclusions about capacity. It never requests more layers. Published v0.1.10-alpha downloads remain unchanged.
+
+**Upgrade comparison.** A synthetic v0.1.10-alpha desktop reached generation 2 before the switch. Opening it preserved every file, identity, score, selected revision and test reply. Two more updates produced the exact generation 4 weight digests, loss and reply of a control trained entirely on v0.1.10-alpha. The older reader could still reopen that workspace. Switching back to the development build restored the measurements.
+
+**Private network.** Two local Holochain conductors exercised the reader against a synthetic book and six subjects. Two of 24 attempts were accepted. The dashboard retained local measurements across a restart. A second participant caught up from generation 0 to 2. Timing started afresh after adoption and growth from five to six layers. After the first participant stopped, the survivor independently verified the original exam and seven subject checks, recovered chat and ran a solo attempt. The model rejected that attempt and retained generation 2.
+
+**Plateau simulation.** A disposable observer processed 9,000 simulated rejections and reopened after each period. It flagged slow progress after 1,000 attempts and a possible plateau at 3,000. The file stayed at 958 bytes in periods eight and nine with no subject scores. An improvement of 0.001 changed the display to recovering. This exercise checked the rule and persistence without drawing conclusions about the live model.
+
+**Local verification.** The full Linux suite passed 884 tests with one native Apple Silicon skip. All 51 dashboard tests and four Holochain client tests passed. A browser preview using synthetic data showed the expanded panel without horizontal overflow at widths from 320 to 1,280 pixels. No new installer build or physical Mac test was performed.
+
 ### Desktop v0.1.10-alpha · published on 31 December 2026
 
-**Start here.** The [Linux and Apple Silicon installers](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.10-alpha) now [clean up superseded solo weights automatically](MODEL_PARALLEL.md#keeping-solo-training-small) on new installations and upgrades. The dashboard switch and its API endpoint are gone. Users still confirm training and can see the savings under **This computer → Freed since launch → Old solo weights**. Prior preference files remain intact. The [signed file receipt](ARCHITECTURE.md#automatic-cleanup-of-superseded-solo-weights) protects the seed, selected weights, archives and possible peer backups. The signed journal cannot reconstruct discarded versions. An upgrade alone does not clear a full disk. The private pilot already had cleanup enabled and remained on its existing runtime.
+The [Linux and Apple Silicon installers](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.10-alpha) now [clean up superseded solo weights automatically](MODEL_PARALLEL.md#keeping-solo-training-small) on new installations and upgrades. The dashboard switch and its API endpoint are gone. Users still confirm training and can see the savings under **This computer → Freed since launch → Old solo weights**. Prior preference files remain intact. The [signed file receipt](ARCHITECTURE.md#automatic-cleanup-of-superseded-solo-weights) protects the seed, selected weights, archives and possible peer backups. The signed journal cannot reconstruct discarded versions. An upgrade alone does not clear a full disk. The private pilot already had cleanup enabled and remained on its existing runtime.
 
 **Upgrade comparison.** Three disposable workspaces trained through generation 2 using the v0.1.9-alpha source with the old preference absent, disabled or enabled. Reopening on the new version preserved every file’s contents, identity, score, selected revision and test reply. After two more accepted updates, all three reproduced the exact generation 4 weight digests, loss and reply of a v0.1.9-alpha run that kept all versions. The first two preserved all 18 original shards and freed 300,072 bytes each. The previously enabled reader continued using its signed receipt and freed 600,144 bytes. These measurements use a small synthetic decoder.
 

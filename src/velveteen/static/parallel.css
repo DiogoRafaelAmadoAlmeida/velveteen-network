@@ -62,6 +62,39 @@ details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px
 #warning, #disk-warning, #progress.blocked { background: #fcece1; color: #873e19 }
 #warning, #disk-warning { margin-bottom: 16px }
 #disk-warning button { color: inherit; border-color: #dbbda9; padding: 6px 12px }
+.health { margin-top: 16px; padding-block: 0; font-variant-numeric: tabular-nums }
+.health > summary {
+  display: grid; grid-template-columns: auto auto 1fr auto; align-items: center;
+  gap: 12px; min-height: 66px; padding-block: 12px; list-style: none;
+}
+.health > summary::-webkit-details-marker { display: none }
+.health-title { display: flex; align-items: center; gap: 9px; color: #242843; font-size: 18px; letter-spacing: -.4px; font-weight: 690 }
+.health-title svg, .health h3 span { color: var(--violet) }
+.health .count { justify-self: start; text-align: center }
+.health .watch, .health-alert { background: #fcece1; color: #873e19 }
+.health-alert { padding: 10px 12px; border-radius: 9px; margin: 0 0 12px }
+.health-headline { display: flex; justify-content: flex-end; gap: clamp(14px, 2.4vw, 36px); color: var(--muted); font-weight: 450 }
+.health-headline strong { display: inline-block; color: #242843; margin-left: 4px; font-weight: 670 }
+.health[open] .health-chevron { transform: rotate(180deg) }
+.health-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4%; padding: 20px 0; border-top: 1px solid var(--line) }
+.health h3 { font-size: 16px; margin: 0; letter-spacing: -.3px }
+.health p { margin: 5px 0 0 }
+.health-value { margin-top: 4px; gap: 3px 8px; color: var(--mint); font-weight: 600 }
+.health-value strong { font-size: 23px; color: var(--violet); letter-spacing: -.4px }
+#health-chart svg { width: 100%; height: 78px; display: block; color: var(--violet); margin-top: 5px }
+#health-range { margin-bottom: 18px }
+.health .usage { margin: 5px 0 }
+.health table { width: 100%; margin-top: 12px; border-collapse: collapse }
+.health th, .health td { padding: 7px 3px; border-bottom: 1px solid var(--line); text-align: right }
+.health th { font-weight: 550; color: var(--muted) }
+.health tr > :first-child { text-align: left; padding-left: 0; overflow-wrap: anywhere }
+.health td:last-child { font-weight: 650; color: var(--mint) }
+.health tr.review td:last-child { color: #873e19 }
+.health-advice { background: #f5f4fd; padding: 15px 18px; border-radius: 12px }
+.health-advice h3 span { display: inline-block; margin-left: 6px }
+.health progress { display: block; width: 100%; height: 9px; margin-top: 9px; accent-color: var(--violet) }
+.health-history { margin-block: 15px 18px }
+.health-history p { margin-top: 10px }
 .grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(335px, 1fr); gap: 18px; margin-top: 18px }
 .conversation { display: flex; flex-direction: column; align-self: start }
 #chat {
@@ -121,10 +154,13 @@ dialog { width: min(448px, 92vw); color: inherit; box-shadow: 0 15px 50px #24233
 dialog::backdrop { background: #18142f52 }
 dialog .actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 20px }
 @media (max-width: 910px) {
+  .health > summary { grid-template-columns: auto 1fr auto; gap: 8px }
+  .health-headline { grid-row: 2; grid-column: 1 / -1; justify-content: space-between }
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .intro p { max-width: 50ch }
 }
 @media (max-width: 770px) {
+  .health-grid { grid-template-columns: 1fr; gap: 22px }
   .grid { grid-template-columns: 1fr }
   #chat { flex-basis: 245px }
   .machine { grid-template-columns: 1fr auto }
@@ -134,5 +170,14 @@ dialog .actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 20px }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .metrics dd { font-size: 16px }
   .overview, .panel { padding: 16px }
+  .panel.health { padding-block: 0 }
+  .health-title { font-size: 16px }
+  .health-title svg { display: none }
+  .health .count { font-size: 12px; padding: 4px 8px }
+  .health-headline { font-size: 12px; gap: 5px }
+  .health-headline strong { display: block; margin: 0; font-size: 14px }
+  .health table { font-size: 12px }
+  .health-advice h3 span { display: block; margin-left: 0 }
+  .health-advice { padding: 12px }
   .intro { margin-top: 19px }
 }

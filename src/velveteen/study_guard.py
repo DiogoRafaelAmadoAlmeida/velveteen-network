@@ -40,6 +40,7 @@ class StudyGuard:
             return None
         guard = cls()
         guard.cached = None
+        guard.checked = None
         # A connected peer can advertise the same previously measured
         # revision on every heartbeat. Only cache completed refusals.
         guard.declined = deque(maxlen=32)
@@ -119,4 +120,12 @@ class StudyGuard:
             return False
         if topic is not None and proposed[topic] >= self.measure(pipe, pipe.state, cancel)[topic]:
             return False
+        self.checked = tuple(candidate["digests"]), proposed
         return True
+
+    def selected_scores(self, state):
+        """Only report measurements for the exact weights that became current."""
+        for result in (self.checked, self.cached):
+            if result and result[0] == tuple(state["digests"]):
+                return result[1]
+        return None

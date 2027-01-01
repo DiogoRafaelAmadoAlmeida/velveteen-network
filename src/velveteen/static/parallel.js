@@ -40,6 +40,7 @@ async function refresh() {
   } catch {
     if (ticket !== latest) return;
     unavailable = true;
+    show("health", false);
     write("connection", "Reconnecting…");
     write("generation-note", current ? "Showing the last known generations while reconnecting." : "Waiting for model history.");
     $("connection").classList.remove("ready");
@@ -251,6 +252,104 @@ function limits() {
   show("history-usage", Number.isFinite(current.reclaimed_history_bytes));
   write("history-reclaimed", freed(current.reclaimed_history_bytes, current.reclaimed_history_shards));
 }
+const healthNumber = value => Number.isFinite(value) ? value.toFixed(6) : "—";
+const healthCount = count => count.toLocaleString("en-US");
+function healthRow(values, review = false) {
+  const row = make("tr");
+  if (review) row.classList.add("review");
+  const heading = make("th", values[0]);
+  heading.setAttribute("scope", "row");
+  row.append(heading, ...values.slice(1).map(text => make("td", text)));
+  return row;
+}
+function lossTrend({ series, generation, loss }) {
+  write("health-loss", healthNumber(loss));
+  show("health-chart", series.length >= 2);
+  if (series.length < 2) {
+    write("health-delta", "");
+    write("health-range", "A trend appears after an accepted update. Lower loss is better.");
+    return;
+  }
+  const span = series.length - 1;
+  const max = Math.max(...series), range = max - Math.min(...series);
+  const points = series.map((value, i) =>
+    (400 * i / span).toFixed(2) + "," + (range ? 5 + 68 * (max - value) / range : 39).toFixed(2)).join(" ");
+  $("health-line").setAttribute("points", points);
+  $("health-area").setAttribute("points", "0,78 " + points + " 400,78");
+  write("health-delta", healthNumber(series[0] - loss) + " lower over " + span + (span === 1 ? " update" : " updates"));
+  write("health-range", "Generations " + healthCount(generation - span) + "–" + healthCount(generation) +
+    " · " + healthNumber(series[0]) + " → " + healthNumber(loss) + ". Lower is better.");
+}
+function retentionChecks(checks) {
+  show("health-subjects", Boolean(checks?.length));
+  const passed = checks?.filter(row => row.passed).length;
+  write("health-retained", checks?.length ? passed + " / " + checks.length : checks ? "Pending" : "Off");
+  write("health-baseline", !checks ? "Subject checks begin when you train with the six other subjects included." :
+    !checks.length ? "Waiting for measurements on the current weights." :
+    passed + " of " + checks.length + " checks within tolerance of the first mixed lesson. Lower loss is better.");
+  $("health-checks").replaceChildren(...(checks || []).map(c => healthRow([
+    c.subject + (c.passed ? "" : " · Review"), healthNumber(c.baseline), healthNumber(c.loss)
+  ], !c.passed)));
+}
+function expansionAdvice({ plateau: rule, active, retention }) {
+  const states = {
+    collecting: ["Gathering data", "Wait for a full period", "Keep training to establish a rate of improvement."],
+    improving: ["No plateau", "Keep the current size", "The last full period met the improvement target."],
+    slow: ["Slow improvement", "Monitor the next period", "Check the learning rate and variety of material before considering more layers."],
+    recovering: ["Gains recovering", "Keep the current size", "The current period has already reached the improvement target."],
+    possible_plateau: ["Possible plateau", "Consider a controlled trial",
+      "Check the learning rate, vary the material and test on fresh examples. If progress still stalls, compare one extra layer at equal training time."]
+  };
+  let [label, advice, reason] = states[rule.status];
+  const review = retention?.some(check => !check.passed);
+  if (review) {
+    advice = "Review retention first";
+    reason = "Check the subjects outside their baseline tolerance before testing a larger model.";
+  }
+  write("health-status", label);
+  $("health-status").classList.toggle("watch", review || ["possible_plateau", "slow"].includes(rule.status));
+  $("health-status").classList.toggle("ready", ["improving", "recovering"].includes(rule.status) && !review);
+  write("health-advice", advice);
+  write("health-reason", reason);
+  write("health-plateau", "Plateau watch · " + rule.consecutive + " of " + rule.required +
+    " consecutive periods below a " + rule.threshold + " loss drop. This period has " +
+    healthCount(active.attempts) + " of " + healthCount(rule.window) + " attempts.");
+  $("health-progress").max = rule.window;
+  $("health-progress").value = active.attempts;
+}
+let lastHealth = "";
+function learningHealth(data, model) {
+  const available = data && data.revision === model.revision && data.generation === model.generation;
+  show("health", available);
+  if (!available) return;
+  const key = JSON.stringify(data);
+  if (key === lastHealth) return;
+  const { active, completed, retention } = data;
+  const sample = active.attempts ? active : completed.at(-1) || active;
+  const { accepted, attempts, seconds, per_hour, per_thousand } = sample;
+  show("health-unsaved", data.unsaved);
+  write("health-accepted", attempts ? (100 * accepted / attempts).toFixed(1) + "%" : "—");
+  write("health-hour", healthNumber(per_hour));
+  write("health-rate", healthNumber(per_hour));
+  write("health-efficiency", healthNumber(per_thousand));
+  write("health-sample", !attempts ? "Waiting for the first completed training attempt on this computer." :
+    (active.attempts ? "This period" : "Last full period") + " · " + healthCount(accepted) + " of " +
+    healthCount(attempts) + " accepted in " + (seconds < 60 ? Math.max(.1, seconds).toFixed(1) + " s" :
+      (seconds / 60).toFixed(1) + " min") + " of active training.");
+  write("health-estimate", !attempts ? "Earlier generations have no recorded training time." :
+    active.attempts ? "Rates are estimates. Early results can vary widely." : "Rates cover the last complete period.");
+  const periods = completed.map((p, i) => [i === completed.length - 1 ? "Last full" :
+    (completed.length - i) + " periods ago", p]);
+  if (active.attempts) periods.push(["Current", active]);
+  show("health-periods", periods.length > 0);
+  $("health-history").replaceChildren(...periods.reverse().map(([name, p]) => healthRow([
+    name, p.accepted + " / " + healthCount(p.attempts), healthNumber(p.gain), healthNumber(p.per_hour)
+  ])));
+  lossTrend(data);
+  retentionChecks(retention);
+  expansionAdvice(data);
+  lastHealth = key;
+}
 function render() {
   const { model, agent, job, synced, connected, readers } = current;
   const online = connected && current.peers > 1;
@@ -286,6 +385,7 @@ function render() {
   limits();
   write("backup", current.backed_up ? "Redundant copies" : "Limited redundancy");
   readingProgress(job);
+  learningHealth(current.learning_health, model);
   write("progress", progress(job));
   controls();
 }

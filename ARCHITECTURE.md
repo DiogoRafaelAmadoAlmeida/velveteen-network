@@ -52,6 +52,14 @@ The [study guard](src/velveteen/study_guard.py) signs a one-time baseline in `mo
 
 These are local safety checks on measured text prediction. They cannot ensure retention of every behaviour, generalize a passing example into domain mastery or force older peers to apply the same policy. Refresh contemporary material through a reviewed, versioned change. Preserve prior source attribution and fixed review examples. A changed active unit or changed probe binding requires an explicit migration. Never delete or overwrite a baseline to make a score pass.
 
+### Learning Health
+
+The desktop pool attaches a [local observer](src/velveteen/learning_health.py) to the shared pipeline. Under the training lock, the reader measures elapsed monotonic time around each training and scoring call and records the result after the reading cursor commits. Interrupted work contributes nothing. Rejections count toward attempts and time with zero gain. Only locally accepted training adds the difference between the pinned evaluation losses. Peer adoption, rollback and layer growth start fresh comparisons. The short loss chart can also show earlier scores from the selected signed history.
+
+The observer stores one signed `shared-v2/model/learning-health.json` per workspace, scoped to the local signer, genesis and selected revision. It keeps one open period and up to eight completed periods. The study guard reuses scores matching the selected weight digests. Restored scores also require the same study limits. A missing, stale or damaged file leaves the model usable. A failed write produces an in-memory warning. Older readers ignore the file. No checkpoint conversion is required.
+
+The loopback `/api/pool` response includes a cached `learning_health` snapshot only for a matching revision. Polling does not replay the journal or rescore weights. The observer adds no peer messages, signed model fields or model copies. Its [plateau rule and expansion advice](MODEL_PARALLEL.md#learning-health) do not participate in acceptance, growth, adaptive learning rates or scheduling. Fixed evaluations can miss forgetting outside their samples and cannot establish that capacity caused a slowdown.
+
 ### Independent desktop limits and candidate storage
 
 In v0.1.7-alpha, the loopback dashboard reads [local capacity](src/velveteen/parallel_capacity.py) from the machine running the service. Linux estimates nominal whole GiB from physical pages and respects detected cgroup ceilings. The disk maximum counts existing managed weight bytes and user-available space on the shard filesystem. The RAM limit covers resident weight tensors. Other allocations, book data, journals and Holochain storage remain separate. Only the chosen weight budget is used in shared placement. The local menus stay on this computer.

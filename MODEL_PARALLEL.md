@@ -61,6 +61,17 @@ On the explicit pipeline CLI, `--discover-books` uses the same traversal. `--ste
 
 Updated readers ask each worker to stage new blocks in temporary storage during evaluation. Workers discard rejected blocks, including those computed for someone else. The dashboard’s **Freed since launch** counter tracks released temporary data on this computer. A lost connection can delay cleanup until the attempt expires. Older participants can still save candidates permanently. Every existing shard is preserved on upgrade because an unreferenced file may be another participant’s only backup.
 
+### Learning Health
+
+In the desktop development build, expand **Learning Health** above chat. The v0.1.10-alpha installers predate this panel.
+
+- **Evaluation loss** shows up to 30 changes in the selected model’s signed history, including updates from peers. Lower loss means better predictions on the same fixed evaluation text. The graph adjusts its scale to the values shown. Use the numerical difference to judge the size of a change.
+- **Learning efficiency** counts the attempts this computer completed and the percentage accepted. It divides the total drop in evaluation loss by the number of attempts or by active training time. Rejected attempts cost time and contribute zero gain. The timer includes training and scoring, and excludes downloads, pauses and time between steps. Rates per 1,000 attempts and per hour can fluctuate widely early in a period.
+- **Knowledge retention** compares current loss with the baseline saved when mixed study began. A check passes if loss stays within 0.00001 above the baseline or improves. The seven checks cover literature and the six added subjects. **Off** means there is no baseline. **Pending** means the reader still needs measurements for the current weights. A passing result says nothing about subjects or skills outside these samples.
+- **Model expansion** flags a possible plateau after three consecutive, non-overlapping periods of 1,000 attempts each with less than 0.0005 loss reduction per period. A period meeting the target breaks the streak. An early recovery appears as soon as the current period reaches the target. These thresholds are a rule of thumb. Check the learning rate, variety of material, retention and fresh examples before comparing an extra layer at equal training time. The panel cannot determine the ideal parameter count or trigger growth.
+
+Expand **Compare training periods and see how this works** for the current sample and up to eight completed periods. The graph can use older signed scores immediately. Rates start with the first measured attempt and resume across restarts at the same revision. Adopting another model or changing layers starts a fresh comparison so this computer gets credit only for its own training.
+
 ### Keeping solo training small
 
 **Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.

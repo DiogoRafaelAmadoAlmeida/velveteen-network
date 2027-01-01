@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 from threading import Event
+from time import monotonic
 
 import torch
 
@@ -261,9 +262,11 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                         _check(cancel)
                     progress.begin(page, pipeline.tip, evidence["dataset"], start, review)
                 holdout = _holdout(validation, context, cancel, report, completed + 1)
+                parent, started = pipeline.tip, monotonic()
                 pipeline.train_step(inputs, labels, lr=rate, holdout=holdout,
                                     provenance=provenance, cancel=cancel,
                                     **({"subject": lesson.topic} if supplement else {}))
+                elapsed = monotonic() - started
                 completed += 1
                 pipeline.last.update(completed=completed, attempt=completed)
                 result = dict(status="completed", title=material.manifest["source"],
@@ -275,5 +278,7 @@ def train(pipeline: Pipeline, identity: Path, evaluation: Path, *, dataset: Path
                     result["reading"] = page.report(progress.rate)
                     if page.position == page.total:
                         page = None
+                if getattr(pipeline, "health", None) is not None:
+                    pipeline.health.record(pipeline, parent, elapsed)
             report(deepcopy(result))
         return result

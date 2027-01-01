@@ -54,6 +54,74 @@
         <p class="hash">This computer <span id="identity"></span></p>
       </details>
     </section>
+    <details class="panel health" id="health" hidden>
+      <summary>
+        <span class="health-title">
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M2 12h5l3-8 4 16 3-8h5"/>
+          </svg>
+          Learning Health
+        </span>
+        <span id="health-status" class="count">Gathering data</span>
+        <span class="health-headline">
+          <span>Accepted <strong id="health-accepted">—</strong></span>
+          <span>Loss drop / hour <strong id="health-hour">—</strong></span>
+          <span>Retention <strong id="health-retained">—</strong></span>
+        </span>
+        <svg class="health-chevron" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <path d="m5 8 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </summary>
+      <p class="health-alert" id="health-unsaved" hidden>These measurements are in memory. Velveteen couldn’t save them for the next launch.</p>
+      <div class="health-grid">
+        <div>
+          <h3>Evaluation loss</h3>
+          <div class="row health-value">
+            <strong id="health-loss">—</strong>
+            <span id="health-delta"></span>
+          </div>
+          <div id="health-chart" hidden>
+            <svg viewBox="0 0 400 78" preserveAspectRatio="none" role="img" aria-labelledby="health-range">
+              <path d="M0 5H400M0 39H400M0 73H400" stroke="#dedced" stroke-dasharray="4 4"/>
+              <polygon id="health-area" fill="#eeebfc" fill-opacity=".72"/>
+              <polyline id="health-line" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+          <p id="health-range" class="fine"></p>
+          <h3>Learning efficiency</h3>
+          <p id="health-sample"></p>
+          <dl class="usage">
+            <div><dt>Loss drop per 1,000 attempts</dt><dd id="health-efficiency">—</dd></div>
+            <div><dt>Loss drop per active hour</dt><dd id="health-rate">—</dd></div>
+          </dl>
+          <p class="fine" id="health-estimate"></p>
+        </div>
+        <div>
+          <h3>Knowledge retention</h3>
+          <p id="health-baseline"></p>
+          <table id="health-subjects" hidden>
+            <thead><tr><th scope="col">Subject</th><th scope="col">Baseline</th><th scope="col">Current</th></tr></thead>
+            <tbody id="health-checks"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="health-advice">
+        <h3>Model expansion <span id="health-advice"></span></h3>
+        <p id="health-reason"></p>
+        <p id="health-plateau"></p>
+        <progress id="health-progress" aria-label="Attempts in this period" value="0" max="1000"></progress>
+      </div>
+      <details class="health-history">
+        <summary>Compare training periods and see how this works</summary>
+        <p>Each period covers 1,000 completed attempts on this computer. The timer includes training and scoring, including rejected attempts. It excludes downloads, pauses and time between steps. Only accepted updates reduce loss.</p>
+        <table id="health-periods" hidden>
+          <thead><tr><th scope="col">Period</th><th scope="col">Accepted</th><th scope="col">Loss drop</th><th scope="col">Per hour</th></tr></thead>
+          <tbody id="health-history"></tbody>
+        </table>
+        <p>Timing starts with this feature and resumes across restarts. Adopting another revision from a peer or changing layers starts a new comparison. The chart follows the selected model’s signed history, including peer updates.</p>
+        <p>The plateau rule is a guide. These checks reuse fixed evaluation material. They can miss changes in other skills. This panel never changes the model.</p>
+      </details>
+    </details>
     <div class="grid">
       <section class="panel conversation">
         <h2>Chat with Velveteen</h2>

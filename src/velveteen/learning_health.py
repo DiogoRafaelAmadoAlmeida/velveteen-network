@@ -1,0 +1,174 @@
+"""Bounded local observations for the desktop. Never used to select or change a model."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import json
+import math
+from pathlib import Path
+
+from . import enrollment as en
+from .checkpoint_sync import _durable_json
+from .study_guard import TOLERANCE
+from .study_material import TITLES
+
+
+DOMAIN = "velveteen-local-learning-health-v1"
+WINDOW = 1000
+MIN_GAIN = .0005
+PATIENCE = 3
+HISTORY = 8
+POINTS = 31
+ERRORS = (OSError, ValueError, RuntimeError, TypeError, KeyError, OverflowError, AttributeError)
+
+
+@dataclass(frozen=True)
+class Period:
+    attempts: int = 0
+    accepted: int = 0
+    gain: float = 0.
+    seconds: float = 0.
+
+    def add(self, result, seconds):
+        # A rejected proposal spends time but contributes no improvement.
+        accepted = result["accepted"]
+        gain = result["before"] - result["after"] if accepted else 0.
+        return Period(self.attempts + 1, self.accepted + int(accepted),
+                      self.gain + gain, self.seconds + seconds)
+
+    def report(self):
+        return dict(**asdict(self),
+                    per_hour=self.gain * 3600 / self.seconds if self.seconds else None,
+                    per_thousand=self.gain * WINDOW / self.attempts if self.attempts else None)
+
+
+def assessment(completed, active):
+    """A low-gain signal justifies a controlled comparison, never automatic growth."""
+    slow = 0
+    for period in reversed(completed):
+        if period.gain >= MIN_GAIN or slow == PATIENCE:
+            break
+        slow += 1
+    if slow and active.gain >= MIN_GAIN:
+        status = "recovering"
+    elif slow == PATIENCE:
+        status = "possible_plateau"
+    elif slow:
+        status = "slow"
+    elif completed:
+        status = "improving"
+    else:
+        status = "collecting"
+    return dict(status=status, consecutive=slow, threshold=MIN_GAIN, required=PATIENCE, window=WINDOW)
+
+
+def _recent(pipe):
+    # The selected tip has already passed journal replay. Read a short suffix
+    # once on startup or adoption. A generation is not a unit of elapsed time.
+    body = pipe.state
+    series = []
+    while body["action"] == "train":
+        series.append(body["loss"])
+        if len(series) == POINTS:
+            break
+        if body["generation"] == 1:
+            series.append(body["evidence"]["before"])
+            break
+        body = pipe.journal.read(body["previous"])
+    return series[::-1]
+
+
+def _safe(path: Path):
+    return not (path.parent.is_symlink() or path.is_symlink() or path.exists() and
+                (not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 16384))
+
+
+class LearningHealth:
+    """Single writer under the pipeline lock. Pollers only read published snapshots."""
+
+    def __init__(self, pipe):
+        self.path = pipe.root / "learning-health.json"
+        self.unsaved = False
+        self.snapshot = None
+        self._reset(pipe)
+        try:
+            if _safe(self.path) and self.path.exists():
+                saved = json.loads(self.path.read_bytes())
+                body = saved["body"]
+                if (en.signer(saved["signature"], DOMAIN, body) != pipe.owner
+                        or body["genesis"] != pipe.space or body["tip"] != pipe.tip):
+                    return
+                periods = [Period(**row) for row in body["completed"]]
+                self.active = Period(**body["active"])
+                self.completed = periods[-HISTORY:]
+                guard = pipe.study_guard
+                if guard and body["limits"] == guard.limits:
+                    self.scores = body["scores"]
+        except ERRORS:
+            # Missing or damaged telemetry cannot invalidate a training workspace.
+            self._reset(pipe)
+
+    def _reset(self, pipe):
+        self.tip = pipe.tip
+        self.completed, self.active, self.scores = [], Period(), None
+        try:
+            self.series = _recent(pipe)
+        except ERRORS:
+            self.series = []
+
+    def _retention(self, pipe):
+        guard = pipe.study_guard
+        if not guard:
+            return None
+        scores = guard.selected_scores(pipe.state)
+        if scores is not None:
+            self.scores = scores
+        checks = []
+        if self.scores:
+            for topic in guard.items:
+                limit = guard.limits[topic]
+                loss = self.scores[topic]
+                checks.append(dict(subject=TITLES.get(topic, "Literature"), baseline=limit,
+                                   loss=loss, passed=loss <= limit + TOLERANCE))
+        return checks
+
+    def _publish(self, pipe, retention):
+        self.snapshot = dict(revision=self.tip, generation=pipe.state["generation"],
+                             loss=pipe.state["loss"], series=self.series, retention=retention,
+                             active=self.active.report(), completed=[p.report() for p in self.completed],
+                             plateau=assessment(self.completed, self.active), unsaved=self.unsaved)
+
+    def select(self, pipe):
+        """Discard timing comparisons across peer adoptions, rollbacks or layer growth."""
+        if self.snapshot and self.tip == pipe.tip:
+            return
+        if self.tip != pipe.tip:
+            self._reset(pipe)
+        self._publish(pipe, self._retention(pipe))
+
+    def record(self, pipe, parent, seconds):
+        """Observe only a fully completed step, after the reading cursor commits."""
+        if not math.isfinite(seconds) or seconds <= 0:
+            return
+        if self.tip != parent:
+            self._reset(pipe)
+            self.series = []
+        if pipe.last["accepted"]:
+            self.scores = None
+            self.series = ((self.series or [pipe.last["before"]]) + [pipe.state["loss"]])[-POINTS:]
+        self.tip = pipe.tip
+        self.active = self.active.add(pipe.last, seconds)
+        if self.active.attempts == WINDOW:
+            self.completed = (self.completed + [self.active])[-HISTORY:]
+            self.active = Period()
+        retention = self._retention(pipe)
+        try:
+            if not _safe(self.path) or not _safe(self.path.with_suffix(".tmp")):
+                raise ValueError("unsafe statistics path")
+            body = dict(genesis=pipe.space, tip=self.tip, active=asdict(self.active),
+                        completed=[asdict(p) for p in self.completed], scores=self.scores,
+                        limits=pipe.study_guard.limits if pipe.study_guard else None)
+            _durable_json(self.path, dict(body=body, signature=en.sign(pipe.key, DOMAIN, body)))
+            self.unsaved = False
+        except ERRORS:
+            self.unsaved = True
+        self._publish(pipe, retention)

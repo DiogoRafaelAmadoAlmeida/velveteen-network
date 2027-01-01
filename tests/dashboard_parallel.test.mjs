@@ -546,6 +546,77 @@ async function sharedLimits(extra = {}) {
   return { api, get, data, choose, submit, posts };
 }
 
+function sampleHealth() {
+  const active = { attempts: 200, accepted: 80, seconds: 900, gain: .0003, per_hour: .0012, per_thousand: .0015 };
+  return { revision: "selected", generation: 152, loss: 3.86, series: [3.88, 3.87, 3.86],
+    retention: [{ subject: "Science", passed: true, loss: 3.16, baseline: 3.18 }],
+    active, completed: [], plateau: { status: "collecting", consecutive: 0, required: 3, threshold: .0005, window: 1000 } };
+}
+
+test("Learning Health renders the selected revision, rates and subject scores without a training action", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  assert.equal(get("#health").hidden, true);
+  const health = data.learning_health = sampleHealth();
+  data.model.revision = health.revision;
+  await api.refresh();
+  assert.equal(get("#health").hidden, false);
+  assert.equal(get("#health-accepted").textContent, "40.0%");
+  assert.equal(get("#health-rate").textContent, "0.001200");
+  assert.equal(get("#health-efficiency").textContent, "0.001500");
+  assert.equal(get("#health-retained").textContent, "1 / 1");
+  assert.match(get("#health-checks").textContent, /Science3.1800003.160000/);
+  assert.match(get("#health-range").textContent, /150–152/);
+  assert.equal(get("#health-chart").hidden, false);
+  assert.equal(get("#health-status").textContent, "Gathering data");
+  assert.match(get("#health-plateau").textContent, /200 of 1,000/);
+  assert.equal(get("#health-progress").value, 200);
+  data.model.revision = "other";
+  await api.refresh();
+  assert.equal(get("#health").hidden, true);
+  data.model.revision = health.revision;
+  await api.refresh();
+  assert.equal(get("#health").hidden, false);
+  api.fetch = async () => jsonReply({}, 503);
+  await api.refresh();
+  assert.equal(get("#health").hidden, true);
+  assert.deepEqual(posts, []);
+});
+
+test("cold start, partial data, stalled training and recovery give distinct guidance", async () => {
+  const { get, data, api, posts } = await sharedLimits();
+  const health = data.learning_health = sampleHealth();
+  data.model.revision = health.revision;
+  const full = { ...health.active, attempts: 1000 };
+  Object.assign(health, { series: [], loss: null, retention: null,
+    active: { accepted: 0, attempts: 0, seconds: 0, per_hour: null, per_thousand: null } });
+  await api.refresh();
+  assert.equal(get("#health-chart").hidden, true);
+  assert.equal(get("#health-loss").textContent, "—");
+  assert.equal(get("#health-hour").textContent, "—");
+  assert.equal(get("#health-retained").textContent, "Off");
+  assert.equal(get("#health-subjects").hidden, true);
+  health.retention = [];
+  health.unsaved = true;
+  health.completed = [full, full, full];
+  Object.assign(health.plateau, { status: "possible_plateau", consecutive: 3 });
+  await api.refresh();
+  assert.equal(get("#health-unsaved").hidden, false);
+  assert.equal(get("#health-retained").textContent, "Pending");
+  assert.equal(get("#health-hour").textContent, "0.001200");
+  assert.equal(get("#health-history").children.length, 3);
+  assert.equal(get("#health-status").textContent, "Possible plateau");
+  assert.match(get("#health-advice").textContent, /controlled trial/);
+  assert.match(get("#health-reason").textContent, /fresh examples/);
+  health.plateau.status = "recovering";
+  await api.refresh();
+  assert.match(get("#health-advice").textContent, /current size/);
+  health.retention = [{ subject: "Science", baseline: 3.18, loss: 3.19, passed: false }];
+  await api.refresh();
+  assert.equal(get("#health-retained").textContent, "0 / 1");
+  assert.match(get("#health-advice").textContent, /retention first/);
+  assert.deepEqual(posts, []);
+});
+
 test("the optional subject mix requires Train and books alone retain the original consent", async () => {
   const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
   const consent = html.split('<dialog id="consent"')[1].split("</dialog>")[0];
