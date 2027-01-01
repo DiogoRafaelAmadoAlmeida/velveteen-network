@@ -67,7 +67,13 @@ Updated readers ask each worker to stage new blocks in temporary storage during 
 
 ### Learning Health
 
-In v0.1.12-alpha, expand **Learning Health** above chat. The panel explains each measurement and shows how to interpret it.
+Expand **Learning Health** above chat. The panel explains each measurement and shows how to interpret it.
+
+**Network progress in the development build.** The verified count follows the selected model, including its history before the upgrade. Each upgraded reader signs cumulative totals for attempts, acceptances, seconds of active training and improvement on the fixed test. Compatible peers save and relay these reports through Holochain. A computer can go offline without removing its contribution from the display. Repeated reports from the same reader count once. Older versions can contribute verified updates but do not report attempts or time. Previously private measurements stay on the original computer.
+
+The network rates divide reported improvement by attempts or by the sum of active reader hours. Two readers training for an hour each contribute two hours. Rejected attempts contribute time and zero gain. Reports can include work on competing branches, and a reader can misreport its results. Use the loss chart to judge progress on the model you have. The report covers up to 32 readers known here. Reports can differ while computers are catching up. Retention uses this computer’s own baseline. Local measurements alone guide adaptive reading and automatic layer tests.
+
+**Transfers.** A reader with an exact copy of a remote layer can repeat that block’s calculation locally. If the weight hash and returned gradient match, the reader can skip downloading the candidate. Otherwise it fetches the candidate for the usual full checks. Two development builds can send only the compressed difference from a shared file, reconstruct the full weights and verify their hash. Older peers keep using ordinary complete files. This trades some CPU time for lower bandwidth usage. Performance depends on placement, CPU compatibility and connection speed.
 
 - **Evaluation loss** shows up to 30 changes in the selected model’s signed history, including updates from peers. Lower loss means better predictions on the same fixed evaluation text. The graph adjusts its scale to the values shown. Use the numerical difference to judge the size of a change.
 - **Learning efficiency** counts the attempts this computer completed and the percentage accepted. It divides the total drop in evaluation loss by the number of attempts or by active training time. Rejected attempts cost time and contribute zero gain. The timer includes training and scoring, and excludes downloads, pauses and time between steps. Rates per 1,000 attempts and per hour can fluctuate widely early in a period.
@@ -76,7 +82,7 @@ In v0.1.12-alpha, expand **Learning Health** above chat. The panel explains each
 
 **Reading the recommendation.** Parameters are the numbers updated during training. Adding a layer increases the number of parameters and the work per step. A low acceptance rate alone tells you little about the value of the updates. Compare the actual loss drop with the period goal. A promising estimate per 1,000 attempts can change before the period ends. **Target reached** means the actual drop has already met the goal. The progress bar counts attempts. A higher drop per active hour means faster progress on this test.
 
-Each subject shows **Lower** for a visible improvement, **Stable** for a matching result or a small increase within tolerance, and **Review** when the current loss exceeds the allowed increase. Review a flagged subject first. Expand **Compare periods and see how automatic layer tests work** for the current sample and up to eight completed periods. Rates start with the first measured attempt and resume across restarts at the same revision. Adopting another model or changing layers starts a fresh comparison.
+Each subject shows **Lower** for a visible improvement, **Stable** for a matching result or a small increase within tolerance, and **Review** when the current loss exceeds the allowed increase. Review a flagged subject first. Expand **Compare periods and see how automatic layer tests work** for the current sample and up to eight completed periods. In the development build, these local periods survive restarts and verified peer updates along the same branch. Switching branches or changing layers starts a fresh local comparison. Network activity totals continue across both changes.
 
 ### Adaptive reading
 

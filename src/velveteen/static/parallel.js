@@ -400,6 +400,28 @@ function adaptiveReading(data) {
   $("adaptive-modes").replaceChildren(...Object.keys(labels).filter(k => modes[k]).map(k => row(labels[k], modes[k])));
   $("adaptive-sources").replaceChildren(...sources.map(source => row(source.name, source)));
 }
+function networkHealth(network, generation) {
+  write("health-updates", healthCount(generation));
+  show("health-network", Boolean(network));
+  if (!network) return;
+  const { attempts, accepted, readers, seconds, legacy, limited } = network;
+  write("network-updates", healthCount(generation) + (generation === 1 ? " verified update" : " verified updates"));
+  write("network-sample", attempts ? "Saved reports from " + healthCount(readers) +
+    (readers === 1 ? " reader" : " readers") + ", including any now offline." :
+    "Waiting for the first report from an upgraded reader.");
+  show("network-rates", attempts > 0);
+  write("network-accepted", healthCount(accepted) + " / " + healthCount(attempts));
+  write("network-time", seconds < 60 ? seconds.toFixed(1) + " s" :
+    seconds < 3600 ? (seconds / 60).toFixed(1) + " min" : (seconds / 3600).toFixed(2) + " h");
+  write("network-efficiency", healthNumber(network.per_thousand));
+  write("network-rate", healthNumber(network.per_hour));
+  const notes = [];
+  if (legacy) notes.push(healthCount(legacy) + (legacy === 1 ? " connected computer does" :
+    " connected computers do") + " not report activity. Verified updates still count.");
+  if (limited) notes.push("Only a subset of reader reports fits on this computer.");
+  show("network-coverage", notes.length > 0);
+  write("network-coverage", notes.join(" "));
+}
 let lastHealth = "";
 function learningHealth(data, model) {
   const available = data && data.revision === model.revision && data.generation === model.generation;
@@ -410,7 +432,8 @@ function learningHealth(data, model) {
   const { active, completed, retention } = data;
   const sample = active.attempts ? active : completed.at(-1) || active;
   const { accepted, attempts, seconds, per_hour, per_thousand } = sample;
-  show("health-unsaved", data.unsaved);
+  show("health-unsaved", data.unsaved || Boolean(data.network?.unsaved));
+  networkHealth(data.network, data.generation);
   write("health-accepted", attempts ? (100 * accepted / attempts).toFixed(1) + "%" : "—");
   write("health-hour", healthNumber(per_hour));
   write("health-rate", healthNumber(per_hour));

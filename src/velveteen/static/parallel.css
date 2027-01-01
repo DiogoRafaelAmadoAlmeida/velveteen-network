@@ -97,6 +97,12 @@ details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px
 #health-subjects tr.review td:last-child { color: #873e19 }
 .health-advice { background: #f5f4fd; padding: 15px 18px; border-radius: 12px }
 .health-advice h3 span { display: inline-block; margin-left: 6px }
+#health-network { padding: 4px 0 20px }
+#health-network h3 span { display: inline-block; margin-left: 5px }
+.network-rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr)); gap: 12px; margin: 14px 0 }
+.network-rates div { padding-left: 12px; border-left: 2px solid #dedaf7 }
+.network-rates dt { color: var(--muted); font-size: 13px }
+.network-rates dd { font-size: 18px; font-weight: 650; margin: 4px 0 0; overflow-wrap: anywhere }
 #layer-trial { margin-top: 12px; padding-top: 10px; border-top: 1px solid #dcd7f0 }
 #layer-trial strong { font-size: 14px }
 #trial-scores { color: #343857; font-weight: 600 }

@@ -9,6 +9,7 @@ import time
 
 from .checkpoint_sync import _durable_json
 from .generations import _id
+from .layer_delta import CODEC
 from .learning_health import LearningHealth
 from .model_parallel import FAULT
 from .parallel_capacity import memory_choices, memory_max_mib, storage_choices, storage_max_gib
@@ -32,6 +33,7 @@ class Pool:
         self._restore_limits()
         self.pipe = SharedPipeline(self.root / "model", identity, worker, seed, evaluation, copies)
         self.pipe.health = LearningHealth(self.pipe)
+        self.totals = self.pipe.health.totals
         self.wire = None
         self.stop, self.cancel = Event(), Event()
         self.job = {"status": "idle"}
@@ -166,8 +168,10 @@ class Pool:
                     or self.worker.disk_budget - self.worker.used < self._smallest_assignment)
 
     def _hello(self):
-        row = dict(genesis=self.pipe.space, tip=self.pipe.tip, budget=self.worker.budget,
+        row = dict(genesis=self.pipe.space, tip=self.pipe.tip, budget=self.worker.budget, layer_codec=CODEC,
                    training=self.worker.training, reader=self.job["status"] == "running")
+        if self.worker.training:
+            row["reader_totals"] = self.totals.export()
         if row["reader"]:
             row["attempts"] = self._attempts
         generation, tip = self._progress
@@ -180,6 +184,14 @@ class Pool:
             now = time.monotonic()
             return {k: row for k, (until, row) in self.online.items() if until > now}
 
+    def _greeting(self, peer):
+        row = self._hello()
+        # Announce support on first contact. Send actual reports only after
+        # compatibility and support have been established in this session.
+        if "reader_totals" in row and not isinstance(peer.get("reader_totals"), list):
+            row["reader_totals"] = []
+        return row
+
     def _remember(self, agent, row):
         if (not _id(agent) or agent == self.pipe.owner or row.get("genesis") != self.pipe.space
                 or not _id(row.get("tip")) or type(row.get("budget")) is not int
@@ -190,6 +202,8 @@ class Pool:
             self.pipe.retain_for_peer()
             with self.directory:
                 self.online[agent] = (time.monotonic() + LEASE_SECONDS, row)
+        if self.worker.training:
+            self.totals.merge(row.get("reader_totals"))
 
     def _touch(self, agent):
         # Successful authenticated work keeps an existing membership alive.
@@ -210,8 +224,14 @@ class Pool:
             used, storage, memory = self.worker.used, self.worker.disk_budget, self.worker.budget
             disk = storage_max_gib(self.worker.root, used)
         model, health = self.model, self.pipe.health.snapshot
+        if health and health["revision"] == model["revision"]:
+            reports = self.totals.report()
+            reports["legacy"] = sum(not isinstance(p.get("reader_totals"), list) for p in peers.values())
+            health = dict(health, network=reports)
+        else:
+            health = None
         return dict(agent=self.pipe.owner, model=model, activity=self.activity,
-                    learning_health=health if health and health["revision"] == model["revision"] else None,
+                    learning_health=health,
                     network_generation=self._progress[0],
                     warning=self.warning or self.network_error, budget=memory,
                     resident=self.worker.current_bytes, storage=used,
@@ -236,7 +256,7 @@ class Pool:
         method = op[7:]
         if method == "status":
             self._remember(agent, meta)
-            return self._hello(), b""
+            return self._greeting(meta), b""
         if agent not in self.members():
             raise ValueError("refresh membership first")
         result = self._serve(agent, method, meta, data)
@@ -306,7 +326,8 @@ class Pool:
                     prior = self.online.get(agent)
                 try:
                     timeout = PROBE_SECONDS if agent in known else 4
-                    row, _ = self.wire.call(agent, "shared/status", self._hello(), timeout=timeout)
+                    row, _ = self.wire.call(agent, "shared/status", self._greeting(known.get(agent, {})),
+                                            timeout=timeout)
                     self._remember(agent, row)
                 except FAULT as exc:
                     with self.directory:

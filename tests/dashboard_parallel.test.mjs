@@ -553,6 +553,29 @@ function sampleHealth() {
     active, completed: [], plateau: { status: "collecting", consecutive: 0, required: 3, threshold: .0005, window: 1000 } };
 }
 
+test("Network activity can update without advancing the selected revision or changing local rates", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  const health = data.learning_health = sampleHealth();
+  data.model.revision = health.revision;
+  health.network = { readers: 2, attempts: 1200, accepted: 500, seconds: 7200, per_hour: .025,
+    per_thousand: .01, legacy: 1, unsaved: false };
+  await api.refresh();
+  assert.equal(get("#health-network").hidden, false);
+  assert.equal(get("#network-updates").textContent, "152 verified updates");
+  assert.match(get("#network-sample").textContent, /2 readers/);
+  assert.equal(get("#network-accepted").textContent, "500 / 1,200");
+  assert.equal(get("#network-time").textContent, "2.00 h");
+  assert.equal(get("#network-rate").textContent, "0.025000");
+  assert.match(get("#network-coverage").textContent, /1 connected computer/);
+  Object.assign(health.network, { legacy: 0, attempts: 1201, unsaved: true });
+  await api.refresh();
+  assert.equal(get("#network-accepted").textContent, "500 / 1,201");
+  assert.equal(get("#network-coverage").hidden, true);
+  assert.equal(get("#health-accepted").textContent, "40.0%");
+  assert.equal(get("#health-unsaved").hidden, false);
+  assert.deepEqual(posts, []);
+});
+
 test("Learning Health renders the selected revision, rates and subject scores without a training action", async () => {
   const { get, api, data, posts } = await sharedLimits();
   assert.equal(get("#health").hidden, true);

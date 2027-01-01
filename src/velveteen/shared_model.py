@@ -12,12 +12,13 @@ import torch
 from torch.nn import functional as F
 
 from . import enrollment as en
+from . import layer_delta
 from .checkpoint_sync import _durable_json, _sync_directory
 from .generations import _id
 from .model_parallel import FAULT, Pipeline, placement
 from .parallel_layers import CheckpointSource, Stage, shared_identity_block, stages
 from .parallel_learning import _holdout, _prepared, _tokens
-from .parallel_worker import MIB, checked_config, content
+from .parallel_worker import MIB, backward_block, checked_config, content
 from .shared_history import Journal, rank, LOSS_TOLERANCE
 from .study_guard import StudyGuard
 from .tokenizer import ByteBPETokenizer
@@ -86,6 +87,17 @@ class SharedPipeline(Pipeline):
     def _event(self, tip):
         return self.journal.read(tip)
 
+    def _base_bytes(self, digest, limit):
+        # Only immutable, hash-checked files in this model's namespace. A
+        # caller's temporary training attempt can never be used as a base.
+        try:
+            path = self.worker._path(self.space, digest)
+            if path.stat().st_size <= limit:
+                return self.worker.read(self.space, digest)
+        except (OSError, ValueError):
+            pass
+        return None
+
     def serve(self, agent, op, meta, payload, *, reading_length=None):
         if reading_length is not None and (agent != self.owner or op not in ("forward", "backward")):
             raise ValueError("extended reading requires local training")
@@ -103,6 +115,20 @@ class SharedPipeline(Pipeline):
                 if not _id(meta[field]):
                     raise ValueError("invalid learner step")
                 meta = {**meta, field: en.digest([agent, meta[field]])}
+        if op in ("put", "backup") and "delta_from" in meta:
+            base = self._base_bytes(meta["delta_from"], layer_delta.MAX_BASE)
+            if base is None:
+                return {"need_full": True}, b""
+            payload = layer_delta.restore(base, payload, meta["digest"])
+        if op == "read" and "prefer_delta" in meta:
+            # Authorize and resolve the exact trial or durable file first.
+            ack, raw = self.worker.handle(self.space, op, meta, payload)
+            base = self._base_bytes(meta["prefer_delta"], layer_delta.MAX_BASE)
+            if base is not None:
+                packed = layer_delta.pack(base, raw)
+                if packed is not None:
+                    return dict(ack, delta_from=meta["prefer_delta"]), packed
+            return ack, raw
         if op == "stored":
             # Hash the disk file without loading it into the resident weight cache.
             digest = meta["digest"]
@@ -133,6 +159,24 @@ class SharedPipeline(Pipeline):
             return self.serve(agent, op, meta, payload)
         if self.wire is None or agent not in self.capacities:
             raise ValueError("holder unavailable")
+        if (op in ("read", "put", "backup") and self.capacities[agent].get("layer_codec") == layer_delta.CODEC
+                and 0 <= meta["index"] < len(self.state["digests"])):
+            previous = self.state["digests"][meta["index"]]
+            if previous != meta["digest"]:
+                base = self._base_bytes(previous, layer_delta.MAX_BASE)
+                if base is not None and op == "read":
+                    ack, raw = self.wire.call(agent, op, dict(meta, prefer_delta=previous), payload)
+                    if "delta_from" in ack:
+                        if ack["delta_from"] != previous:
+                            raise ValueError("wrong layer delta base")
+                        raw = layer_delta.restore(base, raw, meta["digest"])
+                    return ack, raw
+                if base is not None:
+                    packed = layer_delta.pack(base, payload)
+                    if packed is not None:
+                        ack, data = self.wire.call(agent, op, dict(meta, delta_from=previous), packed)
+                        if ack.get("need_full") is not True:
+                            return ack, data
         return self.wire.call(agent, op, meta, payload)
 
     @contextmanager
@@ -141,11 +185,39 @@ class SharedPipeline(Pipeline):
         # immutable bytes. Never put unselected candidates into durable storage.
         with self.lock:
             self._transfers = {}
+            self._inputs = {}
             self._remaining = min(16 * MIB, self.worker.budget // 4)
             try:
                 yield
             finally:
                 self._transfers = None
+                self._inputs = None
+
+    def _compute(self, host, operation, meta, payload, compute):
+        ack, output = super()._compute(host, operation, meta, payload, compute)
+        if host == self.owner or self._transfers is None or not meta.get("step"):
+            return ack, output
+        key = host, meta["step"], meta["index"], meta["digest"]
+        if operation == "forward" and len(payload) <= self._remaining:
+            self._inputs[key] = payload
+            self._remaining -= len(payload)
+        elif operation == "backward" and key in self._inputs:
+            saved = self._inputs.pop(key)
+            self._remaining += len(saved)
+            # The exam may already have fetched a parent assigned entirely
+            # to other hosts. Prefer those verified bytes to a disk replica.
+            # Always use the worker's actual gradient for the next block.
+            if ack.get("staged") is True and ack.get("parent") == meta["digest"]:
+                base = self._transfers.get(meta["digest"]) or self._base_bytes(meta["digest"], self._remaining)
+                if base is not None and len(base) <= self._remaining:
+                    try:
+                        layer = Stage(compute, meta["index"], base)
+                        raw, upstream = backward_block(layer, saved, payload, meta["lr"], compute)
+                        if content(raw) == ack["digest"] and upstream == output:
+                            self._remember_bytes(ack["digest"], raw)
+                    except FAULT:
+                        pass
+        return ack, output
 
     def _remember_bytes(self, digest, raw):
         if self._transfers is not None and len(raw) <= self._remaining and digest not in self._transfers:
@@ -269,6 +341,9 @@ class SharedPipeline(Pipeline):
                 self._publication = (candidate, fresh)
             return
         super()._publish_weights(candidate, trial, staged, head)
+        # If the tied ends are placed remotely, we already hold the exact
+        # bytes for a local backup. Avoid requesting them back from the peer.
+        self._remember_bytes(candidate["digests"][0], head)
 
     def _eligible(self, parent):
         if not self._receipt.exists():

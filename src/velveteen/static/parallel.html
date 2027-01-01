@@ -64,8 +64,9 @@
         </span>
         <span id="health-status" class="count">Gathering data</span>
         <span class="health-headline">
-          <span>Accepted <strong id="health-accepted">—</strong></span>
-          <span>Loss drop / hour <strong id="health-hour">—</strong></span>
+          <span>Updates <strong id="health-updates">—</strong></span>
+          <span>Accepted here <strong id="health-accepted">—</strong></span>
+          <span>Gain / hour here <strong id="health-hour">—</strong></span>
           <span>Retention <strong id="health-retained">—</strong></span>
         </span>
         <svg class="health-chevron" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
@@ -73,6 +74,18 @@
         </svg>
       </summary>
       <p class="health-alert" id="health-unsaved" hidden>These measurements are in memory. Velveteen couldn’t save them for the next launch.</p>
+      <section id="health-network" hidden>
+        <h3>Network progress <span id="network-updates"></span></h3>
+        <p id="network-sample"></p>
+        <dl class="network-rates" id="network-rates">
+          <div><dt>Accepted attempts</dt><dd id="network-accepted"></dd></div>
+          <div><dt>Active reader time</dt><dd id="network-time"></dd></div>
+          <div><dt>Loss drop / 1,000 attempts</dt><dd id="network-efficiency"></dd></div>
+          <div><dt>Loss drop / reader hour</dt><dd id="network-rate"></dd></div>
+        </dl>
+        <p class="fine" id="network-coverage"></p>
+        <p class="fine">The update count and loss chart follow this model’s signed history. Readers report their own totals since upgrading, including work on other branches. Time adds up across computers, even when they train simultaneously. Higher loss reduction means faster progress on the test.</p>
+      </section>
       <div class="health-advice">
         <h3>Model expansion <span id="health-advice"></span></h3>
         <p id="health-reason"></p>
@@ -100,7 +113,7 @@
             </svg>
           </div>
           <p id="health-range" class="fine"></p>
-          <h3>Learning efficiency</h3>
+          <h3>Learning efficiency on this computer</h3>
           <p id="health-sample"></p>
           <p class="fine">Accepted updates passed the learning checks. Even a few accepted updates can help if they lower loss enough.</p>
           <dl class="usage health-rates">
@@ -122,7 +135,7 @@
             <thead><tr><th scope="col">Subject</th><th scope="col">Baseline</th><th scope="col">Current</th><th scope="col">Result</th></tr></thead>
             <tbody id="health-checks"></tbody>
           </table>
-          <h3 class="health-watch">Plateau watch</h3>
+          <h3 class="health-watch">Plateau watch on this computer</h3>
           <p id="health-rule"></p>
           <p id="health-plateau"></p>
           <progress id="health-progress" aria-label="Attempts in this period" value="0" max="1000"></progress>
@@ -141,7 +154,7 @@
           <thead><tr><th scope="col">Book or subject</th><th scope="col">Accepted</th><th scope="col">Loss drop</th><th scope="col">Per hour</th></tr></thead>
           <tbody id="adaptive-sources"></tbody>
         </table>
-        <p class="fine">Higher loss reduction per active hour means faster progress on the fixed test. Short samples can be misleading. These figures cover recent books and subjects since adaptive reading began here or the model changed through growth or synchronization.</p>
+        <p class="fine">Higher loss reduction per active hour means faster progress on the fixed test. Short samples can be misleading. These figures cover recent books and subjects on this computer since adaptive reading began, the model grew or the selected branch changed.</p>
       </details>
       <details class="health-history">
         <summary>Compare periods and see how automatic layer tests work</summary>
@@ -153,7 +166,7 @@
           <thead><tr><th scope="col">Period</th><th scope="col">Accepted</th><th scope="col">Loss drop</th><th scope="col">Per hour</th></tr></thead>
           <tbody id="health-history"></tbody>
         </table>
-        <p>Timing starts with this feature and resumes across restarts. Adopting another revision from a peer or changing layers starts a new comparison. The chart follows the selected model’s signed history, including peer updates.</p>
+        <p>Local periods continue across restarts and peer updates on the same branch. Switching branches or changing layers starts a new local comparison. Network totals survive both changes. Only local periods can trigger a layer test.</p>
         <p>A plateau has several possible causes. These tests can miss changes in skills they don’t cover. A brief trial cannot guarantee long-term gains. Computers joining the network can still trigger separate growth.</p>
       </details>
     </details>
@@ -259,7 +272,7 @@
       </aside>
     </div>
     <footer class="row">
-      <span id="activity" role="status"></span><span id="version">v0.1.12-alpha</span>
+      <span id="activity" role="status"></span><span><span id="version">v0.1.12-alpha</span> · development</span>
     </footer>
   </main>
   <dialog id="consent" aria-labelledby="question" aria-describedby="detail">
@@ -269,6 +282,7 @@
         <p>This computer will repeatedly download eligible public books from Project Gutenberg and use them to train the shared model. The mirror at gutenberg.pglaf.org can see your IP address, which books you request and when.</p>
         <p>Velveteen works through each book in short passages and reviews reserved text separately. It may download previously sampled books again. Only updates that improve the score on a separate test advance the generation.</p>
         <p>The catalog marks books as public domain in the U.S. Check your local rights before downloading. Participants exchange weights, activations and gradients through Holochain. These can reveal training text. Chat is excluded from training.</p>
+        <p>Learning Health shares signed totals for attempts, accepted updates, test improvement and active time. Other readers can save and relay those totals, including after you disconnect. Your detailed reading statistics stay here.</p>
         <p>When you train alone, Velveteen automatically removes superseded solo weights after verifying the new model. You can’t restore those versions from the signed history alone.</p>
         <p>After sustained slow progress, Velveteen can automatically test and add an extra layer. A successful expansion increases memory and computation per step. See Learning Health for the checks.</p>
         <p>Adaptive reading can use earlier text as context and revisit selected public training passages. Only the first pass advances your reading position. Reviews and retries face the same checks.</p>

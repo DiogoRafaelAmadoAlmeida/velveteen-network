@@ -9,6 +9,7 @@ from pathlib import Path
 from . import enrollment as en
 from .adaptive_reading import ReadingPlan
 from .checkpoint_sync import _durable_json
+from .reader_totals import ReaderTotals
 from .study_guard import TOLERANCE
 from .study_material import TITLES
 
@@ -67,15 +68,30 @@ def _recent(pipe):
     # once on startup or adoption. A generation is not a unit of elapsed time.
     body = pipe.state
     series = []
-    while body["action"] == "train":
-        series.append(body["loss"])
-        if len(series) == POINTS:
-            break
-        if body["generation"] == 1:
-            series.append(body["evidence"]["before"])
-            break
+    while body["generation"]:
+        # A growth record preserves predictions and does not advance generation.
+        if body["action"] == "train":
+            series.append(body["loss"])
+            if len(series) == POINTS:
+                break
+            if body["generation"] == 1:
+                series.append(body["evidence"]["before"])
+                break
         body = pipe.journal.read(body["previous"])
     return series[::-1]
+
+
+def _continues(pipe, tip):
+    """Only a verified train-only suffix can keep a local timing comparison."""
+    body = pipe.state
+    if body["action"] != "train":
+        return False
+    if body["previous"] == tip:
+        return True
+    generation = pipe.journal.read(tip)["generation"]
+    while body["action"] == "train" and body["generation"] > generation + 1:
+        body = pipe.journal.read(body["previous"])
+    return body["action"] == "train" and body["previous"] == tip
 
 
 def _safe(path: Path):
@@ -88,6 +104,7 @@ class LearningHealth:
 
     def __init__(self, pipe):
         self.path = pipe.root / "learning-health.json"
+        self.totals = ReaderTotals(pipe)
         self.unsaved = False
         self.snapshot = None
         self._reset(pipe)
@@ -96,7 +113,8 @@ class LearningHealth:
                 saved = json.loads(self.path.read_bytes())
                 body = saved["body"]
                 if (en.signer(saved["signature"], DOMAIN, body) != pipe.owner
-                        or body["genesis"] != pipe.space or body["tip"] != pipe.tip):
+                        or body["genesis"] != pipe.space
+                        or body["tip"] != pipe.tip and not _continues(pipe, body["tip"])):
                     return
                 periods = [Period(**row) for row in body["completed"]]
                 self.active = Period(**body["active"])
@@ -106,7 +124,7 @@ class LearningHealth:
                 if self.trial and self.trial["status"] == "testing":
                     self.trial = dict(self.trial, status="interrupted", remaining=0)
                 guard = pipe.study_guard
-                if guard and body["limits"] == guard.limits:
+                if guard and body["tip"] == pipe.tip and body["limits"] == guard.limits:
                     self.scores = body["scores"]
         except ERRORS:
             # Missing or damaged telemetry cannot invalidate a training workspace.
@@ -129,6 +147,14 @@ class LearningHealth:
         scores = guard.selected_scores(pipe.state)
         if scores is not None:
             self.scores = scores
+        elif self.scores is None and pipe.ready:
+            # Growth and interrupted upgrades can leave the prior measurements
+            # bound to an older digest list. Never display them for new weights.
+            try:
+                if all(pipe.worker._path(pipe.space, h).is_file() for h in pipe.state["digests"]):
+                    self.scores = guard.measure(pipe, pipe.state)
+            except ERRORS:
+                pass  # Leave retention pending until the next successful check.
         checks = []
         if self.scores:
             for topic in guard.items:
@@ -159,11 +185,20 @@ class LearningHealth:
         self._save(pipe)
 
     def select(self, pipe):
-        """Discard timing comparisons across peer adoptions, rollbacks or layer growth."""
+        """A peer can extend our branch without completing an attempt on this reader."""
         if self.snapshot and self.tip == pipe.tip:
             return
         if self.tip != pipe.tip:
-            self._reset(pipe)
+            try:
+                if _continues(pipe, self.tip):
+                    self.series = _recent(pipe)
+                    self.tip, self.scores = pipe.tip, None
+                else:
+                    self._reset(pipe)
+            except ERRORS:
+                self._reset(pipe)
+            self._save(pipe)
+            return
         self._publish(pipe, self._retention(pipe))
 
     def record(self, pipe, parent, seconds, *, reading=None):
@@ -179,6 +214,7 @@ class LearningHealth:
             self.scores = None
             self.series = ((self.series or [pipe.last["before"]]) + [pipe.state["loss"]])[-POINTS:]
         self.tip = pipe.tip
+        self.totals.record(pipe, pipe.last, seconds)
         self.active = self.active.add(pipe.last, seconds)
         if self.active.attempts == WINDOW:
             self.completed = (self.completed + [self.active])[-HISTORY:]

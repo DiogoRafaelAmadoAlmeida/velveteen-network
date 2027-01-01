@@ -139,6 +139,15 @@ def updated(stage, lr):
     return stage.dump()
 
 
+def backward_block(candidate, saved, incoming, lr, compute, reading_length=None):
+    """Recompute one disposable block from its original, serialized boundary tensors."""
+    x = decode(saved, compute).requires_grad_()
+    gradient = decode(incoming, compute, x.shape)
+    output = candidate(x) if reading_length is None else candidate(x, reading_length=reading_length)
+    output.backward(gradient)
+    return updated(candidate, lr), encode(x.grad)
+
+
 class Worker:
     """A participant's own bounded weight cache, immutable disk store and short-lived inputs.
 
@@ -403,16 +412,11 @@ class Worker:
             if op != "backward" or not step or key not in self.tapes:
                 raise ValueError("no matching forward pass")
             _, saved = self.tapes.pop(key)
-            x = decode(saved, compute).requires_grad_()
-            gradient = decode(data, compute, x.shape)
             # Recompute this block to avoid keeping every intermediate activation alive.
-            candidate = deepcopy(layer)
-            output = candidate(x) if reading_length is None else candidate(x, reading_length=reading_length)
-            output.backward(gradient)
-            data = updated(candidate, meta["lr"])
+            data, upstream = backward_block(deepcopy(layer), saved, data, meta["lr"], compute, reading_length)
             if meta.get("stage") is True:
                 new = self._stage(agent, step, index, data)
-                return dict(digest=new, parent=digest, staged=True), encode(x.grad)
+                return dict(digest=new, parent=digest, staged=True), upstream
             # An older learner cannot promote scratch files before signing.
             new = self._store(agent, data)
-            return dict(digest=new, parent=digest), encode(x.grad)
+            return dict(digest=new, parent=digest), upstream
