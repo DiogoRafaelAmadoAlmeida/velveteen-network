@@ -579,6 +579,77 @@ function sampleHealth() {
     active, completed: [], plateau: { status: "collecting", consecutive: 0, required: 3, threshold: .0005, window: 1000 } };
 }
 
+test("Network retention tracks changing peer limits independently of this computer’s scores", async () => {
+  const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
+  assert.match(html, /Network retention <span id="retention-status"/);
+  assert.match(html, /signed model revision.*names of subjects.*Subject scores and limits stay here/);
+  const { get, api, data, posts } = await sharedLimits({ peers: 3, synced: false, catching_up: 1 });
+  const health = data.learning_health = sampleHealth();
+  data.model.revision = health.revision;
+  await api.refresh();
+  assert.equal(get("#network-retention").hidden, true);
+  const limits = data.network_retention = { state: "waiting", revision: 135, peers: 1, estimated: false, subjects: [] };
+  await api.refresh();
+  assert.equal(get("#network-retention").hidden, false);
+  assert.match(get("#retention-detail").textContent, /unavailable for 1 other computer at generation 135/);
+  Object.assign(limits, { state: "recovering", estimated: true, pending: 1, subjects: ["Mathematics", "Science"] });
+  await api.refresh();
+  assert.match(get("#retention-detail").textContent, /lower loss in Mathematics and Science/);
+  assert.match(get("#retention-note").textContent, /Estimated limits.*generation 135.*independently/);
+  assert.match(get("#retention-note").textContent, /pending for 1 additional computer\./);
+  assert.equal(get("#health-retained").textContent, "1 / 1");
+  assert.equal(get("#health-checks").textContent, "Science3.1800003.160000Lower");
+  Object.assign(limits, { state: "protected", peers: 2, pending: 0, estimated: false, revision: 0, subjects: [] });
+  await api.refresh();
+  assert.match(get("#retention-detail").textContent, /meets the shared subject limits/);
+  assert.match(get("#retention-note").textContent, /Confirmed limits for 2 other computers.*generation 0/);
+  assert.doesNotMatch(get("#retention-note").textContent, /pending/);
+  assert.doesNotMatch(get("#retention-detail").textContent, /Mathematics/);
+  data.network_retention = null;
+  await api.refresh();
+  assert.equal(get("#network-retention").hidden, true);
+  assert.deepEqual(posts, []);
+});
+
+test("A reported refusal without measured limits can guide practice only", async () => {
+  const { get, api, data, posts } = await sharedLimits({ peers: 4, synced: false, catching_up: 3 });
+  const health = data.learning_health = sampleHealth();
+  data.model.revision = health.revision;
+  data.network_retention = { state: "guidance", peers: 3, revision: 135, subjects: ["Science"] };
+  await api.refresh();
+  assert.equal(get("#network-retention").hidden, false);
+  assert.equal(get("#retention-status").textContent, "Optional practice");
+  assert.match(get("#retention-detail").textContent, /mixed study enabled.*Science extra practice/);
+  assert.match(get("#retention-note").textContent, /No verified network limits.*3 other computers.*Local checks always apply/);
+  data.network_retention = { state: "protected", peers: 1, revision: 138, subjects: [], pending: 2, estimated: false };
+  await api.refresh();
+  assert.match(get("#retention-note").textContent, /Confirmed limits for 1 other computer.*pending for 2 additional computers/);
+  assert.deepEqual(posts, []);
+});
+
+test("A locally declined update explains failed checks without attributing them to the selected weights", async () => {
+  const { get, api, data, posts } = await sharedLimits({ peers: 2, synced: false, network_generation: 10350 });
+  const health = data.learning_health = sampleHealth();
+  data.model.revision = health.revision;
+  data.network_retention = { state: "declined", revision: 10350, peers: 1, estimated: false, subjects: ["Science"] };
+  await api.refresh();
+  assert.match(get("#retention-status").textContent, /declined here/);
+  assert.match(get("#retention-detail").textContent, /generation 10,350 failed local checks in Science/);
+  assert.match(get("#retention-note").textContent, /later updates automatically/);
+  assert.match(get("#generation-note").textContent, /Network retention in Learning Health/);
+  assert.match(get("#route").textContent, /last verified model/);
+  assert.equal(get("#health-retained").textContent, "1 / 1");
+  data.network_retention.subjects = [];
+  await api.refresh();
+  assert.match(get("#retention-detail").textContent, /failed a local learning check/);
+  assert.doesNotMatch(get("#retention-detail").textContent, /Science/);
+  delete data.network_retention;
+  await api.refresh();
+  assert.equal(get("#network-retention").hidden, true);
+  assert.doesNotMatch(get("#generation-note").textContent, /declined/);
+  assert.deepEqual(posts, []);
+});
+
 test("Network activity can update without advancing the selected revision or changing local rates", async () => {
   const { get, api, data, posts } = await sharedLimits();
   const health = data.learning_health = sampleHealth();

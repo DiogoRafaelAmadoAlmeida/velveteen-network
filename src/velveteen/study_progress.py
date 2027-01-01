@@ -60,7 +60,16 @@ class StudyProgress:
 
     @property
     def due(self):
-        return not self.turn or self.books._value("rounds") != self.last_book
+        # A book already gets every other fresh window in mixed mode. Only
+        # give it an extra window when literature alone needs attention.
+        completed = self.books._value("rounds") - self.last_book
+        if self.turn % 2 and self._recovery == ("literature",):
+            return completed >= 2
+        return not self.turn or completed != 0
+
+    @property
+    def _recovery(self):
+        return getattr(getattr(self.pipe, "study_guard", None), "recovery_topics", ())
 
     def _bind(self, material):
         return en.digest([self.binding, material.data.manifest["dataset_id"]])
@@ -70,7 +79,17 @@ class StudyProgress:
         return int(en.digest([self.binding, topic])[7:15], 16) % unit(topic, 0).count
 
     def next(self):
-        topic = SUBJECTS[self.turn % len(SUBJECTS)]
+        cycle, index = divmod(self.turn, len(SUBJECTS))
+        priority = [t for t in self._recovery if t in SUBJECTS]
+        # Alternate which half of the rotation can be redirected. Each
+        # subject keeps a guaranteed ordinary turn every two cycles, even
+        # if the network view changes or this reader restarts.
+        topic = SUBJECTS[index]
+        if priority and (cycle + index) % 2 == 0:
+            topic = priority[(self.turn // 2) % len(priority)]
+        return self._lesson(topic)
+
+    def _lesson(self, topic):
         row = self.db.execute("""SELECT unit,binding,position,accepted_here,rate,streak,attempts,accepted
                                  FROM study_position WHERE subject=?""", (topic,)).fetchone()
         if row:
@@ -96,9 +115,11 @@ class StudyProgress:
         return Lesson(topic, page, min(rate, self.ceiling), streak, attempts, accepted, tokens), data
 
     def _recover(self, topic, parent, dataset, start, rate, rounds):
-        lesson, data = self.next()
-        if (topic != lesson.topic or dataset != data.manifest["dataset_id"]
-                or start != lesson.window(self.context)[0]):
+        # Reconstruct the intended lesson, independent of today's peer hints.
+        if topic not in SUBJECTS:
+            raise ValueError("invalid pending study subject")
+        lesson, data = self._lesson(topic)
+        if dataset != data.manifest["dataset_id"] or start != lesson.window(self.context)[0]:
             raise ValueError("unresolved study attempt differs from the saved lesson")
         tip = self.pipe.tip
         while tip and tip != parent:

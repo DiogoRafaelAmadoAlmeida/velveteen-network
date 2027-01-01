@@ -39,6 +39,10 @@ class StudyGuard:
         guard = cls()
         guard.cached = None
         guard.checked = None
+        guard.baseline_tip = None
+        guard.failed = {}
+        guard.network_limits = {}
+        guard.recovery_topics = ()
         # A connected peer can advertise the same previously measured
         # revision on every heartbeat. Only cache completed refusals.
         guard.declined = deque(maxlen=32)
@@ -81,6 +85,7 @@ class StudyGuard:
             _check(cancel)
             body = dict(binding=binding, tip=pipe.tip, limits=guard.limits)
             _durable_json(path, dict(body=body, signature=en.sign(pipe.key, DOMAIN, body)))
+        guard.baseline_tip = body["tip"]
         return guard
 
     @torch.no_grad()
@@ -122,12 +127,35 @@ class StudyGuard:
 
     def accepts(self, pipe, candidate, topic=None, cancel=None):
         proposed = self.measure(pipe, candidate, cancel)
-        if any(proposed[k] > bound + TOLERANCE for k, bound in self.limits.items()):
+        failures = self.excess(proposed, self.limits)
+        if failures:
+            if "_trial" not in candidate:
+                # Only expose names for the exact rejected candidate. The signed
+                # local limits and numeric results never leave this computer.
+                self.failed = {tuple(candidate["digests"]): tuple(failures)}
             return False
         if topic is not None and proposed[topic] >= self.measure(pipe, pipe.state, cancel)[topic]:
             return False
+        # Network objectives only constrain our own training. A peer can never
+        # change our pinned checks or decide whether we adopt someone else's work.
+        if "_trial" in candidate and self.network_limits:
+            current = self.selected_scores(pipe.state) or self.measure(pipe, pipe.state, cancel)
+            if not self.helps_recovery(current, proposed):
+                return False
         self.checked = tuple(candidate["digests"]), proposed
         return True
+
+    @staticmethod
+    def excess(scores, limits):
+        return {k: scores[k] - (v + TOLERANCE) for k, v in limits.items() if scores[k] > v + TOLERANCE}
+
+    def helps_recovery(self, current, proposed):
+        """Close the gap in stages when no single lesson can repair every subject."""
+        before = self.excess(current, self.network_limits)
+        after = self.excess(proposed, self.network_limits)
+        # Never introduce another failure. Already healthy subjects remain
+        # protected even after the lagging computer has rejoined.
+        return not after or (after.keys() <= before.keys() and math.fsum(after.values()) < math.fsum(before.values()))
 
     def selected_scores(self, state):
         """Only report measurements for the exact weights that became current."""

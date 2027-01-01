@@ -13,6 +13,7 @@ from .generations import _id
 from .layer_delta import CODEC
 from .learning_health import LearningHealth
 from .model_parallel import FAULT
+from .network_retention import NetworkRetention
 from .parallel_capacity import memory_choices, memory_max_mib, storage_choices, storage_max_gib
 from .parallel_learning import train
 from .parallel_worker import GIB, MIB, StorageFull, content
@@ -38,6 +39,7 @@ class Pool:
         self.pipe = SharedPipeline(self.root / "model", identity, worker, seed, evaluation, copies)
         self.pipe.health = LearningHealth(self.pipe)
         self.totals = self.pipe.health.totals
+        self.retention = NetworkRetention()
         self.wire = None
         self.stop, self.cancel = Event(), Event()
         self.job = {"status": "idle"}
@@ -90,6 +92,7 @@ class Pool:
         self.model["previous"] = self.pipe.state["previous"]
         self.model["replica_bytes"] = max(0, self.model["replica_bytes"])
         self.pipe.health.select(self.pipe)
+        self.retention.observe(self.pipe.tip)
         self._observe(self.pipe.tip, self.pipe.state)
 
     def _observe(self, tip, body, *, save=True):
@@ -194,6 +197,8 @@ class Pool:
             if self.worker.training and checking and checking[0] == tip:
                 # Advisory only. No subject scores, local errors or book positions.
                 row["catchup_status"] = checking[1]
+        if self.worker.training:
+            self.retention.advertise(self.pipe, row)
         return row
 
     def members(self):
@@ -225,7 +230,8 @@ class Pool:
                 old = self.online.get(agent)
                 if not old or old[0] <= now or self._peer_view(old[1]) != self._peer_view(row):
                     self._lag_window = None
-                self.online[agent] = (now + LEASE_SECONDS, row)
+                previous = old[1] if old and old[0] > now else None
+                self.online[agent] = (now + LEASE_SECONDS, self.retention.remember(row, previous))
         if self.worker.training:
             self.totals.merge(row.get("reader_totals"))
 
@@ -275,6 +281,7 @@ class Pool:
         else:
             health = None
         return dict(agent=self.pipe.owner, model=model, activity=self.activity,
+                    network_retention=self.retention.status,
                     learning_health=health,
                     reader_activity=dict(attempts=self._attempts, peer_blocks=self._peer_blocks, peers=activity),
                     network_generation=self._progress[0],
@@ -534,6 +541,14 @@ class Pool:
             if not before_lesson or not pipe.ready:
                 pipe.rebalance()
         self._snapshot()
+        # Neither an unverified hint nor an unrelated branch can steer study.
+        eligible = not (unresolved or declined) and (not waiting or self._lag_view)
+        self.retention.update(pipe, current if eligible else {}, self._verified_heads)
+        if declined:
+            for _, tip, body in sorted(candidates):
+                if (pipe.tip, tip) in pipe.study_guard.declined:
+                    self.retention.refusal(pipe, tip, body)
+                    break
         if not self._lag_view:
             with self.directory:
                 self._lag_window = None

@@ -28,6 +28,8 @@ Upgrade all participating computers and keep each existing workspace. After join
 
 **Online · Catch-up** means computers on the current revision can continue training while a peer on an earlier verified revision checks the new model. The peer stays visible and rejoins after selecting the same weights. See [asynchronous catch-up](MODEL_PARALLEL.md#asynchronous-catch-up) for the safety checks and limitations.
 
+The development build adds [Network retention](MODEL_PARALLEL.md#network-retention-in-the-development-build) to Learning Health. When another computer declines an update, the reader can prioritize subjects that need practice while preserving each computer's independent checks. Keep the existing workspace on every computer.
+
 See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted) for an example.
 
 ### Train on public books

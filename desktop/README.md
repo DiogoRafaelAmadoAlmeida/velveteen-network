@@ -1,5 +1,7 @@
 # Velveteen Network desktop alpha
 
+The current source build includes [Network retention](../MODEL_PARALLEL.md#network-retention-in-the-development-build). The published v0.1.14-alpha installers still use the original catch-up scheduler. Keep computers connected after a rejected update so each can check later candidates independently.
+
 [Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.14-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.

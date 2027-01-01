@@ -51,6 +51,16 @@ The connected count includes computers catching up. The layer map and backup ind
 
 Each peer fetches missing records and checks the latest candidate locally. Mixed readers can reject a candidate after the short subject checks. A trained model must still pass the full exam before selection. Mixed readers can have different signed subject limits because they started on different revisions. A failed check can leave a computer on its earlier model until another candidate passes. Keep its workspace and limits intact. A different branch, an unverified history or an unavailable layer can still require a pause. The dashboard reports full synchronization only once everyone selects the same revision and placement succeeds.
 
+### Network retention in the development build
+
+If a computer keeps its model after a failed learning check, leave Velveteen connected. It checks newer revisions automatically, even with its own reader stopped. Keep the existing workspace, identity and subject baseline. Reinstalling the same version leaves these checks unchanged.
+
+On a computer running this development build, **Learning Health → Network retention** shows which subjects need attention. The usual **Knowledge retention** table still compares this computer's selected weights with its own starting scores. A passing local table can coexist with a rejection on another computer.
+
+Upgraded peers announce their baseline revision over Holochain. A computer that can verify and score those weights uses the strictest measured limit for each subject. After an older v0.1.14-alpha peer reports a refusal, its selected weights provide an **estimate**. That peer may have started mixed study earlier. Missing weights or an unavailable history can leave a reference pending. A verified reference with missing weights and a current report of failed subjects can guide practice only.
+
+Keep **Include six other subjects** enabled on the training computer for extra practice. Public lessons still use their own saved positions. Each accepted recovery step must improve the original exam, pass all local checks, reduce the combined excess above the measured limits and avoid introducing a new failure. Once the scores meet the limits, further local updates must keep them there while those peers remain connected. A peer only switches after its own independent checks pass. Recovery can take many lessons and convergence is not guaranteed. The published v0.1.14-alpha installers do not include this scheduling change.
+
 ## How progressive growth works
 
 The tied vocabulary matrix and final normalization form stage zero. Each following stage is one complete decoder block. On a given membership and capacity view, every computer calculates the same placement. The first entry in each row is the primary storage assignment. Other entries are standby replicas. Any computer can use a temporary copy of stage zero to answer its own chat or take a training step.

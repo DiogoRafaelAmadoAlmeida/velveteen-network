@@ -330,6 +330,45 @@ function retentionChecks(checks) {
     return healthRow([c.subject, baseline, loss, result], !c.passed);
   }));
 }
+function networkRetention(data) {
+  const { state, subjects, peers, estimated, revision, pending } = data || {};
+  const labels = {
+    declined: "Update declined here", waiting: "Waiting for subject limits",
+    guidance: "Optional practice", recovering: "Restoring subject scores", protected: "Shared limits in use",
+  };
+  const known = Object.hasOwn(labels, state);
+  show("network-retention", known);
+  if (!known) return;
+  const generation = Number.isSafeInteger(revision) ? "generation " + healthCount(revision) : "";
+  const names = subjects?.length ? new Intl.ListFormat("en").format(subjects) : "";
+  const computers = healthCount(peers) + (peers === 1 ? " other computer" : " other computers");
+  let detail, note;
+  if (state === "declined") {
+    detail = "This computer kept its model because " + (generation || "a newer model") +
+      " failed " + (names ? "local checks in " + names : "a local learning check") + ".";
+    note = "Stay connected to check later updates automatically. Local checks stay in place even with training off.";
+  } else if (state === "waiting") {
+    detail = "Subject limits are unavailable for " + computers + (generation ? " at " + generation : "") + ".";
+    note = "Each computer keeps its own checks. Leave Velveteen connected to retry automatically.";
+  } else if (state === "guidance") {
+    detail = "A peer declined an update. With mixed study enabled, lessons can give " +
+      (names || "the affected subjects") + " extra practice.";
+    note = "No verified network limits are available for " + computers + ". Local checks always apply.";
+  } else {
+    detail = state === "recovering" ?
+      "Training targets lower loss in " + (names || "subjects above the shared limits") +
+        ". New lessons must reduce the total gap and keep other subjects within their limits." :
+      "The current model meets the shared subject limits. New lessons must keep those scores within bounds.";
+    note = (estimated ? "Estimated limits" : "Confirmed limits") + " for " + computers +
+      (generation ? " · " + (estimated ? "Based on " : "Oldest baseline at ") + generation : "") +
+      ". Each computer checks the model independently before switching.";
+    if (pending > 0) note += " Limits are still pending for " + healthCount(pending) +
+      (pending === 1 ? " additional computer." : " additional computers.");
+  }
+  write("retention-status", labels[state]);
+  write("retention-detail", detail);
+  write("retention-note", note);
+}
 // Keep a near miss visibly below the target, even when six decimals would round up.
 function periodGain(gain, threshold) {
   return gain < threshold && Number(healthNumber(gain)) >= threshold ?
@@ -490,12 +529,14 @@ function learningHealth(data, model) {
 function render() {
   const { model, agent, job, synced, connected, readers } = current;
   const online = connected && current.peers > 1;
+  const declined = current.network_retention?.state === "declined";
   const placed = model.placements.every(row => row.length);
   const route = online ? "Online" : "Online · One computer";
   const behind = online && !synced && current.catching_up > 0 ? current.catching_up : 0;
   write("connection", !connected ? "Offline" : behind ? "Online · Catch-up" : !synced ? "Synchronizing…" : route);
   $("connection").classList.toggle("ready", online && synced && placed);
   if (!placed) write("route", "Waiting for enough memory and a valid copy of every layer.");
+  else if (declined) write("route", "Chat uses this computer’s last verified model.");
   else if (behind) {
     const ready = current.peers - behind;
     write("route", ready + (ready === 1 ? " computer has" : " computers have") +
@@ -517,6 +558,7 @@ function render() {
     network === 0 ? "Peers found · The counter updates after this computer verifies signed training history." :
     !online ? "Solo · Showing network history saved here." : "Network generation is the highest seen in signed model records.";
   write("generation-note", network === null ? "Network history unavailable." :
+    declined ? "This computer declined an update. See Network retention in Learning Health." :
     scope + (network > model.generation ? " Newer weights are unavailable or still being verified. Chat uses the latest verified generation." : ""));
   write("layers", model.layers);
   write("weights", size(model.weight_bytes));
@@ -531,6 +573,7 @@ function render() {
   readingProgress(job);
   readerActivity(current.reader_activity);
   learningHealth(current.learning_health, model);
+  networkRetention(current.network_retention);
   write("progress", current.learning_health?.trial?.status === "testing" && job.status === "running" ?
     "Testing one extra layer on private copies. Reading will resume at the same passage." : progress(job));
   controls();
