@@ -67,6 +67,57 @@ def test_download_resumes_partial_file_and_verifies_digest(tmp_path, monkeypatch
     assert not partial.exists()
 
 
+def test_reviewed_mirror_metadata_requires_both_exact_digests(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from velveteen.language_data import _MIRROR_REVISIONS
+
+    key = "pg-wizard-55"
+    original = b"Header\r\nA small sample book.\r\n"
+    revised = original.replace(b"A small", b"Isbn (html): 979-8-238-00055-8\r\n\r\nA small")
+    source = replace(APPROVED_SOURCES[key], expected_bytes=len(original),
+                     expected_sha256=hashlib.sha256(original).hexdigest())
+    monkeypatch.setitem(APPROVED_SOURCES, key, source)
+    pin = (len(revised), hashlib.sha256(revised).hexdigest())
+    monkeypatch.setitem(_MIRROR_REVISIONS, key, pin)
+    target = tmp_path / "book"
+    partial = target.with_name(target.name + f".{key}.part")
+
+    class Reply(io.BytesIO):
+        headers = {"Content-Type": "text/plain"}
+        status = 200
+
+    class Opener:
+        def open(self, request, timeout):
+            return reply
+
+    monkeypatch.setattr("urllib.request.build_opener", lambda *args: Opener())
+    reply = Reply(revised)
+    with pytest.raises(ValueError, match="download limit"):
+        download_source(key, target, max_bytes=len(revised) - 1)
+    assert not target.exists()
+    # Even a change erased by metadata normalization must fail the wire pin.
+    reply = Reply(revised.replace(b"00055", b"00056"))
+    with pytest.raises(ValueError, match="digest"):
+        download_source(key, target)
+    assert not target.exists()
+    changed = revised.replace(b"book", b"text")
+    monkeypatch.setitem(_MIRROR_REVISIONS, key, (len(changed), hashlib.sha256(changed).hexdigest()))
+    reply = Reply(changed)
+    with pytest.raises(ValueError, match="reviewed source digest"):
+        download_source(key, target)
+    assert not target.exists()
+    monkeypatch.setitem(_MIRROR_REVISIONS, key, pin)
+    offset = len(revised) - 5
+    partial.write_bytes(revised[:offset])
+    reply = Reply(revised[offset:])
+    reply.status = 206
+    reply.headers["Content-Range"] = f"bytes {offset}-{len(revised)-1}/{len(revised)}"
+    result = download_source(key, target)
+    assert (result["mirror_bytes"], result["mirror_sha256"]) == pin
+    assert result["sha256"] == source.expected_sha256 and target.read_bytes() == original
+    assert download_source(key, target)["status"] == "already_verified"
+
+
 def test_extraction_language_detection_and_exact_deduplication():
     text = "Header\n*** START OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\n\nThe rabbit walks slowly through the garden and looks at the flowers.\n\n"
     text += "Alice reads a little book and asks the rabbit where he is going.\n\n*** END OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\nFooter"

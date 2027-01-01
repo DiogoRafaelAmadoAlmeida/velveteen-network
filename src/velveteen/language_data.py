@@ -354,6 +354,27 @@ def _check_online(url, timeout):
         return False
 
 
+# The mirror added an ISBN and revised its footer in January 2027. These
+# transport pins stay separate from the signed catalog and original raw pins.
+_MIRROR_REVISIONS = {
+    "pg-alice-11": (174404, "000e2fb0cf1059f6ae6fd45269c4ea1c878f98ba5f4360f7d21abff2dd172b09"),
+    "pg-aesop-21": (272431, "5845e8efadec5c4225d1c5b555d03b45ea7be6b7470c2f695c43e927c7b52163"),
+    "pg-wizard-55": (237325, "f880b5f5d116dd6974f28baf60ee4981c49c30093caf35ca5f2364917d0e1bfc"),
+}
+
+
+def _original_notices(data: bytes) -> bytes:
+    """Reverse only the reviewed metadata edits between two whole-file checks."""
+    data = re.sub(rb"Isbn \(html\): 979-8-238-\d{5}-\d\r\n\r\n", b"", data, count=1)
+    data = data.replace(
+        b"If you enjoyed this eBook, please consider making a donation to Project Gutenberg.\r\n"
+        b"For details, please visit www.gutenberg.org/donate/\r\n",
+        "Updated editions will replace the previous one—the old editions will\r\nbe renamed.\r\n".encode(), 1)
+    data = data.replace(b"visit www.gutenberg.org/donate/.\r\n", b"visit www.gutenberg.org/donate.\r\n", 1)
+    return data.replace(b"Project Gutenberg eBooks have often been created from several printed",
+                        b"Project Gutenberg eBooks are often created from several printed", 1)
+
+
 def download_source(source_id: str, output_path: str | Path, timeout: int = 60, *, cancel=None, rate: int = 0,
                     max_bytes: int = MAX_DOWNLOAD_BYTES) -> dict[str, Any]:
     """Download one reviewed text, resuming a partial file and pinning its digest."""
@@ -361,7 +382,11 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60, 
         source = APPROVED_SOURCES[source_id]
     except KeyError as exc:
         raise ValueError(f"unknown or unapproved dataset source: {source_id}") from exc
-    budget = min(source.maximum_bytes, max_bytes, source.expected_bytes)
+    revision = _MIRROR_REVISIONS.get(source_id)
+    lengths = {source.expected_bytes}
+    if revision:
+        lengths.add(revision[0])
+    budget = min(source.maximum_bytes, max_bytes, max(lengths))
     if budget < source.expected_bytes:
         raise ValueError("dataset exceeds the configured download limit")
     parsed = urlparse(source.download_url)
@@ -381,7 +406,7 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60, 
         partial.replace(target)
         return {"source_id": source_id, "path": str(target), "sha256": source.expected_sha256,
                 "bytes": offset, "status": "resumed"}
-    if offset >= source.expected_bytes:
+    if offset >= budget:
         partial.unlink()
         offset = 0
     headers = {"User-Agent": "VelveteenNetworkDatasetPrep/0.1", "Accept": "text/plain"}
@@ -399,7 +424,7 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60, 
                 raise ValueError("unexpected mirror response or encoding")
             if resume:
                 content_range = response.headers.get("Content-Range", "")
-                if content_range != f"bytes {offset}-{source.expected_bytes - 1}/{source.expected_bytes}":
+                if content_range not in {f"bytes {offset}-{n - 1}/{n}" for n in lengths if offset < n <= budget}:
                     raise ValueError("mirror returned an invalid Content-Range for the resumed download")
             mode = "ab" if resume else "wb"
             written = offset if resume else 0
@@ -430,11 +455,24 @@ def download_source(source_id: str, output_path: str | Path, timeout: int = 60, 
         raise
 
     digest, size = _hash_file(partial)
+    transport = {}
+    if (size, digest) == revision:
+        transport = {"mirror_bytes": size, "mirror_sha256": digest}
+        original = _original_notices(partial.read_bytes())
+        if len(original) != source.expected_bytes or sha256_bytes(original) != source.expected_sha256:
+            partial.unlink(missing_ok=True)
+            raise ValueError("mirror metadata revision does not reproduce the reviewed source digest")
+        with partial.open("wb") as stream:
+            stream.write(original)
+            stream.flush()
+            os.fsync(stream.fileno())
+        digest, size = _hash_file(partial)
     if size != source.expected_bytes or digest != source.expected_sha256:
         partial.unlink(missing_ok=True)
         raise ValueError("download digest or size differs from the reviewed source record")
     os.replace(partial, target)
-    return {"source_id": source_id, "path": str(target), "sha256": digest, "bytes": size, "status": "downloaded"}
+    return {"source_id": source_id, "path": str(target), "sha256": digest, "bytes": size,
+            "status": "downloaded", **transport}
 
 
 def _hash_file(path: Path) -> tuple[str, int]:
