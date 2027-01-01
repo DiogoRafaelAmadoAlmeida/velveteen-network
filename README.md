@@ -26,6 +26,8 @@ A new computer starts at **0** with the packaged seed. Leave both computers conn
 
 For two computers, upgrade both and keep each existing workspace. After joining, allow time for **Synchronizing…** to clear and compare both generation counters. One active reader is enough for both computers to train together. If both readers are on, they can take turns proposing lessons. A missed reply can leave an offline computer in the count for up to 75 seconds.
 
+The development build shows a [catch-up countdown](MODEL_PARALLEL.md#how-progress-is-counted) for peers on recent verified revisions. The wait depends on how far behind they are. A reader can reuse the elapsed wait after a rejected lesson if the same computers still report the same model revisions.
+
 See [how progress is counted](MODEL_PARALLEL.md#how-progress-is-counted) for an example.
 
 ### Train on public books

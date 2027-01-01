@@ -268,10 +268,16 @@ class Pipeline:
                         capacity_bytes=sum(c["budget"] for c in self.capacities.values()),
                         owner=self.owner, revision=self.tip)
 
+    def _checked_placements(self, digests, plan):
+        return set()  # The explicit CLI protocol checks one stage at a time.
+
     def _place(self, state, plan):
+        checked = self._checked_placements(state["digests"], plan)
         for i, (digest, old, target) in enumerate(zip(state["digests"], state["placements"], plan, strict=True)):
             missing = []
             for peer in target:
+                if (peer, i) in checked:
+                    continue
                 try:
                     if peer in old and self._call(peer, "check", self._meta(i, digest))[0]["digest"] == digest:
                         continue

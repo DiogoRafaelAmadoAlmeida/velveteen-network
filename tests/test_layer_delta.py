@@ -82,6 +82,9 @@ def test_three_holders_can_reuse_a_parent_fetched_only_for_scoring(sessions, tmp
     a = next(p for p in sessions if any(not p.worker._path(p.pipe.space, d).exists()
                                        for d in p.pipe.state["digests"][1:]))
     missing = {d for d in a.pipe.state["digests"][1:] if not a.worker._path(a.pipe.space, d).exists()}
+    # Growth may already have warmed the reader's exam cache during adoption.
+    # Start cold so the test still proves that the first read is reused.
+    a.worker.handle(a.pipe.space, "trim", {"keep": a.pipe.state["digests"]})
     a.wire.calls.clear()
     assert a.train_once(tmp_path / "lesson", lr=.001)["accepted"]
     reads = [m for op, m, _ in a.wire.calls if op == "shared/read"]
@@ -90,6 +93,106 @@ def test_three_holders_can_reuse_a_parent_fetched_only_for_scoring(sessions, tmp
     assert a.pipe._transfers is None
     online(*sessions)
     assert all(p.pipe.tip == a.pipe.tip and p.status()["backed_up"] for p in sessions)
+
+
+def test_repeated_rejections_reuse_only_selected_bytes_without_faking_a_replica(sessions, tmp_path):
+    online(*sessions)
+    a = next(p for p in sessions if any(not p.worker._path(p.pipe.space, d).exists()
+                                       for d in p.pipe.state["digests"][1:]))
+    pipe, worker = a.pipe, a.worker
+    before = pipe.tip
+    saved = set(pipe.state["digests"])
+    missing = {d for d in saved if not worker._path(pipe.space, d).exists()}
+    worker.handle(pipe.space, "trim", {"keep": list(saved)})
+    for attempt in range(2):
+        a.wire.calls.clear()
+        assert not a.train_once(tmp_path / "lesson", lr=1e-80)["accepted"]
+        reads = [m["digest"] for op, m, _ in a.wire.calls if op == "shared/read"]
+        assert sorted(reads) == (sorted(missing) if attempt == 0 else [])
+        assert any(op == "shared/backward" for op, _, _ in a.wire.calls)
+        assert pipe.tip == before and not worker.trials
+        assert worker.current_bytes == sum(row[2] for row in worker.cache.values()) <= worker.budget
+        assert {k[1] for k in worker.cache if k[2] is None} == missing
+        for digest in missing:
+            assert content(worker.remote_bytes(pipe.space, digest)) == digest
+            with pytest.raises((ValueError, FileNotFoundError)):
+                worker.read(pipe.space, digest)
+    assert a.train_once(tmp_path / "lesson", lr=.001)["accepted"]
+    assert not {k[1] for k in worker.cache if k[2] is None} - set(pipe.state["digests"])
+    online(*sessions)
+    assert all(p.status()["synced"] and p.status()["backed_up"] for p in sessions)
+
+
+def test_exam_cache_is_optional_bounded_and_rechecks_content(sessions):
+    a = sessions[0]
+    pipe, worker = a.pipe, a.worker
+    raw = worker.read(pipe.space, pipe.state["digests"][1])
+    digest = content(raw)
+    used = worker.current_bytes
+    worker.budget = used + len(raw) - 1
+    assert worker.remote_bytes(pipe.space, digest, raw) is None
+    assert worker.current_bytes == used
+    worker.budget += 1
+    assert worker.remote_bytes(pipe.space, digest, raw) == raw
+    worker.cache[pipe.space, digest, None, None] = None, b"wrong", len(raw)
+    assert worker.remote_bytes(pipe.space, digest) is None
+    assert worker.current_bytes == used
+    assert worker.remote_bytes(pipe.space, digest, b"invalid") is None
+
+
+def test_grouped_remote_checks_verify_each_assignment_and_repair_a_missing_file(sessions, monkeypatch):
+    a, b, c = sessions
+    online(a, b, c)
+    for p in sessions:
+        p.wire.calls.clear()
+    a.pipe.rebalance()
+    groups = [meta["rows"] for op, meta, _ in a.wire.calls if op == "shared/checks"]
+    expected = [(i, d) for i, d in enumerate(a.pipe.state["digests"])
+                for host in a.pipe.state["placements"][i] if host != a.pipe.owner]
+    assert len(groups) == 2 and sorted(tuple(r) for g in groups for r in g) == sorted(expected)
+    assert not any(op == "shared/check" for op, _, _ in a.wire.calls)
+    i = next(i for i, row in enumerate(a.pipe.state["placements"]) if b.pipe.owner in row)
+    digest = a.pipe.state["digests"][i]
+    path = b.worker._path(b.pipe.space, digest)
+    original = path.read_bytes()
+    path.unlink()
+    b.worker.used -= len(original)
+    a.wire.calls.clear()
+    a.pipe.rebalance()
+    assert path.read_bytes() == original
+    assert [m["digest"] for op, m, _ in a.wire.calls if op == "shared/put"] == [digest]
+    # An incomplete reply proves nothing. An older peer gets individual checks.
+    send = a.wire.call
+    hello = c._hello
+    monkeypatch.setattr(c, "_hello", lambda: {k: v for k, v in hello().items() if k != "group_checks"})
+    a._probe([])
+
+    def incomplete(agent, op, meta, *args, **kwargs):
+        ack, data = send(agent, op, meta, *args, **kwargs)
+        if op == "shared/checks":
+            assert agent == b.pipe.owner
+            return {"checked": ack["checked"][:-1]}, data
+        return ack, data
+
+    monkeypatch.setattr(a.wire, "call", incomplete)
+    a.wire.calls.clear()
+    a.pipe.rebalance()
+    assert sum(op == "shared/checks" for op, _, _ in a.wire.calls) == 1
+    assert sum(op == "shared/check" for op, _, _ in a.wire.calls) == len(expected)
+
+
+def test_group_check_rejects_unbounded_and_private_trial_requests(sessions, monkeypatch):
+    a, b, _ = sessions
+    online(a, b)
+    pair = [1, a.pipe.state["digests"][1]]
+    query = dict(config=a.pipe.config.to_dict(), rows=[pair])
+    for extra in (dict(rows=[]), dict(rows=[pair]*17), dict(rows=[pair, pair]),
+                  dict(rows=[[True, pair[1]]]), dict(rows=[[1, "bad"]]), dict(trial=content(b"trial"))):
+        with pytest.raises(ValueError, match="check group"):
+            _call(a, b, "checks", {**query, **extra})
+    monkeypatch.setattr(shared_model, "CHECK_BYTES", 1)
+    with pytest.raises(ValueError, match="check group"):
+        _call(a, b, "checks", query)
 
 
 def test_rounding_difference_reads_actual_trial_and_missing_base_retries_full(sessions, tmp_path, monkeypatch):

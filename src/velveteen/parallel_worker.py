@@ -299,6 +299,25 @@ class Worker:
                 if changed:
                     _sync_directory(path.parent)
 
+    def remote_bytes(self, owner, digest, data=None):
+        """Optional short-lived local exam copy. Never a storage receipt or a worker stage."""
+        key = owner, digest, None, None
+        with self.lock:
+            if key in self.cache:
+                raw = self.cache[key][1]
+                if content(raw) == digest:
+                    self.cache.move_to_end(key)
+                    return raw
+                self.current_bytes -= self.cache.pop(key)[2]
+            if (data is not None and len(data) <= self.budget - self.current_bytes
+                    and content(data) == digest):
+                # Share the normal resident LRU, without evicting any assignments
+                # just to save a download. Disk reads cannot see these entries.
+                self.cache[key] = None, data, len(data)
+                self.current_bytes += len(data)
+                return data
+            return None
+
     def _load(self, owner, digest, config, index):
         path = self._path(owner, digest)
         stat = path.stat()
@@ -340,8 +359,9 @@ class Worker:
                             disk_free=max(0, self.disk_budget - self.used)), b""
             if op == "trim":
                 keep = set(meta["keep"])
+                remote = set(meta.get("keep_remote", ()))
                 for key in list(self.cache):
-                    if key[0] == agent and key[1] not in keep:
+                    if key[0] == agent and key[1] not in (remote if key[2] is None else keep):
                         self.current_bytes -= self.cache.pop(key)[2]
                 return {}, b""
             if op == "forget":

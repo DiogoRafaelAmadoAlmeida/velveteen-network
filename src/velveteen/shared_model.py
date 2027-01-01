@@ -16,7 +16,7 @@ from . import layer_delta
 from .checkpoint_sync import _durable_json, _sync_directory
 from .generations import _id
 from .model_parallel import FAULT, Pipeline, placement
-from .parallel_layers import CheckpointSource, Stage, shared_identity_block, stages
+from .parallel_layers import CheckpointSource, Stage, shared_identity_block, stages, weight_bytes
 from .parallel_learning import _holdout, _prepared, _tokens
 from .parallel_worker import MIB, backward_block, checked_config, content
 from .shared_history import Journal, rank, LOSS_TOLERANCE
@@ -25,6 +25,8 @@ from .tokenizer import ByteBPETokenizer
 
 POINTER = "velveteen-shared-decoder-local-selection-v1"
 RETENTION = "velveteen-shared-decoder-solo-files-v1"
+CHECK_GROUP = 16
+CHECK_BYTES = 16 * MIB
 
 
 class SharedPipeline(Pipeline):
@@ -101,7 +103,7 @@ class SharedPipeline(Pipeline):
     def serve(self, agent, op, meta, payload, *, reading_length=None):
         if reading_length is not None and (agent != self.owner or op not in ("forward", "backward")):
             raise ValueError("extended reading requires local training")
-        if op not in {"capacity", "forget", "put", "check", "read", "stored", "backup", "forward", "backward",
+        if op not in {"capacity", "forget", "put", "check", "checks", "read", "stored", "backup", "forward", "backward",
                       "promote"}:
             raise ValueError("unknown shared operation")
         if agent != self.owner:
@@ -110,6 +112,23 @@ class SharedPipeline(Pipeline):
             cfg = checked_config(meta["config"])
             if cfg.n_layers < self.base.n_layers or replace(cfg, n_layers=self.base.n_layers) != self.base:
                 raise ValueError("incompatible decoder")
+        if op == "checks":
+            # Only durable stages. No trial, step or caller-selected operation
+            # is passed through to the worker. Validate the entire bound first.
+            rows = meta.get("rows")
+            if (payload or meta.keys() - {"config", "rows", "genesis"}
+                    or not isinstance(rows, list) or not 1 <= len(rows) <= CHECK_GROUP
+                    or any(not isinstance(r, list) or len(r) != 2 or type(r[0]) is not int
+                           or not 0 <= r[0] <= cfg.n_layers or not _id(r[1]) for r in rows)
+                    or len({i for i, _ in rows}) != len(rows)
+                    or sum(weight_bytes(cfg, i) for i, _ in rows) > CHECK_BYTES):
+                raise ValueError("invalid stage check group")
+            for i, digest in rows:
+                query = dict(config=meta["config"], index=i, digest=digest)
+                ack, _ = self.worker.handle(self.space, "check", query)
+                if ack.get("digest") != digest:
+                    raise ValueError("invalid stage acknowledgement")
+            return {"checked": rows}, b""
         for field in ("step", "trial"):
             if meta.get(field) is not None:
                 if not _id(meta[field]):
@@ -189,6 +208,16 @@ class SharedPipeline(Pipeline):
             self._remaining = min(16 * MIB, self.worker.budget // 4)
             try:
                 yield
+                # Only carry forward exact, selected layers that this reader
+                # would otherwise have to download again for the next exam.
+                # Never retain a rejected candidate or an unselected peer offer.
+                for digest, hosts in zip(self.state["digests"], self.state["placements"], strict=True):
+                    if self.owner not in hosts and digest in self._transfers:
+                        try:
+                            if not self.worker._path(self.space, digest).exists():
+                                self.worker.remote_bytes(self.space, digest, self._transfers[digest])
+                        except FAULT:
+                            pass  # An optional cache cannot turn a commit into a retry.
             finally:
                 self._transfers = None
                 self._inputs = None
@@ -226,8 +255,14 @@ class SharedPipeline(Pipeline):
         return raw
 
     def _read(self, index, digest, hosts):
-        if self._transfers is not None and digest in self._transfers:
-            return self._transfers[digest]
+        if self._transfers is not None:
+            if digest in self._transfers:
+                return self._transfers[digest]
+            if (index < len(self.state["digests"]) and self.state["digests"][index] == digest
+                    and self.owner not in self.state["placements"][index]):
+                raw = self.worker.remote_bytes(self.space, digest)
+                if raw is not None:
+                    return self._remember_bytes(digest, raw)
         raw = super()._read(index, digest, list(hosts) + sorted(self.capacities))
         if self._transfers is not None and not self.worker._path(self.space, digest).exists():
             return self._remember_bytes(digest, raw)
@@ -244,6 +279,28 @@ class SharedPipeline(Pipeline):
     def train_step(self, *args, **kwargs):
         with self._reuse_transfers():
             return super().train_step(*args, **kwargs)
+
+    def _checked_placements(self, digests, plan):
+        """One short exchange per small group, scoped to this placement only."""
+        groups, checked = {}, set()
+        for i, hosts in enumerate(plan):
+            for host in hosts:
+                if host != self.owner and self.capacities.get(host, {}).get("group_checks") is True:
+                    groups.setdefault(host, []).append([i, digests[i]])
+        for host, rows in groups.items():
+            for start in range(0, len(rows), CHECK_GROUP):
+                part = rows[start:start + CHECK_GROUP]
+                if len(part) < 2 or sum(weight_bytes(self.config, i) for i, _ in part) > CHECK_BYTES:
+                    continue
+                try:
+                    ack, _ = self._call(host, "checks", dict(config=self.config.to_dict(), rows=part))
+                    if ack.get("checked") == part:
+                        checked.update((host, i) for i, _ in part)
+                except TimeoutError:
+                    raise  # Do not amplify a timeout into many more calls.
+                except FAULT:
+                    pass  # Missing stages still get individual checks and repair.
+        return checked
 
     def _install(self, index, digest, data, hosts):
         # A new assignment may already have the exact file from a backup,
@@ -314,8 +371,10 @@ class SharedPipeline(Pipeline):
         return True
 
     def _trim(self, old):
-        keep = [d for d, row in zip(self.state["digests"], self.state["placements"]) if self.owner in row]
-        self.worker.handle(self.space, "trim", {"keep": keep})
+        keep, remote = [], []
+        for digest, hosts in zip(self.state["digests"], self.state["placements"], strict=True):
+            (keep if self.owner in hosts else remote).append(digest)
+        self.worker.handle(self.space, "trim", {"keep": keep, "keep_remote": remote})
 
     def retain_for_peer(self):
         """A peer may now depend on our copy, even after its presence lease expires."""
@@ -530,10 +589,11 @@ class SharedPipeline(Pipeline):
                         self.study_guard.declined.append((self.tip, tip))
                         return False
                 # Verify every hash even if the claimed growth carries no training score.
+                checked = self._checked_placements(body["digests"], plan)
                 for i, digest in enumerate(body["digests"]):
                     raw = self._read(i, digest, plan[i])
                     Stage(self.config, i, raw)
-                    self._install(i, digest, raw, plan[i])
+                    self._install(i, digest, raw, [host for host in plan[i] if (host, i) not in checked])
                 protected = self._protect(candidate)
                 self._select(tip, body, plan, protected)
                 if body["loss"] is not None:

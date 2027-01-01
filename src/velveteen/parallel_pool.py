@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import secrets
 from threading import Event, Lock, Thread
@@ -21,7 +22,8 @@ from .shared_model import SharedPipeline
 LEASE_SECONDS = 75
 PROBE_SECONDS = 12
 TRANSFER_SECONDS = 90
-CATCHUP_SECONDS = 120
+CATCHUP_SECONDS = 12
+TURN_SECONDS = 120
 MAX_LEAD = 8
 
 
@@ -43,6 +45,7 @@ class Pool:
         self._peer_blocks = 0
         self._verified_heads = {}
         self._lag_view = None
+        self._lag_window = None
         self.training_thread = None
         self.warning = self.network_error = self.activity = ""
         self.operation, self.directory, self.probing = Lock(), Lock(), Lock()
@@ -174,6 +177,7 @@ class Pool:
 
     def _hello(self):
         row = dict(genesis=self.pipe.space, tip=self.pipe.tip, budget=self.worker.budget, layer_codec=CODEC,
+                   group_checks=True,
                    training=self.worker.training, reader=self.job["status"] == "running")
         if self.worker.training:
             row["reader_totals"] = self.totals.export()
@@ -187,8 +191,11 @@ class Pool:
 
     def members(self):
         with self.directory:
-            now = time.monotonic()
-            return {k: row for k, (until, row) in self.online.items() if until > now}
+            return self._members_locked()
+
+    def _members_locked(self):
+        now = time.monotonic()
+        return {k: row for k, (until, row) in self.online.items() if until > now}
 
     def _greeting(self, peer):
         row = self._hello()
@@ -207,7 +214,11 @@ class Pool:
         with self.worker.lock:
             self.pipe.retain_for_peer()
             with self.directory:
-                self.online[agent] = (time.monotonic() + LEASE_SECONDS, row)
+                now = time.monotonic()
+                old = self.online.get(agent)
+                if not old or old[0] <= now or self._peer_view(old[1]) != self._peer_view(row):
+                    self._lag_window = None
+                self.online[agent] = (now + LEASE_SECONDS, row)
         if self.worker.training:
             self.totals.merge(row.get("reader_totals"))
 
@@ -304,6 +315,7 @@ class Pool:
             body = self.pipe.journal.sync(tip, received)
             self._observe(tip, body)
             with self.directory:
+                self._lag_window = None
                 self.pending[agent] = tip
                 _durable_json(self.root / "pending.json", self.pending)
             return {}, b""
@@ -356,7 +368,10 @@ class Pool:
                             continue  # An inbound status renewed this lease during the probe.
                         if isinstance(exc, TimeoutError) and prior and prior[0] > time.monotonic():
                             continue  # Keep the existing expiry. Retry on the next heartbeat.
-                        self.online.pop(agent, None)
+                        # A stale discovery profile that never joined the
+                        # current group cannot keep restarting its grace period.
+                        if self.online.pop(agent, None) is not None:
+                            self._lag_window = None
                     if isinstance(exc, TimeoutError):
                         self._probe_retry[agent] = time.monotonic() + 30
 
@@ -476,6 +491,9 @@ class Pool:
             self.warning = "Kept the local model because a peer update failed the learning checks."
         elif waiting and not unresolved and before_lesson and not tips:
             self._lag_view = self._ancestor_view(current)
+        if not waiting or unresolved or declined or tips or (before_lesson and not self._lag_view):
+            with self.directory:
+                self._lag_window = None
         if tips and not unresolved:
             with self.directory:
                 for agent, tip in tips.items():
@@ -537,30 +555,58 @@ class Pool:
         lag.update(row["history_tip"] for row in members.values() if _id(row.get("history_tip")))
         lag.discard(pipe.tip)
         body = pipe.state
-        for _ in range(MAX_LEAD):
+        # Reserve one slot for the candidate itself. An acceptance must not
+        # extend a lead of eight into a lead of nine.
+        for distance in range(1, MAX_LEAD):
             if body["action"] != "train":
                 return None
             lag.discard(body["previous"])
             if not lag:
-                return self._view(members)
+                return self._view(members), distance
             body = pipe.journal.read(body["previous"])
         return None
 
-    def _view(self, members):
-        return self.pipe.tip, tuple(sorted((k, row["tip"], row.get("history_tip"), row["reader"])
-                                           for k, row in members.items()))
+    @staticmethod
+    def _peer_view(row):
+        return (row["tip"], row.get("history_tip"), row["reader"],
+                row.get("ancestor_wait") is True, row["budget"])
 
-    def _reader_turn(self, *, continuing=False):
+    def _view(self, members):
+        return self.pipe.tip, tuple(sorted((k, self._peer_view(row)) for k, row in members.items()))
+
+    def _reader_turn(self, *, continuing=False, members=None):
         # A courtesy turn, never a signing permission. Each completed attempt
         # (including a rejection) advances the rotation on a common view.
         readers = {self.pipe.owner: self._attempts}
-        for agent, row in self.members().items():
+        for agent, row in (self.members() if members is None else members).items():
             if continuing and (row["tip"] != self.pipe.tip or row.get("ancestor_wait") is not True):
                 continue
             attempts = row.get("attempts")
             if row["reader"] and type(attempts) is int and 0 <= attempts < 2**63:
                 readers[agent] = attempts
         return sorted(readers)[sum(readers.values()) % len(readers)] == self.pipe.owner
+
+    def _catchup(self):
+        """Charge the grace period once per stable branch and participant view."""
+        with self.directory:
+            members = self._members_locked()
+            view, distance = self._lag_view
+            if (self.pending or self._progress[0] != self.pipe.state["generation"]
+                    or self._view(members) != view):
+                self._lag_window = None
+                return {"status": "synchronizing"}
+            # A rejected attempt changes no weights. It still rotates the
+            # turn, but need not pay the same catch-up delay all over again.
+            now = time.monotonic()
+            if self._lag_window is None or self._lag_window[0] != view:
+                grace = min(TURN_SECONDS, CATCHUP_SECONDS * 2**(distance - 1))
+                self._lag_window = view, now + grace
+            remaining = math.ceil(self._lag_window[1] - now)
+            if remaining > 0:
+                return dict(status="catchup", behind=distance, remaining=remaining)
+            if not self._reader_turn(continuing=True, members=members):
+                return {"status": "turn"}
+            return None
 
     def _before_lesson(self, event):
         """Wait outside the model lock and before opening a reading transaction."""
@@ -571,21 +617,23 @@ class Pool:
         while not self.cancel.is_set():
             with self.pipe.lock:
                 aligned = self._sync(before_lesson=True)
-                current = self.pipe.tip if aligned else self._lag_view
-                if current is None or current != view:
+                current = self.pipe.tip if aligned else None
+                if current != view:
                     view = current
                     waiting_since = time.monotonic()
-                elapsed = time.monotonic() - waiting_since
-                continuing = (not aligned and view is not None and elapsed >= CATCHUP_SECONDS
-                              and not self.pending and self._view(self.members()) == view
-                              and self._reader_turn(continuing=True))
-                if continuing or aligned and (self._reader_turn() or elapsed >= CATCHUP_SECONDS):
-                    if continuing:
-                        self.warning = "Reading from the verified model while earlier revisions catch up."
+                progress = {"status": "synchronizing"}
+                if aligned:
+                    progress = {"status": "turn"}
+                    if self._reader_turn() or time.monotonic() - waiting_since >= TURN_SECONDS:
+                        progress = None
+                elif self._lag_view:
+                    progress = self._catchup()
+                    self.warning = ("Reading from the verified model while earlier revisions catch up."
+                                    if progress is None else "A connected computer is catching up.")
+                if progress is None:
                     self.job = dict(self.job, progress=event)
                     return
-            status = "turn" if aligned else "catchup" if view is not None else "synchronizing"
-            self.job = dict(self.job, progress={"status": status})
+            self.job = dict(self.job, progress=progress)
             self.cancel.wait(3)
         raise InterruptedError("training stopped")
 
@@ -635,6 +683,7 @@ class Pool:
                 wait_for_storage()
 
         status = "cancelled"
+        self._lag_window = None
         while not self.cancel.is_set():
             try:
                 wait_for_storage()
@@ -646,6 +695,7 @@ class Pool:
             except InterruptedError:
                 break
             except FAULT:
+                self._lag_window = None
                 if self._storage_blocked():
                     continue
                 self.warning = "Learning paused. Retrying with the available computers and saved layers."

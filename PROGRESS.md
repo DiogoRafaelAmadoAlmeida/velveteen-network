@@ -4,6 +4,20 @@ Updated: 2027-01-01
 
 ## Session handoff
 
+### Development build · shorter waits between distributed lessons
+
+**Start here.** See the [reader guide](MODEL_PARALLEL.md#how-progress-is-counted) and [synchronization rules](ARCHITECTURE.md#catching-up-with-signed-history). The previous development reader waited two minutes before each lesson while a verified peer lagged, including after a rejected attempt left all weights unchanged. The new reader waits 12 seconds at a gap of one training record and 24 at two, doubling to a maximum of 120 seconds. It rechecks the branch, membership and turn every time. The same group can reuse an elapsed delay after rejection. A gap of eight, conflicting history or failed verification stops continuation. The countdown measures time to a check, so it cannot predict the end of training or peer adoption.
+
+**Transfers.** The worker can use spare room in the existing RAM allowance to keep verified remote layers for local scoring. No new disk replica is created or counted. Upgraded peers can check a group of assignments in a single Holochain call. Older peers keep their original individual checks and reader scheduling. No installer, hApp, model format or selection policy changed.
+
+**Traffic comparison.** Three disposable participants used the same temporary identities, seed and lessons over the signed in-memory test transport. After one accepted update the reader lacked three of the selected files on its own disk. For two consecutive rejections with one peer on the parent, the earlier development reader and two v0.1.12-alpha workers exchanged 6,704,554 application bytes in 50 requests. Upgrading only the reader reduced that to 1,334,660 bytes in 44 requests. Upgrading all three used 1,333,992 bytes in 28 requests. Each path ran eight remote forward and eight remote backward calls. All reached the same signed revision with identical weights, loss and seven subject scores. Counts include request and response bodies before framing. Savings vary with placement, RAM, acceptance and connection quality.
+
+**Recovery.** In an isolated three-conductor Holochain drill, two readers were on the direct parent. The leading reader waited 12.21 seconds with production settings. After a rejection the next check took 0.23 seconds, with distributed backward work and no further layer download for that attempt. All three converged at the same signed generation 1 with seven layers. A restarted participant recovered three missing layers from the original holders and reproduced the exam score. In a separate in-memory test two automatic readers each completed two lessons and agreed at generation 4.
+
+**Upgrade rehearsal.** An isolated reader switched from the earlier development build at generation 8 with identical saved files, identity, tokenizer, subject limits, reading positions and signed model. It completed 53 more attempts, restarted at generation 26 and restored all 68 signed attempts and local statistics.
+
+**Regression tests.** All 930 runnable Python tests passed on Linux. Only the native Apple Silicon compatibility check was skipped. All 57 dashboard and four Holochain client tests passed.
+
 ### Development build · distributed transfer and Learning Health
 
 **Live verification.** The pilot resumed mixed training on the same signed six-layer generation 9,945 after the reader fix. The seven subject checks still passed. With three connected readers and one still on the previous generation, the local reader completed a book passage and a mathematics passage. Both saved positions advanced by 64 tokens. The reading database passed its integrity check and the signed activity report reopened with two attempts. Neither candidate passed the improvement check, so the selected weights and generation stayed unchanged.

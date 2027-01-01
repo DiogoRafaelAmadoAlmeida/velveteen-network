@@ -99,7 +99,11 @@ function progress(job) {
   if (job.status !== "running") return "";
   const p = job.progress || {};
   if (p.status === "storage") return "Waiting for space to save the next update.";
-  if (p.status === "catchup") return "A peer is on an earlier revision. After two stable minutes a reader on the latest verified model can try one lesson.";
+  if (p.status === "catchup") {
+    if (!Number.isInteger(p.behind) || !Number.isInteger(p.remaining)) return "Waiting for a peer to catch up.";
+    return "A peer is " + p.behind + (p.behind === 1 ? " update" : " updates") +
+      " behind. Next training check in " + p.remaining + (p.remaining === 1 ? " second." : " seconds.");
+  }
   if (p.status === "synchronizing") return "Checking the shared model before the next lesson. Reading position saved.";
   if (p.status === "turn") return "Another reader has the next lesson. This computer can still run shared layers.";
   if (job.practice && p.status === "training") return "Practicing a previous passage. Reading positions stay saved.";
