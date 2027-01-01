@@ -1,6 +1,6 @@
 # Velveteen Network desktop alpha
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.12-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.13-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.
 
@@ -25,7 +25,7 @@ Allow several GB of free space for the app, installer and saved checkpoints. The
 
 A new computer starts at **0** with the packaged seed. Leave both computers connected to the same network while the new one discovers a peer and checks its signed history. You can leave training off. A reachable peer can supply that history even when it lacks some weights. If the connection drops, Velveteen can reuse verified records while the app stays open.
 
-For two computers, upgrade both and keep each existing workspace. After joining, allow time for **Synchronizing…** to clear and compare both generation counters. One active reader is enough for both computers to train together. If both readers are on, they can take turns proposing lessons. A missed reply can leave an offline computer in the count for up to 75 seconds.
+Upgrade all participating computers and keep each existing workspace. After joining, allow time for **Synchronizing…** to clear and compare the local and network generation counters. One active reader can supply lessons to the group. Multiple active readers can take turns proposing lessons. A missed reply can leave an offline computer in the count for up to 75 seconds.
 
 ## Train on public books
 
@@ -55,6 +55,10 @@ To make room for a new update, select **Review disk limit** and increase the dis
 **Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
 
 ## Learning Health
+
+**Shared learning** shows this computer’s book or unit, completed lessons since launch and work it performs for other readers. A countdown appears while a peer catches up on the same verified branch. [See how the reader decides when to continue](../MODEL_PARALLEL.md#how-progress-is-counted).
+
+**Learning Health → Network progress** shows verified updates and signed reports of attempts, accepted steps, active training time and improvement. Other participants can retain and relay these totals after you disconnect. Reports start with the first lesson on an upgraded reader. Earlier versions do not send them. Detailed reading positions stay local.
 
 Open [Adaptive reading](../MODEL_PARALLEL.md#adaptive-reading) inside Learning Health to see the last step’s context and the loss reduction per hour for recent books and subjects. The reader uses a small share of training time for retries and spaced review. These steps can improve the model while the book progress counter stays in place.
 
