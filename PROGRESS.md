@@ -4,6 +4,22 @@ Updated: 2027-01-01
 
 ## Session handoff
 
+### Desktop v0.1.15-alpha · network retention
+
+**Start here.** See the [public prerelease](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.15-alpha), [release notes](desktop/releases/0.1.15-alpha.md), [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.15-alpha/SHA256SUMS) and [network retention guide](MODEL_PARALLEL.md#network-retention). The installers cover Linux x86_64 DEB and RPM and Apple Silicon on macOS 14 or newer. The Mac app is ad-hoc signed without Apple notarization. Replace the application and keep the original workspace. The desktop renews its private Holochain app token at startup.
+
+**Compatibility.** Readers can use each other's verified baseline revisions to guide local updates. Keep a lagging computer joined even if its own training is off. Enable mixed lessons on the active readers for extra subject practice. Older readers can still connect, but their proposals can slow recovery. Missing historical weights can limit recovery to guidance from failed subject names. Each computer verifies the model before switching. Publishing installers does not synchronize machines automatically.
+
+**Local verification.** The Linux suite passed 950 tests with one Apple Silicon-only skip. All 61 dashboard tests and four Holochain client checks passed. In an isolated upgrade from the previous release, all saved files, identity, subject limits, signed history, model, loss and reading positions matched at generation 3. After another 53 attempts, a second restart restored generation 21 with 68 recorded attempts and seven passing subject checks. These numbers come from a small test model and a synthetic book. Three disposable Holochain participants on Linux reached the same signed revision and each independently checked two baseline references. Two participants also performed a distributed training attempt while the third was behind.
+
+**Installer checks.** The [hosted build](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/53196255311) used [d7660af](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/d7660af43a633de7a285416a47936f2516c81140). Both installed Linux packages and the app copied from the Mac disk image opened as v0.1.15-alpha. Both platforms passed private Holochain training, replica recovery, mixed study, solo cleanup and Learning Health checks across restarts. The tests used isolated networks on each runner. They did not exercise first-launch quarantine on a personal Mac or real household connections.
+
+**Publication.** The [staging workflow](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/53200621330) verified both build archives and matched 18,588 Linux files and links including 111 project files. All four public asset sizes and digests matched the draft and staging results. The tag points to the exact tested source. Anonymous requests verified the checksum file, byte ranges on all three installers and the Apple disk image trailer.
+
+**Onboarding.** The [Pages deployment](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/actions/runs/53201242675) succeeded. The public [Linux](https://diogorafaelamadoalmeida.github.io/velveteen-network/) and [Mac](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) pages matched the checked HTML byte for byte, including the OS selector, v0.1.15-alpha downloads and retention guidance.
+
+**Running pilot.** No pause, restart or live installation was part of this release. The pilot continues on the development build described below. Its training code matches the release. The dashboard keeps its development label. Between checks at generations 10,199 and 10,239 the selected history advanced by 23 local updates and 17 peer updates. The local reader and one other reader reported the same revision and replica coverage at generation 10,236. The computer last seen at 9,946 was absent at that check. Three-computer convergence on the live network remains unconfirmed.
+
 ### Development build · network retention
 
 **Current pilot.** The Linux pilot runs [41b534f](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/commit/41b534f2f6f96df5367df4bdbcc9fd421af8104c), labelled **v0.1.14-alpha · development**. Read the [dashboard guide](MODEL_PARALLEL.md#network-retention) and [implementation notes](ARCHITECTURE.md#network-retention). Only this pilot was upgraded. The original v0.1.14-alpha installers use the earlier scheduler.
