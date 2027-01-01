@@ -1,6 +1,6 @@
 # One Velveteen model across computers
 
-In v0.1.11-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.12-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
@@ -33,6 +33,10 @@ Discovery takes time. A disconnected computer keeps the highest history it has a
 
 **If a new computer stays at 0**, leave the computer with the newer history connected and check whether both dashboards see peers. Training can stay off. With no peers, check that both use the same network and compatible seed. With peers present, the first download and verification of a long history can take time. Velveteen renews membership while fetching pages and reuses signed records after an interruption in the same session. Only a verified chain advances the counter.
 
+**If the computer counts differ**, upgrade both applications and keep both workspaces. In v0.1.12-alpha, a slow layer transfer makes room for connection checks. A missed reply leaves a previously verified computer visible until its 75-second lease expires. New connections still depend on Holochain discovery and a successful status exchange.
+
+**To train together**, let both computers finish synchronizing. Matching generation numbers alone can describe different models. When the dashboard clears **Synchronizing…**, it has checked that the visible computers report the same revision and the model has a usable placement. One reader can supply the lessons while both computers run layers. Multiple active readers can take turns proposing updates. Continuous reading waits while connected computers check different revisions. If a learning check rejects a branch, the dashboard warns you and keeps the selected model. Preserve both workspaces. Each branch retains its signed history and no automatic merge can promise to retain every new skill.
+
 The separate [legacy browser workflow](README.md#learn-on-one-computer-and-add-peers) has its own optional sharing network. There, **Network generation** shows the highest published generation reported by reachable authors, including this computer. These are signed author reports about individual models. They can expire. Private training stays separate, and local chat keeps using the selected local checkpoint.
 
 ## How progressive growth works
@@ -63,7 +67,7 @@ Updated readers ask each worker to stage new blocks in temporary storage during 
 
 ### Learning Health
 
-In v0.1.11-alpha, expand **Learning Health** above chat. The panel explains each measurement and shows how to interpret it.
+In v0.1.12-alpha, expand **Learning Health** above chat. The panel explains each measurement and shows how to interpret it.
 
 - **Evaluation loss** shows up to 30 changes in the selected model’s signed history, including updates from peers. Lower loss means better predictions on the same fixed evaluation text. The graph adjusts its scale to the values shown. Use the numerical difference to judge the size of a change.
 - **Learning efficiency** counts the attempts this computer completed and the percentage accepted. It divides the total drop in evaluation loss by the number of attempts or by active training time. Rejected attempts cost time and contribute zero gain. The timer includes training and scoring, and excludes downloads, pauses and time between steps. Rates per 1,000 attempts and per hour can fluctuate widely early in a period.

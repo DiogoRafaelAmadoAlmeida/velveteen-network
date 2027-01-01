@@ -209,7 +209,9 @@ def participant(home, admin, app, *, shared=False):
                 raise
             self.calls[agent_id, op] += 1
             if op == "shared/record":
-                self.calls[agent_id, "history-records"] += 1 + reply[1].count(b"\n")
+                from velveteen.shared_history import unpack_page
+                self.calls[agent_id, "history-records"] += (len(unpack_page(reply[1]))
+                    if reply[0].get("page") == "zlib-v1" else 1 + reply[1].count(b"\n"))
             return reply
 
     torch.set_num_threads(1)

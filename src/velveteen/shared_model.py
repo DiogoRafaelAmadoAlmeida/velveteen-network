@@ -1,6 +1,7 @@
 """Owner-independent desktop decoder. Signed learning history is separate from live placement."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import replace
 import json
 import math
@@ -34,6 +35,7 @@ class SharedPipeline(Pipeline):
         super().__init__(root, identity, worker, copies=copies, progressive=True)
         self._receipt = self.root / "local-retention.json"
         self._publication = None
+        self._transfers = None
         self.tokenizer = ByteBPETokenizer.load(Path(seed) / "tokenizer.json")
         material = _prepared(evaluation)
         self.validation = _tokens(self.tokenizer, material.validation_documents, Event())
@@ -133,8 +135,58 @@ class SharedPipeline(Pipeline):
             raise ValueError("holder unavailable")
         return self.wire.call(agent, op, meta, payload)
 
+    @contextmanager
+    def _reuse_transfers(self):
+        # A local exam, subject checks and installation can all need the same
+        # immutable bytes. Never put unselected candidates into durable storage.
+        with self.lock:
+            self._transfers = {}
+            self._remaining = min(16 * MIB, self.worker.budget // 4)
+            try:
+                yield
+            finally:
+                self._transfers = None
+
+    def _remember_bytes(self, digest, raw):
+        if self._transfers is not None and len(raw) <= self._remaining and digest not in self._transfers:
+            self._transfers[digest] = raw
+            self._remaining -= len(raw)
+        return raw
+
     def _read(self, index, digest, hosts):
-        return super()._read(index, digest, list(hosts) + sorted(self.capacities))
+        if self._transfers is not None and digest in self._transfers:
+            return self._transfers[digest]
+        raw = super()._read(index, digest, list(hosts) + sorted(self.capacities))
+        if self._transfers is not None and not self.worker._path(self.space, digest).exists():
+            return self._remember_bytes(digest, raw)
+        return raw
+
+    def _trial_block(self, state, i):
+        if state["placements"][i] == [self.owner] or self._transfers is None:
+            return super()._trial_block(state, i)
+        digest = state["digests"][i]
+        if digest in self._transfers:
+            return self._transfers[digest]
+        return self._remember_bytes(digest, super()._trial_block(state, i))
+
+    def train_step(self, *args, **kwargs):
+        with self._reuse_transfers():
+            return super().train_step(*args, **kwargs)
+
+    def _install(self, index, digest, data, hosts):
+        # A new assignment may already have the exact file from a backup,
+        # a previous transfer or its own selected revision. Check it in place.
+        if content(data) != digest:
+            raise ValueError("wrong shard for assignment")
+        for host in hosts:
+            if host != self.owner:
+                try:
+                    ack, _ = self._call(host, "check", self._meta(index, digest))
+                    if ack.get("digest") == digest:
+                        continue
+                except FAULT:
+                    pass
+            super()._install(index, digest, data, [host])
 
     def _local(self, state):
         if "_head" in state:
@@ -367,7 +419,7 @@ class SharedPipeline(Pipeline):
 
     def adopt(self, tip, body):
         """Do not install an advertised result until its exact weights pass a local exam."""
-        with self.lock:
+        with self._reuse_transfers():
             if rank(tip, body) >= rank(self.tip, self.state):
                 return False
             if self.study_guard and (self.tip, tip) in self.study_guard.declined:

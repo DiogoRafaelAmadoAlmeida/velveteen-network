@@ -232,6 +232,35 @@ def test_invalid_signatures_malformed_signed_headers_and_hash_are_ignored(pair):
     assert [op for _, op, _ in handled] == ["hello", "barrier"]
 
 
+def test_status_reply_can_pass_between_large_tensor_chunks(pair):
+    net, a, b, _, start = pair
+    left, right = start(a, retries=0), start(b, retries=0)
+    left.call(b.agent_id, "warmup", {})
+    first, release = threading.Event(), threading.Event()
+    order = []
+
+    def pause(dest, event, header):
+        if dest == a.key and header["kind"] == "reply":
+            order.append((header["op"], header["index"]))
+            if header["op"] == "shared/read" and not header["index"]:
+                first.set()
+                release.wait(3)
+
+    net.hook = pause
+    data = b"x" * (2 * CHUNK)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        transfer = threads.submit(left.call, b.agent_id, "shared/read", {}, data)
+        assert first.wait(2)
+        probe = threads.submit(left.call, b.agent_id, "shared/status", {})
+        deadline = time.monotonic() + 2
+        while right._presence.empty() and time.monotonic() < deadline:
+            time.sleep(.005)
+        release.set()
+        assert probe.result()[0]["op"] == "shared/status"
+        assert transfer.result()[1] == data
+    assert order == [("shared/read", 0), ("shared/status", 0), ("shared/read", 1), ("shared/read", 2)]
+
+
 def test_unsolicited_and_misbound_replies_cannot_satisfy_call(pair):
     net, a, b, handled, start = pair
     left, right = start(a, timeout=1.5, retries=1), start(b)

@@ -1,5 +1,6 @@
 """Long shared histories over the existing authenticated desktop calls."""
 from types import SimpleNamespace
+import zlib
 
 import pytest
 
@@ -7,6 +8,24 @@ from test_parallel_pool import sessions
 from test_shared_history import journal, keys, signed, step
 from velveteen import enrollment as en, parallel_pool, shared_history
 from velveteen.shared_history import MAX_PAGE_RECORDS
+
+
+def test_negotiated_page_checks_compressed_and_expanded_bounds(sessions, tmp_path):
+    source, peer, _ = sessions
+    count = 2 * MAX_PAGE_RECORDS + 3
+    tip = _branch(source, tmp_path, count)
+    _connect(source, peer)
+    original = source.pipe.journal.page(tip, peer.pipe.tip)
+    assert len(original.splitlines()) == MAX_PAGE_RECORDS
+    request = dict(genesis=peer.pipe.space, tip=tip, until=peer.pipe.tip, page="zlib-v1")
+    meta, packed = source.handle(peer.pipe.owner, "shared/record", request)
+    assert meta == {"page": "zlib-v1"} and len(packed) < len(original)
+    parts = shared_history.unpack_page(packed)
+    assert len(parts) == count and parts[0] == source.pipe.journal.raw(tip)
+    for bad in (packed[:-1], packed + b"x", packed * 2, b"garbage", zlib.compress(b"x" *
+                (shared_history.MAX_RECORD + 1)), zlib.compress(b"a\n" * shared_history.PACKED_PAGE_RECORDS + b"a")):
+        with pytest.raises(ValueError):
+            shared_history.unpack_page(bad)
 
 
 def _branch(source, tmp_path, count):

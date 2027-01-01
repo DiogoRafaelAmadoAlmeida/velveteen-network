@@ -106,6 +106,7 @@ class Wire:
         self._pending, self._parts = {}, {}
         self._seen, self._cache = OrderedDict(), OrderedDict()
         self._outbox, self._work = queue.Queue(16), queue.Queue(4)
+        self._presence = queue.Queue(16)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._listener = None
@@ -200,7 +201,7 @@ class Wire:
                 if remaining <= 0 or self._stop.is_set():
                     break
                 try:
-                    self._outbox.put_nowait((header, content, attempt, event, deadline))
+                    self._enqueue(header, content, attempt, event, deadline)
                 except queue.Full:
                     raise RuntimeError("RPC sender busy") from None
                 if event.wait(remaining / (self.retries + 1 - attempt)):
@@ -229,16 +230,34 @@ class Wire:
                 self._pending.pop(rid)
                 self._parts.pop((agent_id, rid, "reply"), None)
 
+    def _enqueue(self, header, body, attempt, cancel, deadline):
+        # A single slow layer can occupy the bridge for an entire heartbeat.
+        # Reserve a bounded lane only for one-frame membership and handshakes.
+        urgent = len(body) <= CHUNK and (header["op"] == "shared/status"
+                                         or header["kind"] in ("hello", "ready"))
+        lane = self._presence if urgent else self._outbox
+        lane.put_nowait((header, body, attempt, cancel, deadline))
+
+    def _send_presence(self):
+        try:
+            self._transmit(*self._presence.get_nowait())
+        except (queue.Empty, RuntimeError, ValueError, OSError):
+            pass
+
     def _send(self):
         while not self._stop.is_set():
+            self._send_presence()
             try:
-                self._transmit(*self._outbox.get(timeout=0.1))
+                self._transmit(*self._outbox.get(timeout=0.025))
             except (queue.Empty, RuntimeError, ValueError, OSError):
                 # Delivery is uncertain. Only the caller retries, with the original signed request ID.
                 continue
 
     def _transmit(self, header, body, attempt, cancel, deadline):
         for index, start in enumerate(range(0, max(1, len(body)), CHUNK)):
+            if index:
+                # At most one control frame per chunk so bulk traffic progresses.
+                self._send_presence()
             if self._stop.is_set() or cancel.is_set() or time.monotonic() >= deadline:
                 break
             peer = self._peer(header["recipient"])
@@ -399,7 +418,7 @@ class Wire:
         return None
 
     def _respond(self, header, body, attempt):
-        self._outbox.put_nowait((header, body, attempt, self._stop, time.monotonic() + self.timeout))
+        self._enqueue(header, body, attempt, self._stop, time.monotonic() + self.timeout)
 
     def _serve(self):
         while not self._stop.is_set():

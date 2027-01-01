@@ -99,6 +99,8 @@ function progress(job) {
   if (job.status !== "running") return "";
   const p = job.progress || {};
   if (p.status === "storage") return "Waiting for space to save the next update.";
+  if (p.status === "synchronizing") return "Checking the shared model before the next lesson. Reading position saved.";
+  if (p.status === "turn") return "Another reader has the next lesson. This computer can still run shared layers.";
   if (job.practice && p.status === "training") return "Practicing a previous passage. Reading positions stay saved.";
   if (p.status === "evaluating") {
     const action = p.phase === "during book review" ? "Reviewing the book’s held-out passages" :

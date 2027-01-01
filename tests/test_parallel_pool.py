@@ -129,6 +129,75 @@ def test_incoming_status_survives_simultaneous_outbound_timeout(sessions, monkey
     assert not a._probe_retry
 
 
+def test_one_lost_reply_keeps_both_counts_until_real_expiry(sessions, monkeypatch):
+    a, b, _ = sessions
+    clock = [1000.]
+    monkeypatch.setattr(parallel_pool.time, "monotonic", lambda: clock[0])
+    a.wire.instances.update({p.pipe.owner: p for p in (a, b)})
+    a._probe(a.wire.refresh())
+    deadline = a.online[b.pipe.owner][0]
+    send = a.wire.call
+
+    def lost_reply(agent, op, *args, **kwargs):
+        assert op == "shared/status" and kwargs["timeout"] > 4
+        send(agent, op, *args, **kwargs)
+        clock[0] += kwargs["timeout"]
+        raise TimeoutError
+
+    monkeypatch.setattr(a.wire, "call", lost_reply)
+    a._probe(a.wire.refresh())
+    assert a.status()["peers"] == b.status()["peers"] == 2
+    assert a.online[b.pipe.owner][0] == deadline and not a._probe_retry
+    clock[0] = deadline + 1
+    assert a.status()["peers"] == b.status()["peers"] == 1
+    with pytest.raises(ValueError, match="membership"):
+        a.handle(b.pipe.owner, "shared/capacity", b._hello())
+
+
+def test_catchup_holds_the_parent_then_uses_each_remote_tensor_once(sessions, tmp_path):
+    a, b, _ = sessions
+    for pool, rate in ((b, .001), (a, .01)):
+        online(pool)
+        assert pool.train_once(tmp_path / "lesson", lr=rate)["accepted"]
+    assert a.train_once(tmp_path / "lesson")["accepted"]
+    selected, previous = a.pipe.tip, b.pipe.tip
+    old_files = [b.worker._path(b.pipe.space, d) for d in b.pipe.state["digests"]]
+    a.wire.instances[b.pipe.owner] = b
+    a.wire.calls.clear()
+    a.refresh(a.wire.refresh())
+    assert a.pipe.tip == selected and a.status()["peers"] == 2 and not a.status()["synced"]
+    assert "same model" in a.warning
+    assert not any(op in ("shared/put", "shared/backup") for op, _, _ in a.wire.calls)
+    b.wire.calls.clear()
+    b.refresh(b.wire.refresh())
+    reads = [m["digest"] for op, m, _ in b.wire.calls if op == "shared/read"]
+    expected = list(a.pipe.state["digests"])
+    # Growth can assign the new block to A. B reads that extra disk backup.
+    if b.pipe.state["placements"][-1] == [a.pipe.owner]:
+        expected.append(b.pipe.state["digests"][-1])
+    assert sorted(reads) == sorted(expected)
+    assert all(f.is_file() for f in old_files) and b.pipe.journal.verify(previous)["generation"] == 1
+    online(a, b)
+    assert a.pipe.tip == b.pipe.tip and a.pipe.state["previous"] == selected
+    assert a.status()["synced"] and b.status()["synced"]
+    assert a.pipe._transfers is b.pipe._transfers is None
+
+
+def test_opted_in_readers_rotate_after_rejection_and_release_on_stop(sessions):
+    a, b, _ = sessions
+    for p in (a, b):
+        p.job = dict(status="running")
+    online(a, b)
+    first, second = sorted((a, b), key=lambda p: p.pipe.owner)
+    assert first._reader_turn() and not second._reader_turn()
+    first._attempts += 1
+    first._probe([])
+    assert not first._reader_turn() and second._reader_turn()
+    second.job = dict(status="stopping")
+    second._probe([])
+    assert first._reader_turn()
+
+
 def test_automatic_growth_convergence_and_online_chat(sessions):
     a, b, c = sessions
     for p in sessions:

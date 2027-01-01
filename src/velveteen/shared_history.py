@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import zlib
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
 
@@ -34,11 +35,29 @@ from .parallel_worker import MAX_PACKET, checked_config, content
 DOMAIN = "velveteen-shared-decoder-history-v1"
 MAX_RECORD = 512 * 1024
 MAX_PAGE_RECORDS = 64
+PACKED_PAGE_RECORDS = 192
 MAX_JOURNAL = 512 * 1024**2
-MAX_RETRY_BYTES = 16 * 1024**2
-MAX_RETRY_RECORDS = 8192
+MAX_RETRY_BYTES = 32 * 1024**2
+MAX_RETRY_RECORDS = 16384
 LOSS_TOLERANCE = 1e-5
 MIN_IMPROVEMENT = 1e-6
+
+
+def unpack_page(payload: bytes) -> list[bytes]:
+    """Decode exactly one bounded stream. Never decompress an unchecked tail."""
+    if not payload or len(payload) > MAX_RECORD:
+        raise ValueError("invalid history page size")
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(payload, MAX_RECORD + 1)
+    except zlib.error as exc:
+        raise ValueError("invalid compressed history") from exc
+    if len(raw) > MAX_RECORD or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise ValueError("invalid compressed history length")
+    records = raw.split(b"\n", PACKED_PAGE_RECORDS)
+    if len(records) > PACKED_PAGE_RECORDS or not all(records):
+        raise ValueError("invalid history page")
+    return records
 
 
 def rank(tip: str, body: dict) -> tuple:
@@ -233,10 +252,10 @@ class Journal:
         self._decode(tip, raw)
         return raw
 
-    def page(self, tip: str, stop: str) -> bytes:
+    def page(self, tip: str, stop: str, *, packed=False) -> bytes:
         """Return a bounded suffix of canonical, newline-free records, newest first."""
         records, size = [], 0
-        while len(records) < MAX_PAGE_RECORDS:
+        while len(records) < (PACKED_PAGE_RECORDS if packed else MAX_PAGE_RECORDS):
             try:
                 raw = self._bytes(tip)
                 if size + len(raw) > MAX_RECORD:
@@ -251,7 +270,8 @@ class Journal:
             tip = body["previous"]
             if tip in (None, self.genesis, stop):
                 break
-        return b"\n".join(records)
+        raw = b"\n".join(records)
+        return zlib.compress(raw, 1) if packed else raw
 
     def read(self, tip: str) -> dict:
         """Check one record. Use verify before restoring a tip from disk."""

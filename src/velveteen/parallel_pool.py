@@ -14,8 +14,12 @@ from .model_parallel import FAULT
 from .parallel_capacity import memory_choices, memory_max_mib, storage_choices, storage_max_gib
 from .parallel_learning import train
 from .parallel_worker import GIB, MIB, StorageFull, content
-from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank
+from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank, unpack_page
 from .shared_model import SharedPipeline
+
+LEASE_SECONDS = 75
+PROBE_SECONDS = 12
+TRANSFER_SECONDS = 90
 
 
 class Pool:
@@ -31,6 +35,7 @@ class Pool:
         self.wire = None
         self.stop, self.cancel = Event(), Event()
         self.job = {"status": "idle"}
+        self._attempts = 0
         self.training_thread = None
         self.warning = self.network_error = self.activity = ""
         self.operation, self.directory, self.probing = Lock(), Lock(), Lock()
@@ -163,6 +168,8 @@ class Pool:
     def _hello(self):
         row = dict(genesis=self.pipe.space, tip=self.pipe.tip, budget=self.worker.budget,
                    training=self.worker.training, reader=self.job["status"] == "running")
+        if row["reader"]:
+            row["attempts"] = self._attempts
         generation, tip = self._progress
         if generation > self.pipe.state["generation"]:
             row["history_tip"] = tip
@@ -182,7 +189,16 @@ class Pool:
         with self.worker.lock:
             self.pipe.retain_for_peer()
             with self.directory:
-                self.online[agent] = (time.monotonic() + 35, row)
+                self.online[agent] = (time.monotonic() + LEASE_SECONDS, row)
+
+    def _touch(self, agent):
+        # Successful authenticated work keeps an existing membership alive.
+        # Only status can establish membership or change its advertised tip.
+        with self.directory:
+            now = time.monotonic()
+            lease = self.online.get(agent)
+            if lease and lease[0] > now:
+                self.online[agent] = (now + LEASE_SECONDS, lease[1])
 
     def status(self):
         peers = self.members()
@@ -223,8 +239,17 @@ class Pool:
             return self._hello(), b""
         if agent not in self.members():
             raise ValueError("refresh membership first")
+        result = self._serve(agent, method, meta, data)
+        self._touch(agent)
+        return result
+
+    def _serve(self, agent, method, meta, data):
         if method == "record":
             if _id(meta.get("until")):
+                if meta.get("page") == "zlib-v1":
+                    packed = self.pipe.journal.page(meta["tip"], meta["until"], packed=True)
+                    if len(packed) <= MAX_RECORD:
+                        return {"page": "zlib-v1"}, packed
                 return {}, self.pipe.journal.page(meta["tip"], meta["until"])
             return {}, self.pipe.journal.raw(meta["tip"])
         if method == "announce":
@@ -243,10 +268,14 @@ class Pool:
             return {}, b""
         return self.pipe.serve(agent, method, meta, data)
 
-    def call(self, agent, op, meta, payload=b"", *, timeout=20):
+    def call(self, agent, op, meta, payload=b"", *, timeout=None):
         if self.stop.is_set() or agent not in self.members():
             raise ValueError("participant no longer online")
-        return self.wire.call(agent, "shared/" + op, dict(meta, genesis=self.pipe.space), payload, timeout=timeout)
+        if timeout is None:
+            timeout = TRANSFER_SECONDS if op in ("put", "backup", "read", "forward", "backward") else 20
+        reply = self.wire.call(agent, "shared/" + op, dict(meta, genesis=self.pipe.space), payload, timeout=timeout)
+        self._touch(agent)
+        return reply
 
     def announce(self, tip, data):
         for agent in self.members():
@@ -276,20 +305,24 @@ class Pool:
                 with self.directory:
                     prior = self.online.get(agent)
                 try:
-                    row, _ = self.wire.call(agent, "shared/status", self._hello(), timeout=4)
+                    timeout = PROBE_SECONDS if agent in known else 4
+                    row, _ = self.wire.call(agent, "shared/status", self._hello(), timeout=timeout)
                     self._remember(agent, row)
                 except FAULT as exc:
                     with self.directory:
                         if self.online.get(agent) is not prior:
                             continue  # An inbound status renewed this lease during the probe.
+                        if isinstance(exc, TimeoutError) and prior and prior[0] > time.monotonic():
+                            continue  # Keep the existing expiry. Retry on the next heartbeat.
                         self.online.pop(agent, None)
                     if isinstance(exc, TimeoutError):
                         self._probe_retry[agent] = time.monotonic() + 30
 
-    def _history(self, tip, agents, *, timeout=20):
+    def _history(self, tip, agents, *, timeout=40):
         """Batch long histories. Old peers ignore 'until' and return one record."""
         page = {}
         until = self.pipe.tip
+        refreshed = {}
         def fetch(record):
             if record in page:
                 return page.pop(record)
@@ -301,14 +334,26 @@ class Pool:
                         lease = self.online.get(peer)
                     if self.stop.is_set() or not lease:
                         continue
-                    if lease[0] <= time.monotonic() + timeout + 4:
-                        row, _ = self.wire.call(peer, "shared/status", self._hello(), timeout=4)
+                    now = time.monotonic()
+                    if (lease[0] <= now + timeout + PROBE_SECONDS
+                            or now - refreshed.setdefault(peer, now) >= 30):
+                        row, _ = self.wire.call(peer, "shared/status", self._hello(),
+                                                timeout=min(timeout, PROBE_SECONDS))
                         self._remember(peer, row)
-                    _, raw = self.call(peer, "record", {"tip": record, "until": until}, timeout=timeout)
+                        refreshed[peer] = time.monotonic()
+                    request = {"tip": record, "until": until}
+                    if tip == lease[1]["tip"]:
+                        request["page"] = "zlib-v1"
+                    reply, raw = self.call(peer, "record", request, timeout=timeout)
                     if not raw or len(raw) > MAX_RECORD:
                         continue
-                    parts = raw.split(b"\n", MAX_PAGE_RECORDS)
-                    if len(parts) > MAX_PAGE_RECORDS or content(parts[0]) != record:
+                    if reply.get("page") == "zlib-v1" and "page" in request:
+                        parts = unpack_page(raw)
+                    else:
+                        parts = raw.split(b"\n", MAX_PAGE_RECORDS)
+                        if len(parts) > MAX_PAGE_RECORDS:
+                            continue
+                    if content(parts[0]) != record:
                         continue
                     # The journal requests each parent by hash, checks its
                     # signature and replays every transition before we count.
@@ -341,7 +386,7 @@ class Pool:
                 except FAULT:
                     self._relay_retry[tip] = time.monotonic() + 30
 
-    def _sync(self):
+    def _sync(self, *, before_lesson=False):
         """Compare *verified* revisions, independent of discovery order or who came online first."""
         pipe = self.pipe
         with self.directory:
@@ -368,10 +413,18 @@ class Pool:
                     break
             except FAULT:
                 unresolved = True
-        pipe.rebalance()
+        # Serve the current immutable revision while another computer checks
+        # it. Pushing our own placement in parallel can saturate both bridges
+        # and create competing growth events on unrelated parents.
+        waiting = any(row["tip"] != pipe.tip for row in self.members().values())
+        if not waiting and not before_lesson:
+            pipe.rebalance()
         self._snapshot()
-        self.warning = ("Some advertised updates could not be verified. Using the last verified model."
-                        if unresolved else "")
+        self.warning = ""
+        if unresolved:
+            self.warning = "Could not verify every update yet. Retrying from the last verified model."
+        elif waiting:
+            self.warning = "Waiting for connected computers to verify the same model before sharing new lessons."
         if not unresolved and pipe.study_guard and any(
                 (pipe.tip, tip) in pipe.study_guard.declined for _, tip, _ in candidates):
             self.warning = "Kept the local model because a peer update failed the learning checks."
@@ -381,6 +434,7 @@ class Pool:
                     if self.pending.get(agent) == tip:
                         self.pending.pop(agent)
                 _durable_json(self.root / "pending.json", self.pending)
+        return not waiting and not (unresolved and live)
 
     def refresh(self, profiles):
         self._probe(profiles)
@@ -391,8 +445,10 @@ class Pool:
                 try:
                     self.activity = "Synchronizing the shared model"
                     self._sync()
+                except TimeoutError:
+                    self.warning = "A Holochain transfer timed out. Retrying from the last verified model."
                 except FAULT:
-                    self.warning = "Waiting for enough memory and a verified copy of every layer. Retrying automatically."
+                    self.warning = "Waiting for a verified copy of each layer and enough space. Retrying automatically."
                 finally:
                     self.activity = ""
                     self.pipe.lock.release()
@@ -418,6 +474,32 @@ class Pool:
                            cancel=self.cancel, report=lambda _: None, lr=lr, start_offset=start)
             self._snapshot()
             return result
+
+    def _reader_turn(self):
+        # A courtesy turn, never a signing permission. Each completed attempt
+        # (including a rejection) advances the rotation on a common view.
+        readers = {self.pipe.owner: self._attempts}
+        for agent, row in self.members().items():
+            attempts = row.get("attempts")
+            if row["reader"] and type(attempts) is int and 0 <= attempts < 2**63:
+                readers[agent] = attempts
+        return sorted(readers)[sum(readers.values()) % len(readers)] == self.pipe.owner
+
+    def _before_lesson(self, event):
+        """Wait outside the model lock and before opening a reading transaction."""
+        start = time.monotonic()
+        if self.members():
+            # Advertise consent even if both readers started between heartbeats.
+            self._probe([])
+        while not self.cancel.is_set():
+            with self.pipe.lock:
+                aligned = self._sync(before_lesson=True)
+                if aligned and (self._reader_turn() or time.monotonic() - start >= 120):
+                    self.job = dict(self.job, progress=event)
+                    return
+            self.job = dict(self.job, progress={"status": "turn" if aligned else "synchronizing"})
+            self.cancel.wait(3)
+        raise InterruptedError("training stopped")
 
     def _learn(self, job_id):
         def wait_for_storage():
@@ -456,12 +538,12 @@ class Pool:
                 changes["reading"] = dict(event["reading"], last_accepted=event["accepted"])
             self.job = dict(self.job, **changes)
             if status == "completed":
+                self._attempts += 1
                 with self.pipe.lock:
                     self._snapshot()
                 wait_for_storage()
             if status == "training":
-                with self.pipe.lock:
-                    self._sync()
+                self._before_lesson(event)
                 wait_for_storage()
 
         status = "cancelled"
