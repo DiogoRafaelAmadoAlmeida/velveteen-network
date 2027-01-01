@@ -61,6 +61,8 @@ Upgraded peers announce their baseline revision over Holochain. A computer that 
 
 Keep **Include six other subjects** enabled on the training computer for extra practice. Public lessons still use their own saved positions. Each accepted recovery step must improve the original exam, pass all local checks, reduce the combined excess above the measured limits and avoid introducing a new failure. Once the scores meet the limits, further local updates must keep them there while those peers remain connected. A peer only switches after its own independent checks pass. Recovery can take many lessons and convergence is not guaranteed. The published v0.1.14-alpha installers do not include this scheduling change.
 
+**Mixed versions.** A reader with the original scheduler can still propose a model that improves the overall exam while making recovery harder. Newer computers check incoming proposals against their own original rules. Refusing all incoming work that missed another computer's target would risk splitting the network. Until every active reader has the new scheduler, you can select **Stop training** on the older readers and keep them connected. They can still contribute layer computations. Leave a reader with the new scheduler training and the lagging computer online.
+
 ## How progressive growth works
 
 The tied vocabulary matrix and final normalization form stage zero. Each following stage is one complete decoder block. On a given membership and capacity view, every computer calculates the same placement. The first entry in each row is the primary storage assignment. Other entries are standby replicas. Any computer can use a temporary copy of stage zero to answer its own chat or take a training step.
