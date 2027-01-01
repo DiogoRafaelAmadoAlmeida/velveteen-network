@@ -4,9 +4,17 @@ Updated: 2027-01-01
 
 ## Session handoff
 
+### Learning Health guidance · development build · 1 January 2027
+
+**Start here.** [Learning Health](MODEL_PARALLEL.md#learning-health) now explains what each measure means and which direction is better. The recommendation appears first. **Target reached** uses the actual loss drop, even before a period finishes. The rate per 1,000 attempts is an estimate during a partial period. Subjects show Lower, Stable or Review. Failed checks take priority over expansion advice and missing scores prompt a retention check before a trial.
+
+**Decision.** The panel updates advice automatically. A sustained slowdown on fixed examples cannot show whether a larger model will help. Before expanding, check the learning rate and material, then compare one extra layer separately at equal training time on fresh examples. Keep monitoring retention and resource use. This dashboard change leaves the reader, measurements, model, Holochain messages and existing participant-based growth rules unchanged. Published installers still predate Learning Health.
+
+**Verification.** All 884 runnable Python tests passed on Linux with one native Apple Silicon skip. All 53 dashboard and four Holochain client tests passed. The dashboard tests covered a near miss that would round up to the target, an early success, the start of a new period and unavailable or failing retention checks. The browser preview with simulated measurements fit eight widths from 320 to 1,280 pixels. A private two-conductor Holochain exercise checked restarts, synchronization, growth, retention, chat and solo recovery after the first conductor stopped.
+
 ### Learning Health · development build · 1 January 2027
 
-**Start here.** Open [Learning Health](MODEL_PARALLEL.md#learning-health) above chat. The chart uses signed evaluation history. Local rates begin with the first timed step. The [observer](ARCHITECTURE.md#learning-health) reuses the seven subject checks and keeps up to eight completed periods plus the current one. Three consecutive periods of 1,000 attempts with less than 0.0005 loss reduction each trigger a possible plateau. This advisory rule needs testing against longer runs and fresh evaluation material before drawing conclusions about capacity. It never requests more layers. Published v0.1.10-alpha downloads remain unchanged.
+Open [Learning Health](MODEL_PARALLEL.md#learning-health) above chat. The chart uses signed evaluation history. Local rates begin with the first timed step. The [observer](ARCHITECTURE.md#learning-health) reuses the seven subject checks and keeps up to eight completed periods plus the current one. Three consecutive periods of 1,000 attempts with less than 0.0005 loss reduction each trigger a possible plateau. This advisory rule needs testing against longer runs and fresh evaluation material before drawing conclusions about capacity. It never requests more layers. Published v0.1.10-alpha downloads remain unchanged.
 
 **Upgrade comparison.** A synthetic v0.1.10-alpha desktop reached generation 2 before the switch. Opening it preserved every file, identity, score, selected revision and test reply. Two more updates produced the exact generation 4 weight digests, loss and reply of a control trained entirely on v0.1.10-alpha. The older reader could still reopen that workspace. Switching back to the development build restored the measurements.
 

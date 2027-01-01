@@ -60,6 +60,8 @@ The observer stores one signed `shared-v2/model/learning-health.json` per worksp
 
 The loopback `/api/pool` response includes a cached `learning_health` snapshot only for a matching revision. Polling does not replay the journal or rescore weights. The observer adds no peer messages, signed model fields or model copies. Its [plateau rule and expansion advice](MODEL_PARALLEL.md#learning-health) do not participate in acceptance, growth, adaptive learning rates or scheduling. Fixed evaluations can miss forgetting outside their samples and cannot establish that capacity caused a slowdown.
 
+The [desktop display](src/velveteen/static/parallel.js) compares the unrounded gain with the observer’s threshold. A projected rate alone cannot mark a period successful. The progress bar counts attempts independently of loss. A retention failure takes priority over expansion advice. Missing checks during a plateau prompt verification before any trial. The browser only reads existing measurements and leaves the separate participant-based growth policy unchanged.
+
 ### Independent desktop limits and candidate storage
 
 In v0.1.7-alpha, the loopback dashboard reads [local capacity](src/velveteen/parallel_capacity.py) from the machine running the service. Linux estimates nominal whole GiB from physical pages and respects detected cgroup ceilings. The disk maximum counts existing managed weight bytes and user-available space on the shard filesystem. The RAM limit covers resident weight tensors. Other allocations, book data, journals and Holochain storage remain separate. Only the chosen weight budget is used in shared placement. The local menus stay on this computer.

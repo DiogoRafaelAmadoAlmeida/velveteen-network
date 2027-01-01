@@ -267,7 +267,7 @@ function lossTrend({ series, generation, loss }) {
   show("health-chart", series.length >= 2);
   if (series.length < 2) {
     write("health-delta", "");
-    write("health-range", "A trend appears after an accepted update. Lower loss is better.");
+    write("health-range", "A trend appears after an accepted update.");
     return;
   }
   const span = series.length - 1;
@@ -278,7 +278,7 @@ function lossTrend({ series, generation, loss }) {
   $("health-area").setAttribute("points", "0,78 " + points + " 400,78");
   write("health-delta", healthNumber(series[0] - loss) + " lower over " + span + (span === 1 ? " update" : " updates"));
   write("health-range", "Generations " + healthCount(generation - span) + "–" + healthCount(generation) +
-    " · " + healthNumber(series[0]) + " → " + healthNumber(loss) + ". Lower is better.");
+    " · " + healthNumber(series[0]) + " → " + healthNumber(loss) + ".");
 }
 function retentionChecks(checks) {
   show("health-subjects", Boolean(checks?.length));
@@ -286,34 +286,54 @@ function retentionChecks(checks) {
   write("health-retained", checks?.length ? passed + " / " + checks.length : checks ? "Pending" : "Off");
   write("health-baseline", !checks ? "Subject checks begin when you train with the six other subjects included." :
     !checks.length ? "Waiting for measurements on the current weights." :
-    passed + " of " + checks.length + " checks within tolerance of the first mixed lesson. Lower loss is better.");
-  $("health-checks").replaceChildren(...(checks || []).map(c => healthRow([
-    c.subject + (c.passed ? "" : " · Review"), healthNumber(c.baseline), healthNumber(c.loss)
-  ], !c.passed)));
+    passed + " of " + checks.length + " checks passed. Review any loss more than 0.00001 above baseline.");
+  $("health-checks").replaceChildren(...(checks || []).map(c => {
+    const baseline = healthNumber(c.baseline), loss = healthNumber(c.loss);
+    const result = !c.passed ? "Review" : c.loss < c.baseline && baseline !== loss ? "Lower" : "Stable";
+    return healthRow([c.subject, baseline, loss, result], !c.passed);
+  }));
 }
-function expansionAdvice({ plateau: rule, active, retention }) {
+// Keep a near miss visibly below the target, even when six decimals would round up.
+function periodGain(gain, threshold) {
+  return gain < threshold && Number(healthNumber(gain)) >= threshold ?
+    "< " + threshold : healthNumber(gain);
+}
+function expansionAdvice({ plateau: rule, active, retention, completed }) {
+  const targetMet = active.gain >= rule.threshold;
   const states = {
-    collecting: ["Gathering data", "Wait for a full period", "Keep training to establish a rate of improvement."],
+    collecting: ["Gathering data", "Keep training at this size", "Complete the first period to see how much Velveteen improves before considering more parameters."],
     improving: ["No plateau", "Keep the current size", "The last full period met the improvement target."],
-    slow: ["Slow improvement", "Monitor the next period", "Check the learning rate and variety of material before considering more layers."],
-    recovering: ["Gains recovering", "Keep the current size", "The current period has already reached the improvement target."],
+    slow: ["Slow improvement", "Keep the current size", "Check the learning rate and variety of material while the next period runs."],
+    recovering: ["Gains recovering", "Keep the current size", "Learning has picked up. This period has already met the improvement target."],
     possible_plateau: ["Possible plateau", "Consider a controlled trial",
-      "Check the learning rate, vary the material and test on fresh examples. If progress still stalls, compare one extra layer at equal training time."]
+      "Check the learning rate, vary the material and test on fresh examples. If gains still stall, try one extra layer separately at equal training time."],
+    reached: ["Target reached", "Keep the current size", "Velveteen has already met the improvement target for this period. Let training continue."]
   };
-  let [label, advice, reason] = states[rule.status];
+  const status = targetMet && rule.status !== "recovering" ? "reached" : rule.status;
+  let [label, advice, reason] = states[status];
   const review = retention?.some(check => !check.passed);
   if (review) {
+    label = "Check retention";
     advice = "Review retention first";
-    reason = "Check the subjects outside their baseline tolerance before testing a larger model.";
+    reason = "Recheck the subjects marked Review on fresh examples before adding parameters.";
+  } else if (status === "possible_plateau" && !retention?.length) {
+    advice = "Check retention before expanding";
+    reason = "Verify previous skills and try fresh examples before testing more parameters. Slow progress alone cannot identify the cause.";
   }
   write("health-status", label);
-  $("health-status").classList.toggle("watch", review || ["possible_plateau", "slow"].includes(rule.status));
-  $("health-status").classList.toggle("ready", ["improving", "recovering"].includes(rule.status) && !review);
+  $("health-status").classList.toggle("watch", review || ["possible_plateau", "slow"].includes(status));
+  $("health-status").classList.toggle("ready", ["improving", "recovering", "reached"].includes(status) && !review);
   write("health-advice", advice);
   write("health-reason", reason);
-  write("health-plateau", "Plateau watch · " + rule.consecutive + " of " + rule.required +
-    " consecutive periods below a " + rule.threshold + " loss drop. This period has " +
-    healthCount(active.attempts) + " of " + healthCount(rule.window) + " attempts.");
+  write("health-rule", "A possible plateau means loss fell by less than " + rule.threshold + " in each of " +
+    rule.required + " full periods in a row. Only then consider testing more parameters.");
+  write("health-plateau", "Slow periods in a row · " + rule.consecutive + " of " + rule.required + " · " +
+    healthCount(active.attempts) + " of " + healthCount(rule.window) + " attempts this period");
+  const gain = active.attempts ? active.gain : completed.at(-1)?.gain;
+  write("health-gain", gain == null ? "The first completed attempt starts the count." :
+    (active.attempts ? "Actual loss drop so far" : "Last full period’s loss drop") + " · " +
+    periodGain(gain, rule.threshold) + " · Goal " + rule.threshold + (gain >= rule.threshold ? " · Target met" : ""));
+  $("health-gain").classList.toggle("met", gain >= rule.threshold);
   $("health-progress").max = rule.window;
   $("health-progress").value = active.attempts;
 }
@@ -331,19 +351,22 @@ function learningHealth(data, model) {
   write("health-accepted", attempts ? (100 * accepted / attempts).toFixed(1) + "%" : "—");
   write("health-hour", healthNumber(per_hour));
   write("health-rate", healthNumber(per_hour));
-  write("health-efficiency", healthNumber(per_thousand));
+  write("health-efficiency", periodGain(per_thousand, data.plateau.threshold));
   write("health-sample", !attempts ? "Waiting for the first completed training attempt on this computer." :
     (active.attempts ? "This period" : "Last full period") + " · " + healthCount(accepted) + " of " +
     healthCount(attempts) + " accepted in " + (seconds < 60 ? Math.max(.1, seconds).toFixed(1) + " s" :
       (seconds / 60).toFixed(1) + " min") + " of active training.");
-  write("health-estimate", !attempts ? "Earlier generations have no recorded training time." :
-    active.attempts ? "Rates are estimates. Early results can vary widely." : "Rates cover the last complete period.");
+  const target = data.plateau.threshold;
+  const pace = per_thousand >= target ? "At or above" : "Below";
+  write("health-estimate", !attempts ? "Higher is better. Aim for at least " + target + " per full period." :
+    pace + " the " + target + " target. " + (active.attempts ?
+      "Higher is better. This estimate can change quickly early on." : "Actual gain for the last full period. Higher is better."));
   const periods = completed.map((p, i) => [i === completed.length - 1 ? "Last full" :
     (completed.length - i) + " periods ago", p]);
   if (active.attempts) periods.push(["Current", active]);
   show("health-periods", periods.length > 0);
   $("health-history").replaceChildren(...periods.reverse().map(([name, p]) => healthRow([
-    name, p.accepted + " / " + healthCount(p.attempts), healthNumber(p.gain), healthNumber(p.per_hour)
+    name, p.accepted + " / " + healthCount(p.attempts), periodGain(p.gain, target), healthNumber(p.per_hour)
   ])));
   lossTrend(data);
   retentionChecks(retention);

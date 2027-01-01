@@ -73,9 +73,15 @@
         </svg>
       </summary>
       <p class="health-alert" id="health-unsaved" hidden>These measurements are in memory. Velveteen couldn’t save them for the next launch.</p>
+      <div class="health-advice">
+        <h3>Model expansion <span id="health-advice"></span></h3>
+        <p id="health-reason"></p>
+        <p class="fine">Parameters are the numbers Velveteen adjusts as it learns. An extra layer adds more of them and costs more time and memory per step.</p>
+      </div>
       <div class="health-grid">
         <div>
           <h3>Evaluation loss</h3>
+          <p>Loss measures prediction errors on a fixed test. <strong>Lower is better.</strong> A rise means predictions got worse.</p>
           <div class="row health-value">
             <strong id="health-loss">—</strong>
             <span id="health-delta"></span>
@@ -90,36 +96,44 @@
           <p id="health-range" class="fine"></p>
           <h3>Learning efficiency</h3>
           <p id="health-sample"></p>
-          <dl class="usage">
-            <div><dt>Loss drop per 1,000 attempts</dt><dd id="health-efficiency">—</dd></div>
-            <div><dt>Loss drop per active hour</dt><dd id="health-rate">—</dd></div>
+          <p class="fine">Accepted updates passed the learning checks. Even a few accepted updates can help if they lower loss enough.</p>
+          <dl class="usage health-rates">
+            <div>
+              <dt>Loss drop per 1,000 attempts</dt><dd id="health-efficiency">—</dd>
+              <dd class="fine" id="health-estimate"></dd>
+            </div>
+            <div>
+              <dt>Loss drop per active hour</dt><dd id="health-rate">—</dd>
+              <dd class="fine">Higher means faster progress during training and scoring. Zero means no measured gain. Compare full periods on the same computer.</dd>
+            </div>
           </dl>
-          <p class="fine" id="health-estimate"></p>
         </div>
         <div>
           <h3>Knowledge retention</h3>
+          <p>Compare the current loss with the baseline from the first mixed lesson. Lower or stable is good.</p>
           <p id="health-baseline"></p>
           <table id="health-subjects" hidden>
-            <thead><tr><th scope="col">Subject</th><th scope="col">Baseline</th><th scope="col">Current</th></tr></thead>
+            <thead><tr><th scope="col">Subject</th><th scope="col">Baseline</th><th scope="col">Current</th><th scope="col">Result</th></tr></thead>
             <tbody id="health-checks"></tbody>
           </table>
+          <h3 class="health-watch">Plateau watch</h3>
+          <p id="health-rule"></p>
+          <p id="health-plateau"></p>
+          <progress id="health-progress" aria-label="Attempts in this period" value="0" max="1000"></progress>
+          <p class="fine" id="health-gain"></p>
         </div>
       </div>
-      <div class="health-advice">
-        <h3>Model expansion <span id="health-advice"></span></h3>
-        <p id="health-reason"></p>
-        <p id="health-plateau"></p>
-        <progress id="health-progress" aria-label="Attempts in this period" value="0" max="1000"></progress>
-      </div>
       <details class="health-history">
-        <summary>Compare training periods and see how this works</summary>
+        <summary>Compare periods and decide when to add parameters</summary>
+        <p><strong>When to try a larger model</strong></p>
+        <p>After a possible plateau, check the learning rate, vary the material and test on fresh examples. If progress still stalls and retention checks pass, try one extra layer separately. Keep it only if it does better on fresh tests with equal training time, retains previous skills and fits the available memory.</p>
         <p>Each period covers 1,000 completed attempts on this computer. The timer includes training and scoring, including rejected attempts. It excludes downloads, pauses and time between steps. Only accepted updates reduce loss.</p>
         <table id="health-periods" hidden>
           <thead><tr><th scope="col">Period</th><th scope="col">Accepted</th><th scope="col">Loss drop</th><th scope="col">Per hour</th></tr></thead>
           <tbody id="health-history"></tbody>
         </table>
         <p>Timing starts with this feature and resumes across restarts. Adopting another revision from a peer or changing layers starts a new comparison. The chart follows the selected model’s signed history, including peer updates.</p>
-        <p>The plateau rule is a guide. These checks reuse fixed evaluation material. They can miss changes in other skills. This panel never changes the model.</p>
+        <p>A plateau means progress has slowed. It can have several causes. These checks reuse fixed material and can miss changes in other skills. This advice updates automatically and never changes the model.</p>
       </details>
     </details>
     <div class="grid">

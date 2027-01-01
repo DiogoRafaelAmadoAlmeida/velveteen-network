@@ -564,7 +564,10 @@ test("Learning Health renders the selected revision, rates and subject scores wi
   assert.equal(get("#health-rate").textContent, "0.001200");
   assert.equal(get("#health-efficiency").textContent, "0.001500");
   assert.equal(get("#health-retained").textContent, "1 / 1");
-  assert.match(get("#health-checks").textContent, /Science3.1800003.160000/);
+  assert.match(get("#health-checks").textContent, /Science3.1800003.160000Lower/);
+  assert.match(get("#health-estimate").textContent, /At or above.*0\.0005.*estimate/);
+  assert.match(get("#health-gain").textContent, /0\.000300/);
+  assert.doesNotMatch(get("#health-gain").textContent, /Target met/);
   assert.match(get("#health-range").textContent, /150–152/);
   assert.equal(get("#health-chart").hidden, false);
   assert.equal(get("#health-status").textContent, "Gathering data");
@@ -605,6 +608,10 @@ test("cold start, partial data, stalled training and recovery give distinct guid
   assert.equal(get("#health-hour").textContent, "0.001200");
   assert.equal(get("#health-history").children.length, 3);
   assert.equal(get("#health-status").textContent, "Possible plateau");
+  assert.match(get("#health-advice").textContent, /Check retention/);
+  health.retention = [{ subject: "Science", passed: true, loss: 3.180005, baseline: 3.18 }];
+  await api.refresh();
+  assert.match(get("#health-checks").textContent, /Stable/);
   assert.match(get("#health-advice").textContent, /controlled trial/);
   assert.match(get("#health-reason").textContent, /fresh examples/);
   health.plateau.status = "recovering";
@@ -613,7 +620,59 @@ test("cold start, partial data, stalled training and recovery give distinct guid
   health.retention = [{ subject: "Science", baseline: 3.18, loss: 3.19, passed: false }];
   await api.refresh();
   assert.equal(get("#health-retained").textContent, "0 / 1");
+  assert.match(get("#health-checks").textContent, /Review/);
+  assert.equal(get("#health-status").textContent, "Check retention");
   assert.match(get("#health-advice").textContent, /retention first/);
+  assert.deepEqual(posts, []);
+});
+
+test("expansion advice uses actual gain, even near a rounded target or early in a period", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  const h = data.learning_health = sampleHealth();
+  data.model.revision = h.revision;
+  Object.assign(h.active, { gain: .0004999, attempts: 999, per_thousand: .0004999 / .999 });
+  await api.refresh();
+  assert.equal(get("#health-status").textContent, "Gathering data");
+  assert.match(get("#health-estimate").textContent, /At or above/);
+  assert.match(get("#health-gain").textContent, /< 0\.0005/);
+  assert.doesNotMatch(get("#health-gain").textContent, /Target met/);
+
+  Object.assign(h.active, { gain: .0005, attempts: 596, per_thousand: .0005 / .596 });
+  await api.refresh();
+  assert.equal(get("#health-status").textContent, "Target reached");
+  assert.match(get("#health-advice").textContent, /current size/);
+  assert.match(get("#health-gain").textContent, /Target met/);
+  assert.match(get("#health-plateau").textContent, /596 of 1,000/);
+
+  h.completed.push({ ...h.active, attempts: 1000, per_thousand: .0005 });
+  h.active = { attempts: 0, accepted: 0, gain: 0, seconds: 0, per_hour: null, per_thousand: null };
+  h.plateau.status = "improving";
+  await api.refresh();
+  assert.equal(get("#health-status").textContent, "No plateau");
+  assert.match(get("#health-gain").textContent, /Last full period.*Target met/);
+  assert.match(get("#health-estimate").textContent, /last full period/);
+  assert.equal(get("#health-progress").value, 0);
+  assert.deepEqual(posts, []);
+});
+
+test("low efficiency warns without recommending growth on one slow period or missing checks", async () => {
+  const { get, api, data, posts } = await sharedLimits();
+  const h = data.learning_health = sampleHealth();
+  data.model.revision = h.revision;
+  Object.assign(h.active, { gain: 0, accepted: 0, per_hour: 0, per_thousand: 0 });
+  Object.assign(h.plateau, { threshold: .001, status: "slow", required: 4, consecutive: 1 });
+  h.completed = [{ ...h.active, attempts: 1000 }];
+  await api.refresh();
+  assert.match(get("#health-rule").textContent, /0\.001.*4 full periods/);
+  assert.match(get("#health-estimate").textContent, /Below.*0\.001/);
+  assert.match(get("#health-reason").textContent, /learning rate/);
+  assert.match(get("#health-advice").textContent, /current size/);
+  h.retention = null;
+  h.completed = Array(4).fill(h.completed[0]);
+  Object.assign(h.plateau, { status: "possible_plateau", consecutive: 4 });
+  await api.refresh();
+  assert.equal(get("#health-retained").textContent, "Off");
+  assert.match(get("#health-advice").textContent, /Check retention/);
   assert.deepEqual(posts, []);
 });
 
