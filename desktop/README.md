@@ -1,8 +1,8 @@
 # Velveteen Network desktop alpha
 
-Version 0.1.16-alpha keeps [network retention](../MODEL_PARALLEL.md#network-retention) goals across updates and brief disconnections. A refusal stays linked to the revision that failed. [Upgrade active readers first](../MODEL_PARALLEL.md#safe-upgrade-on-linux-and-macos), then the computer catching up. Back up each workspace separately with the app closed. Leave the lagging computer connected so it can check newer models independently.
+**Joining starts permanent cleanup of superseded weights**, including existing files. [Review what stays](../MODEL_PARALLEL.md#distributed-weight-cleanup). Version 0.1.17-alpha keeps [network retention](../MODEL_PARALLEL.md#network-retention) goals across updates and brief disconnections. A refusal stays linked to the revision that failed. [Upgrade active readers first](../MODEL_PARALLEL.md#safe-upgrade-on-linux-and-macos), then the computer catching up. Back up each workspace separately with the app closed. Leave the lagging computer connected so it can check newer models independently.
 
-[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.16-alpha)
+[Linux downloads](https://diogorafaelamadoalmeida.github.io/velveteen-network/) · [Apple Silicon download](https://diogorafaelamadoalmeida.github.io/velveteen-network/macos.html) · [Release and SHA-256 checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.17-alpha)
 
 The Linux and macOS apps open in their own window. Every conversation uses **Online chat** with the shared model. **Use public text only.** You decide whether to join each time you launch the app. You can compare [**Network generation** and **Local generation**](#run-one-model-across-computers) without starting the book reader.
 
@@ -48,19 +48,19 @@ The next round starts as soon as any upload and required checks finish. There is
 Under **This computer**, select a value and choose **Apply** beside it. The app remembers the two limits separately. Neither setting reserves space in advance.
 
 - **Cached weights in RAM** controls how much model data stays ready in memory. Choose in 2 GiB steps up to this computer’s maximum. A 16 GiB computer offers 2, 4, 6, 8, 10, 12, 14 and 16 GiB. If the detected maximum is between steps, it appears as the last choice. Velveteen keeps your current allowance until you change it. Computation, the operating system and other apps need additional RAM.
-- **Weights on disk** covers saved model shards, backups and temporary training weights. The largest choice includes space already used by those weights plus available space on that drive, rounded down to whole GiB. Keep space free for books, signed history, Holochain and other files.
+- **Weights on disk** covers current shards, working copies and temporary training weights. The largest choice includes space already used by those weights plus available space on that drive, rounded down to whole GiB. Keep space free for books, signed history, Holochain and other files.
 
 To make room for a new update, select **Review disk limit** and increase the disk allowance. Changing 8 GiB to 16 GiB leaves RAM unchanged. A waiting reader can resume when there is room. An idle reader stays off. Choose **Stop training** before changing RAM or reducing the disk limit. A smaller limit must still fit existing weights.
 
-**Freed since launch** shows separate totals for discarded temporary weights and superseded solo weights. When both the reader and worker run this update, rejected attempts release their temporary weights automatically. Older clients may still save rejected weights. The published v0.1.16-alpha keeps every previously saved weight, including unclassified files that might be peer backups. Check **Pool backups** before leaving. A remaining computer needs access to a complete copy of every layer to continue alone.
+**Freed since launch** reports discarded trials and superseded solo and shared weights separately. Older clients may still save rejected weights.
 
-**Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
+**Joining starts [automatic cleanup](../MODEL_PARALLEL.md#distributed-weight-cleanup).** Velveteen verifies the current model, saves independently measured subject scores for complete older revisions and permanently removes superseded weights. This includes files saved before the upgrade and applies even with training off. The current model, signed history, original baseline and reading progress stay in place. Scores cannot restore earlier models. Active peers, transfers and verification can temporarily require extra files. Check **Current model copies** before disconnecting.
 
 ## Learning Health
 
 **Shared learning** shows this computer’s book or unit, completed lessons since launch and work it performs for other readers. It also shows each connected computer’s last reported progress. [See how progress is counted](../MODEL_PARALLEL.md#how-progress-is-counted).
 
-In v0.1.16-alpha, **Online · Catch-up** means computers on the current revision can keep training while others verify it. The connected count includes computers catching up. The layer map covers the computers using the current revision. Upgrade each participant in place to see when a peer is checking weights, retrying, waiting for disk space or keeping its earlier model after a failed check. See [asynchronous catch-up](../MODEL_PARALLEL.md#asynchronous-catch-up).
+In v0.1.17-alpha, **Online · Catch-up** means computers on the current revision can keep training while others verify it. The connected count includes computers catching up. The layer map covers the computers using the current revision. Upgrade each participant in place to see when a peer is checking weights, retrying, waiting for disk space or keeping its earlier model after a failed check. See [asynchronous catch-up](../MODEL_PARALLEL.md#asynchronous-catch-up).
 
 **Learning Health → Network progress** shows verified updates and signed reports of attempts, accepted steps, active training time and improvement. Other participants can retain and relay these totals after you disconnect. Reports start with the first lesson on v0.1.13-alpha or later. Upgrading again keeps those totals. Detailed reading positions stay local.
 
@@ -89,7 +89,7 @@ To remove the app, use the Linux software installer or move the Mac app to the T
 
 ### Restore full weights before a downgrade
 
-The v0.1.17-alpha source [permanently removes superseded shared weights](../MODEL_PARALLEL.md#distributed-weight-cleanup) after local verification. Joining starts this process. **Current model copies** describes redundancy across active participants. The shared store keeps no historical rollback copies. Older software can read the remaining full current layers and original signed history but cannot use the new local measurements. Downgrading cannot recover retired weights.
+Velveteen Network v0.1.17-alpha [permanently removes superseded shared weights](../MODEL_PARALLEL.md#distributed-weight-cleanup) after local verification. Joining starts this process. **Current model copies** describes redundancy across active participants. The shared store keeps no historical rollback copies. Older software can read the remaining full current layers and original signed history but cannot use the new local measurements. Downgrading cannot recover retired weights.
 
 The command below applies **only** to leftover `.vd1` files from the earlier unpublished compression preview. A regular upgrade from v0.1.16-alpha needs no manual conversion. To expand surviving preview files before downgrading, allow enough free space and disk limit for their full representations plus one temporary layer. Quit the app and stop any separate readers. From the updated checkout with its Python dependencies installed, choose the correct path for your account.
 

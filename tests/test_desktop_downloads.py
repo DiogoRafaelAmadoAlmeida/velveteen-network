@@ -78,7 +78,8 @@ def test_desktop_links_and_consent(page, suffixes):
     assert "retries and spaced reviews" in hero and "256 tokens" in hero
     assert "MODEL_PARALLEL.md#automatic-layer-tests" in raw and "one extra layer" in raw
     assert "INTERNET_EDUCATION.md#mixed-curriculum" in raw and "separate position and learning rate" in raw
-    assert "Solo weight cleanup</strong> is automatic" in raw and "permanently removes weights" in raw
+    assert "Joining starts permanent cleanup of superseded weights" in hero
+    assert "MODEL_PARALLEL.md#distributed-weight-cleanup" in raw
     assert "reuse verified records while the app stays open" in raw
     assert "development build only" not in raw.lower()
     assert "INTERNET_EDUCATION.md#reading-progress-and-chat" in hero
@@ -117,7 +118,8 @@ def test_desktop_readmes_link_current_release_and_describe_reader_privacy():
         assert "Join Velveteen Network" in guide and "Disconnect and quit" in guide
         assert "as soon as any upload and required checks finish" in guide
         assert "Upgrading" in guide and "workspace" in guide
-        assert "Include six other subjects" in guide and "Solo weight cleanup is automatic" in guide
+        assert "Include six other subjects" in guide and "Joining starts [automatic cleanup]" in guide
+        assert "permanently removes superseded weights" in guide and "Current model copies" in guide
         assert "reuse verified records while the app stays open" in guide
     assert f"{DOWNLOAD}SHA256SUMS" in (ROOT / "README.md").read_text()
 
@@ -189,7 +191,7 @@ def test_distributed_model_guides_explain_automatic_sharing_growth_and_privacy()
         assert "Stop training" in section and "still compute for others" in section
         assert "last reader" in section and "new online lessons pause" in section
         assert "memory, storage and CPU time" in section and "reachable copy of every layer" in section
-        assert "Unique weights" in section and "Replicas" in section and "disk backups" in section
+        assert "Unique weights" in section and "Replicas" in section and "current copies" in section
         assert "previous peak" in section and "one trainable layer per additional computer" in section
         assert "enough capacity" in section and "initially preserves the model’s predictions" in section
         assert not re.search(r"\b(starter|host|session)\b", section, re.IGNORECASE)
@@ -233,5 +235,9 @@ def test_guides_explain_independent_storage_controls_and_upgrade_safety(name):
     assert "fit the stored weights" in guide and "leaves RAM unchanged" in guide
     assert "automatically discard rejected candidates" in guide and "also runs the update" in guide
     assert "Older clients may still save rejected weights" in guide
-    assert "all accepted history" in guide and "every weight saved before the upgrade" in guide
-    assert "backups" in guide
+    assert "every weight saved before the upgrade" not in guide
+    assert "permanently removes superseded weights" in guide and "files saved before the upgrade" in guide
+    assert "independently measured subject scores" in guide and "even with training off" in guide
+    assert "current model, signed history, original baseline and reading progress" in guide
+    assert "Scores cannot restore earlier models" in guide
+    assert "Current model copies" in guide and "Current model copies" in dashboard

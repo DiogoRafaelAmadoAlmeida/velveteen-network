@@ -1,16 +1,18 @@
 # Velveteen Network
 
-## Get Velveteen Network v0.1.16-alpha
+## Get Velveteen Network v0.1.17-alpha
 
 Every desktop conversation uses [Online chat](#run-one-model-across-computers) with the shared model. **Use public text only.** Other computers can help generate each reply. The desktop app includes the runtime, evaluation data and Holochain tools. No external browser or command line is required. The model is small and its replies can be incoherent.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.16-alpha/Velveteen-Network-0.1.16-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
-| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.16-alpha/Velveteen-Network-0.1.16-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
-| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.16-alpha/Velveteen-Network-0.1.16-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
+| Ubuntu or Debian · x86_64 | [Download .deb](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.17-alpha/Velveteen-Network-0.1.17-alpha-linux-amd64.deb) | Open with the software installer and choose **Install**. |
+| Fedora · x86_64 | [Download .rpm](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.17-alpha/Velveteen-Network-0.1.17-alpha-linux-x86_64.rpm) | Open with Software and choose **Install**. |
+| Apple Silicon · macOS 14+ | [Download .dmg](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.17-alpha/Velveteen-Network-0.1.17-alpha-macos-arm64.dmg) | Drag **Velveteen Network** into **Applications**. |
 
 **Mac Gatekeeper notice.** This alpha uses an ad-hoc signature and has no Apple notarization. macOS may block first launch. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Linux requires glibc 2.34 or later and may need internet access to install system libraries.
+
+**Before you join** · v0.1.17-alpha permanently removes superseded shared weights, including those from previous versions. [Review what stays and how verification works](MODEL_PARALLEL.md#distributed-weight-cleanup).
 
 ### Run one model across computers
 
@@ -28,7 +30,7 @@ Upgrade all participating computers and keep each existing workspace. After join
 
 **Online · Catch-up** means computers on the current revision can continue training while a peer on an earlier verified revision checks the new model. The peer stays visible and rejoins after selecting the same weights. See [asynchronous catch-up](MODEL_PARALLEL.md#asynchronous-catch-up) for the safety checks and limitations.
 
-Version 0.1.16-alpha keeps [network retention](MODEL_PARALLEL.md#network-retention) goals in view while newer models arrive. **Shared learning** identifies which revision a computer declined. **Learning Health → Network retention** distinguishes measured limits, estimates and missing weights. Every computer still checks each candidate against its own original baseline.
+Version 0.1.17-alpha keeps [network retention](MODEL_PARALLEL.md#network-retention) goals in view while newer models arrive. **Shared learning** identifies which revision a computer declined. **Learning Health → Network retention** distinguishes measured limits, estimates and missing weights. Every computer still checks each candidate against its own original baseline.
 
 [Upgrade the active readers first](MODEL_PARALLEL.md#safe-upgrade-on-linux-and-macos), then the computer catching up. Stop training, quit and back up each workspace separately before replacing the app. Keep the lagging computer connected so it can check newer models.
 
@@ -48,7 +50,7 @@ The reader works through one book at a time in short passages. It revisits previ
 
 The next round starts as soon as any upload and required checks finish. There is no routine cooldown, so your CPU may stay busy. During outages, the reader reuses verified cached books or retries later. Bundled lessons can continue during retries. It never falls back to the CC0 sample. Training can also pause if memory, storage or a required layer is unavailable.
 
-**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.16-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.16-alpha/SHA256SUMS).
+**Upgrading?** Quit the existing app and install the new package or replace the Mac app in Applications. Keep your desktop workspace to retain your identity, model and history. Earlier local training workspaces stay on disk. Velveteen never publishes those checkpoints automatically. Command-line installations stay separate. See [desktop setup and privacy](desktop/README.md), [release notes](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/tag/v0.1.17-alpha) and [checksums](https://github.com/DiogoRafaelAmadoAlmeida/velveteen-network/releases/download/v0.1.17-alpha/SHA256SUMS).
 
 ### Set independent RAM and disk limits
 
@@ -56,17 +58,13 @@ Under **This computer**, set each limit separately and choose **Apply** beside i
 
 **Cached weights in RAM** limits the memory used to keep model weights ready. Choose in 2 GiB steps up to this computer’s maximum. If the maximum falls between steps, the last choice is the exact detected amount. Existing settings are preserved. The maximum uses installed RAM (estimated on Linux), subject to system or container limits. Seeing 4.9 MiB of 4 GiB is normal for a small model. Computation needs additional RAM.
 
-**Weights on disk** covers saved shards, backups and temporary training weights. Choices start at 1 GiB and double up to the space available on the workspace drive, including space already used by these weights. The maximum can change as other files come and go. Books, signed records and Holochain data use additional disk space.
+**Weights on disk** covers current shards, working copies and temporary training weights. Choices start at 1 GiB and double up to the space available on the workspace drive, including space already used by these weights. The maximum can change as other files come and go. Books, signed records and Holochain data use additional disk space.
 
 **If the next update won’t fit**, use **Review disk limit** to raise the disk limit while the reader is running. For example, increasing 8 GiB to 16 GiB leaves RAM unchanged. If you’re at the maximum, free space on the workspace drive. Stop training before changing RAM or reducing the disk limit. A lower limit must still fit the stored weights.
 
-**Freed since launch** shows separate totals for discarded temporary weights and superseded solo weights. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.
+**Freed since launch** shows separate totals for discarded temporary weights and superseded solo and shared weights. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.
 
-**Upgrading to the published v0.1.16-alpha keeps all accepted history** and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.
-
-**Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
-
-**Source preview for v0.1.17-alpha on Linux and macOS.** Joining starts [automatic cleanup](MODEL_PARALLEL.md#distributed-weight-cleanup) of existing and future superseded weights. The app keeps the current model, signed history, original local baseline and independently measured subject scores. **Removal is permanent.** Earlier models cannot be restored from scores or signed history. Active transfers and training can temporarily require additional files. The installers above still contain v0.1.16-alpha.
+**Joining starts [automatic cleanup](MODEL_PARALLEL.md#distributed-weight-cleanup).** Velveteen verifies the current model, saves independently measured subject scores for complete older revisions and permanently removes superseded weights. This includes files saved before the upgrade and applies even with training off. The current model, signed history, original baseline and reading progress stay in place. Scores cannot restore earlier models. Active peers, transfers and verification can temporarily require extra files. Check **Current model copies** before disconnecting.
 
 ## About the project
 
@@ -82,11 +80,11 @@ The first implementation is a CPU-first research prototype. It contains an indep
 
 ## Current status
 
-In v0.1.16-alpha, **Shared learning** can show whether a peer is checking weights, retrying a transfer, waiting for disk space or keeping its previous model after a failed learning check. The desktop includes [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). The reader can use longer local context, retry selected rejections at a different rate and review earlier successes. **Learning Health → Adaptive reading** compares progress per hour for recent books, subjects and types of practice. The first pass continues in order.
+In v0.1.17-alpha, **Shared learning** can show whether a peer is checking weights, retrying a transfer, waiting for disk space or keeping its previous model after a failed learning check. The desktop includes [adaptive reading](MODEL_PARALLEL.md#adaptive-reading). The reader can use longer local context, retry selected rejections at a different rate and review earlier successes. **Learning Health → Adaptive reading** compares progress per hour for recent books, subjects and types of practice. The first pass continues in order.
 
 Open [Learning Health](MODEL_PARALLEL.md#learning-health) to follow evaluation loss, compare improvement per active training hour and inspect retention across seven subjects. Short explanations beside each measurement show which direction is better. When progress stalls, the desktop reader automatically [tests one extra layer](MODEL_PARALLEL.md#automatic-layer-tests) on private copies. It only adds the layer if the larger copy passes the learning and retention checks.
 
-**Distributed training in v0.1.16-alpha.** The desktop reader can reconstruct an update from a local copy and check it against the worker’s result. Two upgraded computers can also send smaller lossless layer differences over Holochain. **Learning Health → Network progress** keeps verified updates separate from signed reports of attempts, accepted steps, active time and test improvement. Reports start with the first lesson on the upgraded reader and remain available after disconnection. Computers running versions before v0.1.13-alpha can contribute verified updates but do not send these reports.
+**Distributed training in v0.1.17-alpha.** The desktop reader can reconstruct an update from a local copy and check it against the worker’s result. Two upgraded computers can also send smaller lossless layer differences over Holochain. **Learning Health → Network progress** keeps verified updates separate from signed reports of attempts, accepted steps, active time and test improvement. Reports start with the first lesson on the upgraded reader and remain available after disconnection. Computers running versions before v0.1.13-alpha can contribute verified updates but do not send these reports.
 
 **Legacy browser workflow.** [Learn on one computer and add peers](#learn-on-one-computer-and-add-peers). Each device can train and update its own chat without a vote, roster, issuer or connection. With sharing enabled, independently trained branches exchange signed models through the original Holochain app. Each computer tests them against its own current model. A device can keep learning while others are offline.
 

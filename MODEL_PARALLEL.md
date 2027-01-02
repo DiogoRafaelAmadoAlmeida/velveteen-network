@@ -1,6 +1,6 @@
 # One Velveteen model across computers
 
-In v0.1.16-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
+In v0.1.17-alpha, every desktop conversation uses **Online chat**. Velveteen uses model sharding to train and run one decoder across Holochain participants. Anyone can join, submit an improvement or start a conversation. One computer can learn by itself. A computer that joined later can carry on after the first one goes offline.
 
 ## Try it on desktop
 
@@ -33,7 +33,7 @@ Discovery takes time. A disconnected computer keeps the highest history it has a
 
 **If a new computer stays at 0**, leave the computer with the newer history connected and check whether both dashboards see peers. Training can stay off. With no peers, check that both use the same network and compatible seed. With peers present, the first download and verification of a long history can take time. Velveteen renews membership while fetching pages and reuses signed records after an interruption in the same session. Only a verified chain advances the counter.
 
-**If the computer counts differ**, upgrade both applications and keep both workspaces. In v0.1.16-alpha, a slow layer transfer makes room for connection checks. A missed reply leaves a previously verified computer visible until its 75-second lease expires. New connections still depend on Holochain discovery and a successful status exchange.
+**If the computer counts differ**, upgrade both applications and keep both workspaces. In v0.1.17-alpha, a slow layer transfer makes room for connection checks. A missed reply leaves a previously verified computer visible until its 75-second lease expires. New connections still depend on Holochain discovery and a successful status exchange.
 
 **To train together**, let both computers finish synchronizing. Matching generation numbers alone can describe different models. Look for **Online** on each dashboard and check that all visible peers report the same revision. During **Online · Catch-up**, only computers on the current revision share new lessons. One reader can supply the lessons while both computers run layers. Multiple active readers can take turns proposing updates. If a learning check rejects a branch, the dashboard warns you and keeps the selected model. Preserve both workspaces. Each branch retains its signed history and no automatic merge can promise to retain every new skill.
 
@@ -45,7 +45,7 @@ The separate [legacy browser workflow](README.md#learn-on-one-computer-and-add-p
 
 ### Asynchronous catch-up
 
-In v0.1.16-alpha on Linux and macOS, **Online · Catch-up** means the reader has proved that the older revisions belong to the same signed history. Two computers on the current revision can keep training together while a third catches up, even if it is more than eight updates behind. A lone leader gives the closest computer 12 seconds if it is one update behind. The active computers need enough memory, storage and verified layers to work without the others. A lone leader has no guaranteed second copy.
+In v0.1.17-alpha on Linux and macOS, **Online · Catch-up** means the reader has proved that the older revisions belong to the same signed history. Two computers on the current revision can keep training together while a third catches up, even if it is more than eight updates behind. A lone leader gives the closest computer 12 seconds if it is one update behind. The active computers need enough memory, storage and verified layers to work without the others. A lone leader has no guaranteed second copy.
 
 The connected count includes computers catching up. The layer map and backup indicator describe the current working group. Check **Shared learning** for each peer’s last reported generation. An upgraded peer can report that it is checking the model, retrying after an error, waiting for disk space or keeping its previous weights after a failed learning check. A peer can know the latest history before it can use the weights. Older apps may show just the difference in revisions and still follow their own wait rules.
 
@@ -55,9 +55,9 @@ Each peer fetches missing records and checks the latest candidate locally. Mixed
 
 If a computer keeps its model after a failed learning check, leave Velveteen connected. It checks newer revisions automatically, even with its own reader stopped. Keep the existing workspace, identity and subject baseline. Reinstalling the same version leaves these checks unchanged.
 
-In v0.1.16-alpha, **Learning Health → Network retention** shows which subjects need attention. The usual **Knowledge retention** table still compares this computer's selected weights with its own starting scores. A passing local table can coexist with a rejection on another computer.
+In v0.1.17-alpha, **Learning Health → Network retention** shows which subjects need attention. The usual **Knowledge retention** table still compares this computer's selected weights with its own starting scores. A passing local table can coexist with a rejection on another computer.
 
-Upgraded peers announce their baseline revision over Holochain. A computer that can verify and score those weights uses the strictest measured limit for each subject. After an older v0.1.14-alpha peer reports a refusal, its selected weights provide an **estimate**. That peer may have started mixed study earlier. Missing weights or an unavailable history can leave a reference pending. A verified reference with missing weights and a current report of failed subjects can guide practice only.
+Upgraded peers announce their baseline revision over Holochain. A computer that can verify and score those weights uses the strictest measured limit for each subject. The reader can reuse its own signed measurements of a proven revision after cleanup. If the original layers and measurements are unavailable, it may use independently scored peer weights as an **estimate**. That peer may have started mixed study earlier. Missing weights or an unavailable history can leave a reference pending. A verified reference with missing weights and a current report of failed subjects can guide practice only.
 
 Keep **Include six other subjects** enabled on the training computer for extra practice. Public lessons still use their own saved positions. Each accepted recovery step must improve the original exam, pass all local checks, reduce the combined excess above the measured limits and avoid introducing a new failure. Once the scores meet the limits, further local updates must keep them there while those peers remain connected. A peer only switches after its own independent checks pass. Recovery can take many lessons and convergence is not guaranteed.
 
@@ -65,7 +65,7 @@ Keep **Include six other subjects** enabled on the training computer for extra p
 
 ### Recovery after v0.1.15-alpha
 
-In v0.1.16-alpha, a faster reader can receive a report about an earlier candidate while another computer checks a newer one. In **Shared learning**, look for the reported baseline, the result of local measurement and the exact generation of a reported failure. A reported failure on an earlier revision says nothing about whether the latest one will pass.
+In v0.1.17-alpha, a faster reader can receive a report about an earlier candidate while another computer checks a newer one. In **Shared learning**, look for the reported baseline, the result of local measurement and the exact generation of a reported failure. A reported failure on an earlier revision says nothing about whether the latest one will pass.
 
 | Dashboard indication | What it means |
 | --- | --- |
@@ -82,8 +82,8 @@ A recent explicit reference can guide training for up to ten minutes during a di
 
 #### Safe upgrade on Linux and macOS
 
-1. Use a verified build containing this fix. Before switching versions, stop training at a lesson boundary. Record the selected generation and revision, the seven local limits, the current scores and the reading positions on each computer. Confirm that there is no unfinished lesson. Quit cleanly and keep a private, consistent backup of each entire workspace and any external storage. Include the original identity, Holochain state, tokens, signed history, weights, baseline, reading database and journals. Keep each computer’s files separate.
-2. Upgrade the computer proposing updates first. Upgrade **every** other active reader before it proposes additional work. Replace only the application, keep the same workspace and verify its original selection and saved limits on restart. Keep training off on older readers. They can stay joined to supply their existing layers.
+1. Read [what joining permanently removes](#distributed-weight-cleanup) first. Before switching versions, stop training at a lesson boundary. Record the selected generation and revision, the seven local limits, the current scores and the reading positions on each computer. Confirm that there is no unfinished lesson. Quit cleanly and keep a private, consistent backup of each entire workspace and any external storage. Include the original identity, Holochain state, tokens, signed history, weights, baseline, reading database and journals. Keep each computer’s files separate.
+2. Upgrade the active reader with the most complete history first, with the other holders connected. Upgrade **every** other active reader before it proposes additional work. Replace only the application, keep the same workspace and verify its original selection and saved limits on restart. Keep training off on older readers. They can stay joined to supply their existing layers.
 3. Upgrade the lagging computer in place for accurate historical refusal reports. A v0.1.15-alpha peer can still share its anchor and independently accept an improved candidate. Using the fixed build on both sides gives the full reporting and recovery behavior. Leave the lagging reader connected even with training off.
 4. Resume mixed study on a verified, current reader with consent. Look for actual lesson attempts, a measured baseline or clearly marked estimate, and progress on the affected subjects. Compare the **same revision hash**, local generation, synchronization status and seven passing checks on each computer. Confirm another collaborative lesson and recheck agreement. A higher network counter alone does not establish synchronization.
 5. If the identity, baseline, history, stored layers or reading positions differ unexpectedly, pause and investigate before training. Keep both the current workspace and backup intact. Read the [downgrade limits](#distributed-weight-cleanup) before opening a workspace in older software. Never overwrite newer history with an older backup to resolve a refusal.
@@ -112,13 +112,13 @@ For book discovery, each reader saves its position and adaptive learning rate lo
 
 On the explicit pipeline CLI, `--discover-books` uses the same traversal. `--steps` counts attempted windows, including rejections. A value of zero continues until stopped. Explicit `--dataset` experiments retain their fixed rate and sampling behavior. The separate legacy browser learner keeps its existing schedule.
 
-Updated readers ask each worker to stage new blocks in temporary storage during evaluation. Workers discard rejected blocks, including those computed for someone else. The dashboard’s **Freed since launch** counter tracks released temporary data on this computer. A lost connection can delay cleanup until the attempt expires. Older participants can still save candidates permanently. Every existing shard is preserved on upgrade because an unreferenced file may be another participant’s only backup.
+Updated readers ask each worker to stage new blocks in temporary storage during evaluation. Workers discard rejected blocks, including those computed for someone else. The dashboard’s **Freed since launch** counter tracks released temporary data on this computer. A lost connection can delay cleanup until the attempt expires. Older participants can still save candidates permanently. See [distributed weight cleanup](#distributed-weight-cleanup) for the checks before permanent removal.
 
 ### Learning Health
 
 Expand **Learning Health** above chat. The panel explains each measurement and shows how to interpret it.
 
-**Network progress in v0.1.16-alpha.** The verified count follows the selected model, including its history before the upgrade. Each upgraded reader signs cumulative totals for attempts, acceptances, seconds of active training and improvement on the fixed test. Compatible peers save and relay these reports through Holochain. A computer can go offline without removing its contribution from the display. Repeated reports from the same reader count once. Versions before v0.1.13-alpha can contribute verified updates but do not report attempts or time. Previously private measurements stay on the original computer.
+**Network progress in v0.1.17-alpha.** The verified count follows the selected model, including its history before the upgrade. Each upgraded reader signs cumulative totals for attempts, acceptances, seconds of active training and improvement on the fixed test. Compatible peers save and relay these reports through Holochain. A computer can go offline without removing its contribution from the display. Repeated reports from the same reader count once. Versions before v0.1.13-alpha can contribute verified updates but do not report attempts or time. Previously private measurements stay on the original computer.
 
 The network rates divide reported improvement by attempts or by the sum of active reader hours. Two readers training for an hour each contribute two hours. Rejected attempts contribute time and zero gain. Reports can include work on competing branches, and a reader can misreport its results. Use the loss chart to judge progress on the model you have. The report covers up to 32 readers known here. Reports can differ while computers are catching up. Retention uses this computer’s own baseline. Local measurements alone guide adaptive reading and automatic layer tests.
 
@@ -131,7 +131,7 @@ The network rates divide reported improvement by attempts or by the sum of activ
 
 **Reading the recommendation.** Parameters are the numbers updated during training. Adding a layer increases the number of parameters and the work per step. A low acceptance rate alone tells you little about the value of the updates. Compare the actual loss drop with the period goal. A promising estimate per 1,000 attempts can change before the period ends. **Target reached** means the actual drop has already met the goal. The progress bar counts attempts. A higher drop per active hour means faster progress on this test.
 
-Each subject shows **Lower** for a visible improvement, **Stable** for a matching result or a small increase within tolerance, and **Review** when the current loss exceeds the allowed increase. Review a flagged subject first. Expand **Compare periods and see how automatic layer tests work** for the current sample and up to eight completed periods. In v0.1.16-alpha these local periods survive restarts and verified peer updates along the same branch. Switching branches or changing layers starts a fresh local comparison. Network activity totals continue across both changes.
+Each subject shows **Lower** for a visible improvement, **Stable** for a matching result or a small increase within tolerance, and **Review** when the current loss exceeds the allowed increase. Review a flagged subject first. Expand **Compare periods and see how automatic layer tests work** for the current sample and up to eight completed periods. In v0.1.17-alpha these local periods survive restarts and verified peer updates along the same branch. Switching branches or changing layers starts a fresh local comparison. Network activity totals continue across both changes.
 
 ### Adaptive reading
 
@@ -153,9 +153,7 @@ The existing participant-based growth mechanism still operates. A successful tes
 
 ### Keeping solo training small
 
-**Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
-
-During uninterrupted solo training, the steady weight store needs roughly two model copies plus space for a candidate during evaluation. At 4.9 MiB per model that means about 9.8 MiB between steps. Larger models need more space. Signed records, book progress and Holochain data grow separately. A peer joining, an interrupted save or a failed file check can leave additional weights on disk. **Freed since launch** counts discarded trials and replaced solo weights separately.
+After a verified solo update, Velveteen can immediately retire the previous solo weights using its signed record of their creation. The [distributed cleanup pass](#distributed-weight-cleanup) checks remaining older weights after joining. The packaged seed checkpoint stays available. A settled store needs space for the current model plus temporary space for trials and transfers. Signed records, book progress and Holochain data grow separately.
 
 The [portable journal](src/velveteen/shared_history.py) starts at a common fingerprint of the original architecture, tokenizer, exact seed layers and evaluation set. Each accepted training or growth event links to its parent, with a signature from the participant that produced it. The [local selection](src/velveteen/shared_model.py) verifies the chain, every candidate layer and the held-out score before serving an incoming learned model. No other computer grants an approval. A signature does not establish model quality or exclude malicious computation.
 
@@ -165,7 +163,7 @@ Upgrades keep the existing distributed identity and Holochain installation. Shar
 
 ### Distributed weight cleanup
 
-The v0.1.17-alpha source keeps only the **current shared model** in a settled, verified desktop store. Joining starts cleanup of existing and future superseded weights on that computer, even when its reader is off. No historical model archive is created. **Removal is permanent.** The app preserves the original signed selection, local baseline, study progress, tokenizer, identities, journal and packaged seed checkpoint. Older generations cannot be reconstructed from their signatures or scores.
+Velveteen Network v0.1.17-alpha keeps only the **current shared model** in a settled, verified desktop store. Joining starts cleanup of existing and future superseded weights on that computer, even when its reader is off. No historical model archive is created. **Removal is permanent.** The app preserves the original signed selection, local baseline, study progress, tokenizer, identities, journal and packaged seed checkpoint. Older generations cannot be reconstructed from their signatures or scores.
 
 The app verifies the current model and records seven independently measured subject scores for each complete older revision before retiring its layers. A peer can identify an earlier baseline by revision over Holochain. This computer proves the ancestry and checks its own signed measurement for that exact revision. Numeric limits stay private. Each recipient still independently tests every incoming trained model under its original exam and 0.00001 tolerance.
 
@@ -173,7 +171,7 @@ If the original weights were already incomplete and this computer has no matchin
 
 **Freed since launch → Superseded weights** shows what cleanup has retired. The app works in batches. Large migrations can take many refreshes, and signed metadata continues to grow separately. Temporary trials, active peer revisions, transfers, incomplete recovery and damaged files can leave additional weights on disk. Live copies of the current layers still support distributed computation and recovery. Once a layer has been retired, a later disk failure may require another holder of the current model. A lone computer has no historical rollback copy.
 
-**Linux and macOS upgrades.** Wait for a verified release. Stop training at a lesson boundary, record the selected revision and seven scores, quit cleanly and update one participant at a time. Keep the existing workspace intact. Let the computer with the most complete history measure it first, with other holders online. Compare the revision hash, seven checks, active layers and synchronization before repeating on the next computer. Each computer needs the update to clean its own store. A v0.1.16-alpha participant can still exchange current layers, but cannot use the new local score records. For binary downgrades see [the desktop notes](desktop/README.md#restore-full-weights-before-a-downgrade).
+**Linux and macOS upgrades.** Stop training at a lesson boundary, record the selected revision and seven scores, quit cleanly and update one participant at a time. Keep the existing workspace intact. Let the computer with the most complete history measure it first, with other holders online. Compare the revision hash, seven checks, active layers and synchronization before repeating on the next computer. Each computer needs the update to clean its own store. A v0.1.16-alpha participant can still exchange current layers, but cannot use the new local score records. For binary downgrades see [the desktop notes](desktop/README.md#restore-full-weights-before-a-downgrade).
 
 ## Source installation
 

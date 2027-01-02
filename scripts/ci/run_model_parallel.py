@@ -695,6 +695,7 @@ def packaged_subjects(home):
     from velveteen.parallel_learning import train
     from velveteen.parallel_pool import Pool
     from velveteen.parallel_worker import Worker
+    from velveteen.study_guard import StudyGuard
     from velveteen.study_material import SUBJECTS
 
     home.mkdir()
@@ -724,6 +725,41 @@ def packaged_subjects(home):
                 print("Verified automatic cleanup after restart, freed", worker.reclaimed_history_bytes, "bytes", flush=True)
         finally:
             pool.close()
+
+    # Rehearse an upgrade with two complete generations and no solo
+    # receipts. Check the original limits and a late peer reference after
+    # reopening with only the selected stages on disk.
+    previous = home / "previous"
+    for restart in (False, True):
+        worker = Worker(previous / "shared-v2/shards", POOL_BUDGET, allow_training=True)
+        pool = Pool(previous, identity, worker, home / "run", home / "holdout")
+        try:
+            pipe = pool.pipe
+            if not restart:
+                with patch.object(pipe, "_compact", return_value=None):
+                    train_once(home, pool, 1)
+                    anchor = pipe.tip
+                    scores = StudyGuard.for_measurement(pipe).measure(pipe, pipe.state)
+                    train_once(home, pool, 2)
+                tip = pipe.tip
+                reply = chat(pool)
+                pipe.study_guard = StudyGuard.open(pipe, pipe.journal.evaluation, enable=True)
+                limits = pipe.study_guard.limits
+                for _ in range(100):
+                    pool.cleanup.advance(pool)
+                    if not pool.cleanup.walk:
+                        break
+                assert pool.cleanup.freed > 0 and not pool.cleanup.deferred
+            assert pipe.tip == tip and chat(pool) == reply
+            assert pipe.study_guard.limits == limits and len(limits) == 7
+            assert pipe.study_guard.accepts(pipe, pipe.state)
+            assert pipe.journal.verify(anchor)["generation"] == 1
+            assert pipe.study_records.read(pipe, anchor) == scores
+            assert {"sha256:" + p.stem for p in worker.root.glob("*/*.safetensors")} == set(pipe.state["digests"])
+            assert not list(worker.root.glob("*/*.vd1"))
+        finally:
+            pool.close()
+    print("Verified current-only migration, signed measurements and seven original limits across restart.", flush=True)
 
     results = []
 
