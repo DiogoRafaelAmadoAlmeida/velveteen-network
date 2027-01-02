@@ -1204,6 +1204,20 @@ test("solo cleanup is automatic, disclosed before training and counted separatel
 test("older readers without solo cleanup counters hide the savings row", async () => {
   const { get } = await sharedLimits();
   assert.equal(get("#history-usage").hidden, true);
+  assert.equal(get("#archive-usage").hidden, true);
+  assert.equal(get("#archive-warning").hidden, true);
+});
+
+test("shared compression reports net savings separately and warns about deferred layers", async () => {
+  const { get, api, data, posts } = await sharedLimits({
+    archive_saved_bytes: GiB, archive_shards: 25, archive_deferred: true });
+  assert.equal(get("#archive-usage").hidden, false);
+  assert.equal(get("#archive-saved").textContent, "1 GiB · 25 shards");
+  assert.equal(get("#archive-warning").hidden, false);
+  data.archive_deferred = false;
+  await api.refresh();
+  assert.equal(get("#archive-warning").hidden, true);
+  assert.deepEqual(posts, []);
 });
 
 test("a full shard store lets a running reader increase its limit and Stop stays available", async () => {

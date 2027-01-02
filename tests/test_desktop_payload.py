@@ -30,6 +30,7 @@ def test_desktop_source_selection(tmp_path):
     assert {"runtime.py", "src/velveteen/server.py", "src/velveteen/static/index.html",
             "src/velveteen/evolution_generation.py", "src/velveteen/parallel_pool.py", "src/velveteen/shared_history.py",
             "src/velveteen/layer_delta.py", "src/velveteen/reader_totals.py", "src/velveteen/learning_health.py",
+            "src/velveteen/weight_archive.py",
             "src/velveteen/shared_model.py", "src/velveteen/study_guard.py", "src/velveteen/network_retention.py",
             "src/velveteen/book_queue.py", "src/velveteen/book_progress.py",
             "src/velveteen/static/parallel.html", "src/velveteen/static/parallel.js", "src/velveteen/static/parallel.css",

@@ -151,7 +151,7 @@ class LearningHealth:
             # Growth and interrupted upgrades can leave the prior measurements
             # bound to an older digest list. Never display them for new weights.
             try:
-                if all(pipe.worker._path(pipe.space, h).is_file() for h in pipe.state["digests"]):
+                if all(pipe.worker.present(pipe.space, h) for h in pipe.state["digests"]):
                     self.scores = guard.measure(pipe, pipe.state)
             except ERRORS:
                 pass  # Leave retention pending until the next successful check.

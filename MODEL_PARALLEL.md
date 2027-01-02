@@ -86,7 +86,7 @@ A recent explicit reference can guide training for up to ten minutes during a di
 2. Upgrade the computer proposing updates first. Upgrade **every** other active reader before it proposes additional work. Replace only the application, keep the same workspace and verify its original selection and saved limits on restart. Keep training off on older readers. They can stay joined to supply their existing layers.
 3. Upgrade the lagging computer in place for accurate historical refusal reports. A v0.1.15-alpha peer can still share its anchor and independently accept an improved candidate. Using the fixed build on both sides gives the full reporting and recovery behavior. Leave the lagging reader connected even with training off.
 4. Resume mixed study on a verified, current reader with consent. Look for actual lesson attempts, a measured baseline or clearly marked estimate, and progress on the affected subjects. Compare the **same revision hash**, local generation, synchronization status and seven passing checks on each computer. Confirm another collaborative lesson and recheck agreement. A higher network counter alone does not establish synchronization.
-5. If the identity, baseline, history, stored layers or reading positions differ unexpectedly, pause and investigate before training. Keep both the current workspace and backup intact. Reverting the application binary can use the same compatible workspace. Never overwrite newer history with an older backup to resolve a refusal.
+5. If the identity, baseline, history, stored layers or reading positions differ unexpectedly, pause and investigate before training. Keep both the current workspace and backup intact. [Restore compressed layers](#distributed-weight-cleanup) before opening a workspace in older software. Never overwrite newer history with an older backup to resolve a refusal.
 
 ## How progressive growth works
 
@@ -162,6 +162,16 @@ The [portable journal](src/velveteen/shared_history.py) starts at a common finge
 Two computers can propose improvements concurrently. When they reconnect, Velveteen chooses the latest fully verified generation available. For versions in the same generation, it prefers lower loss on the held-out passages, then more layers, then the lexicographically smaller revision ID. The app keeps the histories and selects one whole branch. It does not merge competing gradients or guarantee immediate network-wide consensus. A reply is pinned to one revision until it finishes.
 
 Upgrades keep the existing distributed identity and Holochain installation. Shared model data goes under `workspace/parallel/shared-v2`. Earlier distributed histories and shard files are preserved separately and are never automatically advertised. Earlier local training workspaces stay on disk. The [legacy local learner](EXPERTS.md) and command-line experiments retain their own models and controls.
+
+### Distributed weight cleanup
+
+The v0.1.17-alpha source adds automatic, lossless compression to the shared desktop on Linux and macOS. The selected model can be small while the store holds hundreds of older models. A disconnected computer may still need an older version to check a baseline or catch up. A signed record proves which bytes it needs but cannot reproduce them.
+
+Each updated participant works on its own files in small batches after joining. Both existing and new shared layers are eligible. No training or second upgraded computer is required. A v0.1.16-alpha peer can still request the original layer over Holochain. Upgrade one computer at a time with the application stopped and a complete private backup. Verify the same revision, signed subject limits, seven scores and normal synchronization before proceeding. Once all computers already run v0.1.16-alpha, either can go first.
+
+**Freed since launch → Shared compression** counts compressed layers and their net savings since startup. The total **Weights on disk** includes both formats. The seed, recent models and known active references stay protected. A baseline reported later can still be scored from earlier compressed layers. Cleanup leaves unrelated files alone and cannot recover layers already missing before the upgrade. Savings depend on available versions and similarity. The store can still grow, and even a smaller replacement needs temporary room within the disk limit. A warning means the app deferred work. Check available space and keep the original files together.
+
+**Before downgrading**, quit the new app, back up the latest complete workspace and use the [offline restore command](desktop/README.md#restore-full-weights-before-a-downgrade) from the updated source. Older apps cannot read local `.vd1` files. Never remove individual files or replace the latest workspace with an old snapshot to reduce storage.
 
 ## Source installation
 

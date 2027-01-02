@@ -19,6 +19,7 @@ from .parallel_learning import train
 from .parallel_worker import GIB, MIB, StorageFull, content
 from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank, unpack_page
 from .shared_model import SharedPipeline
+from .weight_archive import WeightArchive
 
 LEASE_SECONDS = 75
 PROBE_SECONDS = 12
@@ -42,6 +43,7 @@ class Pool:
         self.pipe.health = LearningHealth(self.pipe)
         self.totals = self.pipe.health.totals
         self.retention = NetworkRetention()
+        self.archive = WeightArchive()
         self.wire = None
         self.stop, self.cancel = Event(), Event()
         self.job = {"status": "idle"}
@@ -300,6 +302,8 @@ class Pool:
                     reclaimed_shards=self.worker.reclaimed_shards,
                     reclaimed_history_bytes=self.worker.reclaimed_history_bytes,
                     reclaimed_history_shards=self.worker.reclaimed_history_shards,
+                    archive_saved_bytes=self.worker.archive_saved_bytes,
+                    archive_shards=self.worker.archive_shards, archive_deferred=self.archive.deferred,
                     connected=self.wire is not None and not self.stop.is_set(), peers=len(current),
                     readers=sum(p["reader"] for p in peers.values()) + int(self.job["status"] == "running"),
                     catching_up=len(catching),
@@ -583,6 +587,7 @@ class Pool:
                 try:
                     self.activity = "Synchronizing the shared model"
                     self._sync()
+                    self.archive.advance(self)
                 except TimeoutError:
                     self.warning = "A Holochain transfer timed out. Retrying from the last verified model."
                 except FAULT:
@@ -791,6 +796,9 @@ class Pool:
                 self._attempts += 1
                 with self.pipe.lock:
                     self._snapshot()
+                    # Long lessons can hold the pipeline through many heartbeats.
+                    # The reading transaction and training decision are complete.
+                    self.archive.advance(self, after_lesson=True)
                 wait_for_storage()
             if status == "training":
                 self._before_lesson(event)

@@ -87,6 +87,32 @@ The workspace includes private signing material and the conductor’s generated 
 
 To remove the app, use the Linux software installer or move the Mac app to the Trash. The workspace is separate from the application files. Keep it to retain your progress.
 
+### Restore full weights before a downgrade
+
+The v0.1.17-alpha source [compresses shared layers](../MODEL_PARALLEL.md#distributed-weight-cleanup) automatically. Keep every `.vd1` together with its full `.safetensors` base. An ordinary upgrade needs no conversion step. A computer still running v0.1.16-alpha receives the same verified layer bytes over Holochain.
+
+To open an updated workspace locally in an older build, allow enough free space and disk limit for **all** the original full files plus one temporary layer. Quit the app, stop any separate readers and take a private backup of the latest whole workspace. From the updated checkout with its Python dependencies installed, choose the correct path for your account.
+
+Linux
+
+```bash
+workspace="${XDG_CONFIG_HOME:-$HOME/.config}/Velveteen Network/workspace"
+```
+
+macOS
+
+```bash
+workspace="$HOME/Library/Application Support/Velveteen Network/workspace"
+```
+
+On either platform run
+
+```bash
+PYTHONPATH=src .venv/bin/python -m velveteen.weight_archive --restore "$workspace"
+```
+
+The command takes the workspace locks, reconstructs one layer at a time and verifies the durable full file before removing its compressed representation. It leaves the selection, identity, signed records and retention settings untouched. If interrupted or out of space, keep both formats and retry with the updated code. Resolve any integrity or lock errors before continuing. Only reopen the workspace in old software after a successful restore. Check the revision and all seven subject scores again.
+
 ## Building and testing a release
 
 The [native build workflow](../.github/workflows/desktop-alpha.yml) runs by manual dispatch on Ubuntu x86_64 and macOS arm64. It builds with the desktop lockfile and packages a fresh payload from pinned public inputs. It does not publish releases.

@@ -94,7 +94,8 @@ class SharedPipeline(Pipeline):
         # caller's temporary training attempt can never be used as a base.
         try:
             path = self.worker._path(self.space, digest)
-            if path.stat().st_size <= limit:
+            maximum = path.stat().st_size if path.exists() else layer_delta.MAX_BASE
+            if maximum <= limit:
                 return self.worker.read(self.space, digest)
         except (OSError, ValueError):
             pass
@@ -141,7 +142,7 @@ class SharedPipeline(Pipeline):
             payload = layer_delta.restore(base, payload, meta["digest"])
         if (op == "read" and meta.get("report_missing") is True and "trial" not in meta
                 and type(meta.get("index")) is int and 0 <= meta["index"] <= cfg.n_layers
-                and _id(meta.get("digest")) and not self.worker._path(self.space, meta["digest"]).exists()):
+                and _id(meta.get("digest")) and not self.worker.present(self.space, meta["digest"])):
             # Only an explicit absence is distinguishable from a failed transfer.
             return {"present": False}, b""
         if op == "read" and "prefer_delta" in meta:
@@ -163,7 +164,7 @@ class SharedPipeline(Pipeline):
             except FileNotFoundError:
                 return {"present": False}, b""
             except ValueError:
-                if self.worker._path(self.space, digest).exists():
+                if self.worker.present(self.space, digest):
                     raise
                 return {"present": False}, b""
             return {"present": True, "digest": digest}, b""
@@ -221,7 +222,7 @@ class SharedPipeline(Pipeline):
                 for digest, hosts in zip(self.state["digests"], self.state["placements"], strict=True):
                     if self.owner not in hosts and digest in self._transfers:
                         try:
-                            if not self.worker._path(self.space, digest).exists():
+                            if not self.worker.present(self.space, digest):
                                 self.worker.remote_bytes(self.space, digest, self._transfers[digest])
                         except FAULT:
                             pass  # An optional cache cannot turn a commit into a retry.
@@ -288,7 +289,7 @@ class SharedPipeline(Pipeline):
                     error = RuntimeError("unavailable or invalid layer")
             else:
                 raise error
-        if self._transfers is not None and not self.worker._path(self.space, digest).exists():
+        if self._transfers is not None and not self.worker.present(self.space, digest):
             return self._remember_bytes(digest, raw)
         return raw
 
@@ -348,7 +349,7 @@ class SharedPipeline(Pipeline):
         if "_head" in state:
             return state["_head"]
         digest = state["digests"][0]
-        if self.owner in state["placements"][0] and self.worker._path(self.space, digest).is_file():
+        if self.owner in state["placements"][0] and self.worker.present(self.space, digest):
             with self.worker.lock:
                 return self.worker._load(self.space, digest, self.config, 0)
         # A new computer can be assigned the tied ends before it has fetched
@@ -423,7 +424,7 @@ class SharedPipeline(Pipeline):
         if self._solo() and all(row == [self.owner] for state in (candidate, trial)
                                 for row in state["placements"]):
             with self.worker.lock:
-                fresh = {d for d in candidate["digests"] if not self.worker._path(self.space, d).exists()}
+                fresh = {d for d in candidate["digests"] if not self.worker.present(self.space, d)}
                 super()._publish_weights(candidate, trial, staged, head)
                 self._publication = (candidate, fresh)
             return
@@ -500,7 +501,7 @@ class SharedPipeline(Pipeline):
             # existing file as new. A peer can invalidate the receipt at any time.
             with self.worker.lock:
                 digest = content(block)
-                fresh = set() if self.worker._path(self.space, digest).exists() else {digest}
+                fresh = set() if self.worker.present(self.space, digest) else {digest}
                 result = self._grow(1, plan, peak)
                 self._publication = (self.state, fresh)
                 self._compact(self.state)

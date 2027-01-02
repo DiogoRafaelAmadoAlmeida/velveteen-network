@@ -37,7 +37,7 @@ def _measure(pipe, body, layers=None):
             raise ValueError("unrelated reference layer")
         if layers and digest in layers:
             return layers[digest]
-        if not pipe.worker._path(pipe.space, digest).is_file():
+        if not pipe.worker.present(pipe.space, digest):
             raise _MissingLayer(index)
         return pipe.worker.read(pipe.space, digest)
 

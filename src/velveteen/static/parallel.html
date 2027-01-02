@@ -262,13 +262,15 @@
               <button id="apply-disk" aria-label="Apply disk limit" disabled>Apply</button>
             </div>
             <p class="fine maximum" id="disk-maximum"></p>
-            <p class="fine" id="disk-detail">Velveteen removes rejected weights automatically when the reader and worker support cleanup.</p>
+            <p class="fine" id="disk-detail">Disk use includes older layers held for recovery. Velveteen compresses eligible shared weights automatically and checks that every byte can be restored. Keep the whole workspace together.</p>
+            <p class="fine" id="archive-warning" hidden>Some layers could not be compressed safely. Their original files stay in place.</p>
           </form>
           <div class="limit">
             <div class="row" id="freed-heading">Freed since launch</div>
             <dl class="usage" aria-labelledby="freed-heading">
               <div><dt>Temporary weights</dt><dd id="reclaimed">—</dd></div>
               <div id="history-usage" hidden><dt>Old solo weights</dt><dd id="history-reclaimed">—</dd></div>
+              <div id="archive-usage" hidden><dt>Shared compression</dt><dd id="archive-saved">—</dd></div>
             </dl>
           </div>
           <dl class="usage">

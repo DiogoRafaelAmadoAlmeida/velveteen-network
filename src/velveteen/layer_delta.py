@@ -1,11 +1,11 @@
 """Optional lossless transfer encoding for two versions of the same Safetensors file."""
 import zlib
 
-from .parallel_worker import MIB, content
+from .dataset import sha256_bytes
 
 
 CODEC = "xor4-zlib-v1"
-MAX_BASE = 4 * MIB
+MAX_BASE = 4 * 1024**2
 
 
 def _xor(a, b):
@@ -40,6 +40,6 @@ def restore(base, encoded, digest):
         diff[i::4] = lanes[start:end]
         start = end
     raw = _xor(base, diff)
-    if content(raw) != digest:
+    if "sha256:" + sha256_bytes(raw) != digest:
         raise ValueError("incorrect reconstructed layer")
     return raw

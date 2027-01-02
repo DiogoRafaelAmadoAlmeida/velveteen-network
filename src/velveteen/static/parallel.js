@@ -300,6 +300,9 @@ function limits() {
   write("reclaimed", freed(reclaimed_bytes, reclaimed_shards));
   show("history-usage", Number.isFinite(current.reclaimed_history_bytes));
   write("history-reclaimed", freed(current.reclaimed_history_bytes, current.reclaimed_history_shards));
+  show("archive-usage", Number.isFinite(current.archive_saved_bytes));
+  write("archive-saved", freed(current.archive_saved_bytes, current.archive_shards));
+  show("archive-warning", current.archive_deferred === true);
 }
 const healthNumber = value => Number.isFinite(value) ? value.toFixed(6) : "—";
 const healthCount = count => count.toLocaleString("en-US");

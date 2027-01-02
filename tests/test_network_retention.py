@@ -366,8 +366,8 @@ def test_bounded_rejection_reasons_include_exam_only(sessions):
     assert "study_failed" not in row and "study_refusal" not in row
 
 
-@pytest.mark.parametrize("gap", [1, 310])
-def test_real_sgd_recovers_and_both_select_with_seven_original_checks(sessions, tmp_path, gap):
+@pytest.mark.parametrize("gap,archive", [(1, False), (310, False), (310, True)])
+def test_real_sgd_recovers_and_both_select_with_seven_original_checks(sessions, tmp_path, gap, archive):
     """No patched scores, journal entries or approvals. Small public synthetic fixture."""
     from velveteen.parallel_learning import train
 
@@ -383,12 +383,24 @@ def test_real_sgd_recovers_and_both_select_with_seven_original_checks(sessions, 
     baseline = saved.read_bytes()
     # While separated, a lesson improves the exam but hurts some subjects.
     online(a)
-    step = train(a.pipe, a.identity, a.evaluation, dataset=lesson, steps=gap,
-                 lr=.001 if gap == 1 else .00001, start_offset=1, cancel=a.cancel, report=lambda _: None)
+    with pytest.MonkeyPatch.context() as patch:
+        if archive:
+            # Simulate previously accumulated full copies while late is offline.
+            patch.setattr(a.pipe, "_compact", lambda state: None)
+        step = train(a.pipe, a.identity, a.evaluation, dataset=lesson, steps=gap,
+                     lr=.001 if gap == 1 else .00001, start_offset=1, cancel=a.cancel, report=lambda _: None)
     a._snapshot()
     assert step["accepted"] and step["after"] < step["before"]
     assert a.model["generation"] - late.model["generation"] == gap
     active = mixed(a)
+    if archive:
+        for _ in range(500):
+            a.archive.advance(a)
+            if not a.archive.cursor:
+                break
+        assert not a.archive.cursor and a.worker.archive_saved_bytes > 0
+        assert any(a.worker._path(a.pipe.space, d).with_suffix(".vd1").exists()
+                   for d in late.pipe.state["digests"])
     online(a, late)
     assert late.pipe.tip == anchor
     assert late.status()["network_retention"]["state"] == "declined"

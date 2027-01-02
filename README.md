@@ -66,6 +66,8 @@ Under **This computer**, set each limit separately and choose **Apply** beside i
 
 **Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
 
+**Source preview for v0.1.17-alpha on Linux and macOS.** After joining, each updated computer automatically compresses eligible older versions of shared layers, including ones saved before the upgrade. **Freed since launch → Shared compression** shows the net space saved in this session. Every compressed layer can be reconstructed locally and checked against its original hash. The model, signed history and seven retention limits stay the same. Keep the entire workspace together. See [distributed weight cleanup and downgrade instructions](MODEL_PARALLEL.md#distributed-weight-cleanup). The installers linked above still contain v0.1.16-alpha.
+
 ## About the project
 
 The main objective is decentralized, continuous machine learning. In the desktop [distributed workspace](MODEL_PARALLEL.md), Velveteen uses **model sharding**. Each participating computer can hold and run different layers of one language model. As more memory becomes available, Velveteen can add trainable layers while retaining the existing weights.

@@ -16,6 +16,7 @@ import torch
 from safetensors import SafetensorError
 from safetensors.torch import load, save
 
+from . import layer_delta
 from .checkpoint import file_sha256
 from .checkpoint_sync import _sync_directory
 from .config import ModelConfig
@@ -88,6 +89,12 @@ class _Trial:
 
 def content(data):
     return "sha256:" + sha256_bytes(data)
+
+
+def archive_base(digest):
+    # Reserve a stable subset of full shards, independent of scan order,
+    # generation and restart. A delta can never be another delta's base.
+    return digest[7] in "01"
 
 
 def checked_config(raw):
@@ -168,7 +175,8 @@ class Worker:
         self.disk_budget = disk_budget if disk_budget is not None else GIB
         if type(self.disk_budget) is not int or self.disk_budget < 1:
             raise ValueError("invalid shard storage budget")
-        self.used = sum(f.stat().st_size for f in self.root.glob("*/*.safetensors"))
+        self.used = sum(f.lstat().st_size for ext in ("safetensors", "vd1")
+                        for f in self.root.glob(f"*/*.{ext}"))
         self.tape_budget = tape_budget
         self.training = allow_training
         self.allowed = None if allowed is None else frozenset(allowed)
@@ -177,6 +185,7 @@ class Worker:
         self.trials = {}
         self.reclaimed_bytes = self.reclaimed_shards = 0
         self.reclaimed_history_bytes = self.reclaimed_history_shards = 0
+        self.archive_saved_bytes = self.archive_shards = 0
         self._blocked_at = 0
         self._blocked_trial = None
         self.current_bytes = 0
@@ -238,13 +247,20 @@ class Worker:
             raise ValueError("unsafe shard")
         return path
 
-    def _store(self, owner, data):
+    def _store(self, owner, data, *, require_full=False):
         digest = content(data)
         path = self._path(owner, digest)
         if path.exists():
             if not path.is_file() or file_sha256(path) != digest[7:]:
                 raise ValueError("existing shard is damaged")
             return digest
+        if not require_full and path.with_suffix(".vd1").exists():
+            # A peer can repair a damaged archive with exact verified bytes.
+            try:
+                if self.read(owner, digest) == data:
+                    return digest
+            except (OSError, ValueError):
+                pass
         self._reserve(len(data))
         path.parent.mkdir(mode=0o700, exist_ok=True)
         with NamedTemporaryFile(dir=path.parent, delete=False) as out:
@@ -259,14 +275,47 @@ class Worker:
         _sync_directory(path.parent)
         return digest
 
-    def read(self, owner, digest):
+    def present(self, owner, digest):
+        """Presence only. Never issue a receipt without actually reading the layer."""
         path = self._path(owner, digest)
-        if not path.is_file() or not 0 < path.stat().st_size <= MAX_PACKET:
+        return path.exists() or os.path.lexists(path.with_suffix(".vd1"))
+
+    def _full(self, owner, digest, maximum=MAX_PACKET):
+        path = self._path(owner, digest)
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= maximum:
             raise ValueError("missing or oversized shard")
-        data = path.read_bytes()
-        if content(data) != digest:
+        with path.open("rb") as stream:
+            data = stream.read(info.st_size + 1)
+        if len(data) != info.st_size or content(data) != digest:
             raise ValueError("shard hash mismatch")
         return data
+
+    def _unpack(self, owner, digest):
+        path = self._path(owner, digest).with_suffix(".vd1")
+        info = path.lstat()
+        if (archive_base(digest) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or not 32 < info.st_size <= layer_delta.MAX_BASE):
+            raise ValueError("invalid archived layer")
+        with path.open("rb") as stream:
+            data = stream.read(info.st_size + 1)
+        base = "sha256:" + data[:32].hex()
+        if len(data) != info.st_size or not archive_base(base):
+            raise ValueError("invalid layer reference")
+        try:
+            raw = self._full(owner, base, layer_delta.MAX_BASE)
+        except FileNotFoundError as exc:
+            raise ValueError("missing archive base") from exc
+        return layer_delta.restore(raw, data[32:], digest)
+
+    def read(self, owner, digest):
+        try:
+            return self._full(owner, digest)
+        except FileNotFoundError:
+            try:
+                return self._unpack(owner, digest)
+            except FileNotFoundError:
+                raise ValueError("missing or oversized shard") from None
 
     def _history_stamp(self, owner, digest):
         info = self._path(owner, digest).lstat()
@@ -320,13 +369,15 @@ class Worker:
 
     def _load(self, owner, digest, config, index):
         path = self._path(owner, digest)
-        stat = path.stat()
         # A depth increase leaves existing modules and tensor bytes unchanged.
         key = owner, digest, replace(config, n_layers=1), index
-        stamp = stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        stamp = None
+        if path.exists():
+            stat = path.stat()
+            stamp = stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
         if key in self.cache:
             old, layer, n = self.cache.pop(key)
-            if stamp == old:
+            if stamp is not None and stamp == old:
                 self.cache[key] = old, layer, n
                 return layer
             self.current_bytes -= n
@@ -336,6 +387,9 @@ class Worker:
         while self.current_bytes + n > self.budget:
             self.current_bytes -= self.cache.popitem(last=False)[1][2]
         layer = Stage(config, index, self.read(owner, digest))
+        # A cache hit for a cold layer must not hide a changed base.
+        if stamp is None:
+            return layer
         self.current_bytes += n
         self.cache[key] = stamp, layer, n
         return layer
