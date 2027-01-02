@@ -62,11 +62,11 @@ Under **This computer**, set each limit separately and choose **Apply** beside i
 
 **Freed since launch** shows separate totals for discarded temporary weights and superseded solo weights. Updated workers automatically discard rejected candidates when the computer reading the book also runs the update. This works when you train alone, too. Older clients may still save rejected weights permanently.
 
-**Upgrading keeps all accepted history** and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.
+**Upgrading to the published v0.1.16-alpha keeps all accepted history** and every weight saved before the upgrade. Older weights may be needed as backups, even when their purpose is unclear. If the previous limit was full, upgrading alone won’t free that space.
 
 **Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
 
-**Source preview for v0.1.17-alpha on Linux and macOS.** After joining, each updated computer automatically compresses eligible older versions of shared layers, including ones saved before the upgrade. **Freed since launch → Shared compression** shows the net space saved in this session. Every compressed layer can be reconstructed locally and checked against its original hash. The model, signed history and seven retention limits stay the same. Keep the entire workspace together. See [distributed weight cleanup and downgrade instructions](MODEL_PARALLEL.md#distributed-weight-cleanup). The installers linked above still contain v0.1.16-alpha.
+**Source preview for v0.1.17-alpha on Linux and macOS.** Joining starts [automatic cleanup](MODEL_PARALLEL.md#distributed-weight-cleanup) of existing and future superseded weights. The app keeps the current model, signed history, original local baseline and independently measured subject scores. **Removal is permanent.** Earlier models cannot be restored from scores or signed history. Active transfers and training can temporarily require additional files. The installers above still contain v0.1.16-alpha.
 
 ## About the project
 

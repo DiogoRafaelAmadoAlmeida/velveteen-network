@@ -111,7 +111,7 @@ def test_upgrade_preserves_archives_and_automatically_retires_new_weights(sessio
         updated.close()
 
 
-def test_adopting_another_branch_preserves_the_local_revision(sessions, tmp_path):
+def test_adopting_another_branch_keeps_signed_history_and_local_measurements(sessions, tmp_path):
     a, b, _ = sessions
     branch = learn(a, tmp_path)
     original = a.pipe.tip
@@ -120,7 +120,9 @@ def test_adopting_another_branch_preserves_the_local_revision(sessions, tmp_path
     online(a, b)
     assert a.pipe.tip == b.pipe.tip and a.pipe.state["generation"] == 2
     assert a.pipe.journal.verify(original)["generation"] == 1
-    assert branch <= files(a).keys()
+    assert not branch.intersection(files(a))
+    assert a.pipe.study_records.read(a.pipe, original)
+    assert a.cleanup.freed > 0
     assert not a.worker.reclaimed_history_shards
 
 
@@ -155,8 +157,11 @@ def test_uncertain_ownership_preserves_previous_files(sessions, tmp_path, event)
     learn(a, tmp_path)
     assert prior <= files(a).keys()
     assert not a.worker.reclaimed_history_bytes
-    for digest in a.pipe._seed_digests:
-        a.worker.read(a.pipe.space, digest)
+    # The packaged seed must remain independently readable even if
+    # maintenance already removed its duplicate shard files.
+    from velveteen.parallel_worker import content
+    for i, digest in enumerate(a.pipe.journal.read(a.pipe.space)["digests"]):
+        assert content(a.pipe._read(i, digest, [])) == digest
 
 
 @pytest.mark.parametrize("damage", ["write_pointer", "read_pointer", "read_shard", "write_receipt"])

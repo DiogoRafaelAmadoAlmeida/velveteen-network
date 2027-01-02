@@ -1187,7 +1187,7 @@ test("a poll leaves the native menu intact but never submits a choice above the 
 test("solo cleanup is automatic, disclosed before training and counted separately", async () => {
   const html = readFileSync(new URL("../src/velveteen/static/parallel.html", import.meta.url), "utf8");
   const consent = html.split('<dialog id="consent"')[1].split("</dialog>")[0];
-  assert.match(consent, /automatically removes superseded solo weights after verifying the new model/);
+  assert.match(consent, /automatically removes superseded shared and solo weights after verifying the new model/);
   assert.match(consent, /can’t restore those versions/);
   assert.doesNotMatch(html, /change-retention|retention-consent|retention-state/);
   const { get, api, data, posts } = await sharedLimits({
@@ -1204,19 +1204,21 @@ test("solo cleanup is automatic, disclosed before training and counted separatel
 test("older readers without solo cleanup counters hide the savings row", async () => {
   const { get } = await sharedLimits();
   assert.equal(get("#history-usage").hidden, true);
-  assert.equal(get("#archive-usage").hidden, true);
-  assert.equal(get("#archive-warning").hidden, true);
+  assert.equal(get("#cleanup-usage").hidden, true);
+  assert.equal(get("#cleanup-warning").hidden, true);
 });
 
-test("shared compression reports net savings separately and warns about deferred layers", async () => {
+test("current-only cleanup reports freed storage, progress and deferrals", async () => {
   const { get, api, data, posts } = await sharedLimits({
-    archive_saved_bytes: GiB, archive_shards: 25, archive_deferred: true });
-  assert.equal(get("#archive-usage").hidden, false);
-  assert.equal(get("#archive-saved").textContent, "1 GiB · 25 shards");
-  assert.equal(get("#archive-warning").hidden, false);
-  data.archive_deferred = false;
+    cleanup_bytes: GiB, cleanup_shards: 25, cleanup_deferred: true });
+  assert.equal(get("#cleanup-usage").hidden, false);
+  assert.equal(get("#cleanup-saved").textContent, "1 GiB · 25 shards");
+  assert.equal(get("#cleanup-warning").hidden, false);
+  data.cleanup_deferred = false;
+  data.cleanup_running = true;
   await api.refresh();
-  assert.equal(get("#archive-warning").hidden, true);
+  assert.equal(get("#cleanup-warning").hidden, true);
+  assert.equal(get("#cleanup-running").hidden, false);
   assert.deepEqual(posts, []);
 });
 

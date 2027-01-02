@@ -19,7 +19,7 @@ from .parallel_learning import train
 from .parallel_worker import GIB, MIB, StorageFull, content
 from .shared_history import MAX_PAGE_RECORDS, MAX_RECORD, rank, unpack_page
 from .shared_model import SharedPipeline
-from .weight_archive import WeightArchive
+from .weight_archive import WeightCleanup
 
 LEASE_SECONDS = 75
 PROBE_SECONDS = 12
@@ -43,7 +43,7 @@ class Pool:
         self.pipe.health = LearningHealth(self.pipe)
         self.totals = self.pipe.health.totals
         self.retention = NetworkRetention()
-        self.archive = WeightArchive()
+        self.cleanup = WeightCleanup()
         self.wire = None
         self.stop, self.cancel = Event(), Event()
         self.job = {"status": "idle"}
@@ -302,8 +302,8 @@ class Pool:
                     reclaimed_shards=self.worker.reclaimed_shards,
                     reclaimed_history_bytes=self.worker.reclaimed_history_bytes,
                     reclaimed_history_shards=self.worker.reclaimed_history_shards,
-                    archive_saved_bytes=self.worker.archive_saved_bytes,
-                    archive_shards=self.worker.archive_shards, archive_deferred=self.archive.deferred,
+                    cleanup_bytes=self.cleanup.freed, cleanup_shards=self.cleanup.removed,
+                    cleanup_deferred=self.cleanup.deferred, cleanup_running=self.cleanup.walk is not None,
                     connected=self.wire is not None and not self.stop.is_set(), peers=len(current),
                     readers=sum(p["reader"] for p in peers.values()) + int(self.job["status"] == "running"),
                     catching_up=len(catching),
@@ -352,7 +352,20 @@ class Pool:
                 self.pending[agent] = tip
                 _durable_json(self.root / "pending.json", self.pending)
             return {}, b""
-        return self.pipe.serve(agent, method, meta, data)
+        # A concurrent reader may have just selected an existing digest for
+        # a promotion. Such a request can only exclude files from the walk.
+        with self.worker.lock:
+            if self.cleanup.walk and len(self.cleanup.touched) >= 4096:
+                self.cleanup.busy = True
+            elif self.cleanup.walk:
+                for d in [meta.get("digest"), meta.get("delta_from"), meta.get("prefer_delta")]:
+                    if _id(d):
+                        self.cleanup.touched.add(d)
+                if method == "checks" and isinstance(meta.get("rows"), list):
+                    for row in meta["rows"][:16]:
+                        if isinstance(row, list) and len(row) == 2 and _id(row[1]):
+                            self.cleanup.touched.add(row[1])
+            return self.pipe.serve(agent, method, meta, data)
 
     def call(self, agent, op, meta, payload=b"", *, timeout=None):
         if self.stop.is_set() or agent not in self.members():
@@ -587,7 +600,7 @@ class Pool:
                 try:
                     self.activity = "Synchronizing the shared model"
                     self._sync()
-                    self.archive.advance(self)
+                    self.cleanup.advance(self)
                 except TimeoutError:
                     self.warning = "A Holochain transfer timed out. Retrying from the last verified model."
                 except FAULT:
@@ -798,7 +811,7 @@ class Pool:
                     self._snapshot()
                     # Long lessons can hold the pipeline through many heartbeats.
                     # The reading transaction and training decision are complete.
-                    self.archive.advance(self, after_lesson=True)
+                    self.cleanup.advance(self, after_lesson=True)
                 wait_for_storage()
             if status == "training":
                 self._before_lesson(event)

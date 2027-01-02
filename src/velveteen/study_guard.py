@@ -41,6 +41,7 @@ class StudyGuard:
         guard.checked = None
         guard.baseline_tip = None
         guard.network_limits = {}
+        guard.network_ceilings = {}
         guard.recovery_topics = ()
         # A connected peer can advertise the same previously measured
         # revision on every heartbeat. Only cache completed refusals.
@@ -156,11 +157,20 @@ class StudyGuard:
 
     def helps_recovery(self, current, proposed):
         """Close the gap in stages when no single lesson can repair every subject."""
-        before = self.excess(current, self.network_limits)
-        after = self.excess(proposed, self.network_limits)
+        before = self.recovery_excess(current)
+        after = self.recovery_excess(proposed)
         # Never introduce another failure. Already healthy subjects remain
         # protected even after the lagging computer has rejoined.
         return not after or (after.keys() <= before.keys() and math.fsum(after.values()) < math.fsum(before.values()))
+
+    def recovery_excess(self, scores):
+        result = self.excess(scores, self.network_limits)
+        # A peer's selected model may already use its entire original
+        # tolerance. Do not spend a second tolerance on a measured proxy.
+        for topic, ceiling in self.network_ceilings.items():
+            if scores[topic] > ceiling:
+                result[topic] = max(result.get(topic, 0.), scores[topic] - ceiling)
+        return result
 
     def selected_scores(self, state):
         """Only report measurements for the exact weights that became current."""

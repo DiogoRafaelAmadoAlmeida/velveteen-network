@@ -287,6 +287,10 @@ def test_advancing_head_keeps_verified_hints_during_recheck_and_outage(sessions,
 def test_fetch_one_missing_verified_layer_or_use_measured_selection(sessions, tmp_path, monkeypatch):
     a, late, _ = sessions
     online(a, late)
+    # Simulate the old full-file stores on both participants, before this
+    # upgrade could have saved a measurement of the missing revision.
+    for p in (a, late):
+        monkeypatch.setattr(p.cleanup, "advance", lambda *args, **kwargs: None)
     # Different baseline, selected revision and working head, as on a mature reader.
     anchor = a.pipe.tip
     expected = mixed(late).limits
@@ -366,8 +370,8 @@ def test_bounded_rejection_reasons_include_exam_only(sessions):
     assert "study_failed" not in row and "study_refusal" not in row
 
 
-@pytest.mark.parametrize("gap,archive", [(1, False), (310, False), (310, True)])
-def test_real_sgd_recovers_and_both_select_with_seven_original_checks(sessions, tmp_path, gap, archive):
+@pytest.mark.parametrize("gap,cleanup", [(1, False), (310, False), (310, True)])
+def test_real_sgd_recovers_and_both_select_with_seven_original_checks(sessions, tmp_path, gap, cleanup):
     """No patched scores, journal entries or approvals. Small public synthetic fixture."""
     from velveteen.parallel_learning import train
 
@@ -384,7 +388,7 @@ def test_real_sgd_recovers_and_both_select_with_seven_original_checks(sessions, 
     # While separated, a lesson improves the exam but hurts some subjects.
     online(a)
     with pytest.MonkeyPatch.context() as patch:
-        if archive:
+        if cleanup:
             # Simulate previously accumulated full copies while late is offline.
             patch.setattr(a.pipe, "_compact", lambda state: None)
         step = train(a.pipe, a.identity, a.evaluation, dataset=lesson, steps=gap,
@@ -393,14 +397,19 @@ def test_real_sgd_recovers_and_both_select_with_seven_original_checks(sessions, 
     assert step["accepted"] and step["after"] < step["before"]
     assert a.model["generation"] - late.model["generation"] == gap
     active = mixed(a)
-    if archive:
-        for _ in range(500):
-            a.archive.advance(a)
-            if not a.archive.cursor:
+    if cleanup:
+        # No raw or compressed historical copy is available on the
+        # advancing reader by the time the participant reconnects.
+        for _ in range(1000):
+            a.cleanup.advance(a)
+            if not a.cleanup.walk:
                 break
-        assert not a.archive.cursor and a.worker.archive_saved_bytes > 0
-        assert any(a.worker._path(a.pipe.space, d).with_suffix(".vd1").exists()
-                   for d in late.pipe.state["digests"])
+        assert not a.cleanup.deferred and a.cleanup.freed > 0
+        assert not list(a.worker.root.glob("*/*.vd1"))
+        assert {f.stem for f in a.worker.root.glob("*/*.safetensors")} == {
+            d[7:] for d in a.pipe.state["digests"]}
+        assert a.pipe.study_records.read(a.pipe, anchor) == original.limits
+        a.retention = NetworkRetention()
     online(a, late)
     assert late.pipe.tip == anchor
     assert late.status()["network_retention"]["state"] == "declined"

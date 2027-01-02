@@ -185,7 +185,7 @@ class Worker:
         self.trials = {}
         self.reclaimed_bytes = self.reclaimed_shards = 0
         self.reclaimed_history_bytes = self.reclaimed_history_shards = 0
-        self.archive_saved_bytes = self.archive_shards = 0
+        self.archive_files = sum(1 for _ in self.root.glob("*/*.vd1"))
         self._blocked_at = 0
         self._blocked_trial = None
         self.current_bytes = 0
@@ -329,6 +329,8 @@ class Worker:
             changed = False
             try:
                 for digest, stamp in files.items():
+                    if self.archive_files and archive_base(digest):
+                        continue
                     path = self._path(owner, digest)
                     if self._history_stamp(owner, digest) != stamp:
                         continue

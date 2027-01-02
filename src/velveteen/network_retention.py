@@ -4,20 +4,27 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from itertools import islice
+import json
+import math
+import os
+import stat
 from threading import Lock
 from types import SimpleNamespace
 import time
 
+from . import enrollment as en
+from .checkpoint_sync import _durable_json, _sync_directory
 from .generations import _id
 from .model_parallel import FAULT
 from .parallel_layers import Stage, weight_bytes
 from .parallel_worker import MIB, checked_config, content
 from .study_guard import StudyGuard
-from .study_material import TITLES
+from .study_material import TITLES, probes
 
 MAX_REFERENCES = 32
 GRACE_SECONDS = 600
 RETRY_SECONDS = 60
+SCORE_DOMAIN = "velveteen-independent-study-scores-v1"
 
 
 def _names(topics):
@@ -45,6 +52,58 @@ def _measure(pipe, body, layers=None):
     ref = SimpleNamespace(config=config, tokenizer=pipe.tokenizer, state=state, _read=read,
                           _local=lambda s: Stage(config, 0, read(0, s["digests"][0], [])))
     return StudyGuard.for_measurement(ref).measure(ref, state)
+
+
+class StudyRecords:
+    """Local measurements only. No wire import or export. One entry per signed revision."""
+
+    def __init__(self, pipe):
+        self.path = pipe.root / "study-scores"
+        self.binding = en.digest([SCORE_DOMAIN, pipe.space, pipe.journal.evaluation,
+                                  pipe.tokenizer.tokenizer_id, probes()])
+
+    def _file(self, tip):
+        if (not _id(tip) or self.path.parent.is_symlink() or self.path.is_symlink()):
+            raise ValueError("unsafe study score path")
+        return self.path / (tip[7:] + ".json")
+
+    def read(self, pipe, tip):
+        path = self._file(tip)
+        if not os.path.lexists(path):
+            return None
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 4096:
+            raise ValueError("unsafe study score record")
+        saved = json.loads(path.read_bytes())
+        body = saved["body"]
+        scores = body["scores"]
+        if (body != dict(binding=self.binding, tip=tip, scores=scores)
+                or en.signer(saved["signature"], SCORE_DOMAIN, body) != pipe.owner
+                or not isinstance(scores, dict) or scores.keys() != probes().keys()
+                or not all(type(v) in (float, int) and math.isfinite(v) and v >= 0 for v in scores.values())):
+            raise ValueError("invalid study score record")
+        return scores
+
+    def save(self, pipe, tip, scores):
+        path = self._file(tip)
+        if not self.path.exists():
+            self.path.mkdir(mode=0o700)
+            _sync_directory(self.path.parent)
+        if not os.path.lexists(path):
+            temp = path.with_suffix(".tmp")
+            if os.path.lexists(temp):
+                info = temp.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("unsafe temporary score record")
+            # The tip commits to the complete ordered layer digests and config.
+            body = dict(binding=self.binding, tip=tip, scores=scores)
+            _durable_json(path, dict(body=body, signature=en.sign(pipe.key, SCORE_DOMAIN, body)))
+        if self.read(pipe, tip) != scores:
+            raise ValueError("could not confirm exact study scores")
+
+    def preserve(self, pipe, tip, body):
+        if self.read(pipe, tip) is None:
+            self.save(pipe, tip, _measure(pipe, body))
 
 
 @dataclass
@@ -220,10 +279,30 @@ class NetworkRetention:
         result.missing = None
         try:
             body = pipe.journal.read(tip)
-            result.scores = _measure(pipe, body, self.layers) if self.layers else _measure(pipe, body)
+            records = getattr(pipe, "study_records", None)
+            if records is not None:
+                # The caller already proved this exact anchor on the selected
+                # branch. A remote signature or a score for a nearby height
+                # cannot stand in for our own measurement.
+                try:
+                    result.scores = records.read(pipe, tip)
+                except FAULT:
+                    pass
+            if result.scores is None:
+                result.scores = _measure(pipe, body, self.layers) if self.layers else _measure(pipe, body)
+                if records is not None and self.layers:
+                    try:
+                        records.save(pipe, tip, result.scores)
+                    except FAULT:
+                        pass  # The independent in-memory measurement remains valid.
             for digest in body["digests"]:
                 self.layers.pop(digest, None)
         except _MissingLayer as exc:
+            if tip == getattr(self.guard, "baseline_tip", None) and self.guard.limits:
+                # StudyGuard.open already authenticated this computer's
+                # original baseline, including the exam and probe binding.
+                result.scores = dict(self.guard.limits)
+                return result
             result.missing = index = exc.args[0]
             self.request = (agent, tip, index, result.attempts)
             result.attempts += 1
@@ -290,7 +369,7 @@ class NetworkRetention:
                 guard = pipe.network_guard = StudyGuard.for_measurement(pipe)
                 guard.limits = {}
         self.guard = guard
-        guard.network_limits, guard.recovery_topics = {}, ()
+        guard.network_limits, guard.network_ceilings, guard.recovery_topics = {}, {}, ()
         now = time.monotonic()
         if not eligible:
             if peers:
@@ -361,7 +440,8 @@ class NetworkRetention:
                         hints.update(item.refusal[2])
                     # Pin the proxy through rejoin. Moving its target with each
                     # new selection could gradually undo the entire recovery.
-                    if result.retry and not item.fallback and tip not in (anchor, pipe.tip):
+                    if (not item.fallback and tip != anchor
+                            and (result.missing is not None or result.retry and tip != pipe.tip)):
                         item.fallback = tip, selected
                     if not item.fallback:
                         continue
@@ -377,6 +457,9 @@ class NetworkRetention:
                 oldest = min(oldest, revision)
                 for k, score in result.scores.items():
                     limits[k] = min(limits.get(k, score), score)
+                    if proxy:
+                        ceilings = guard.network_ceilings
+                        ceilings[k] = min(ceilings.get(k, score), score)
             except FAULT:
                 continue
         self.details = details
@@ -394,7 +477,7 @@ class NetworkRetention:
             except FAULT:
                 errors += 1
                 limits = {}
-        deficits = guard.excess(scores, limits) if limits else {}
+        deficits = StudyGuard.recovery_excess(guard, scores) if limits else {}
         guard.recovery_topics = tuple(sorted(set(deficits) | hints, key=lambda k: (-deficits.get(k, 0.), k)))
         if limits:
             state = "recovering" if deficits else "protected"

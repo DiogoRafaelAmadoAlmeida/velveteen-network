@@ -154,7 +154,7 @@ def test_one_lost_reply_keeps_both_counts_until_real_expiry(sessions, monkeypatc
         a.handle(b.pipe.owner, "shared/capacity", b._hello())
 
 
-def test_catchup_holds_the_parent_then_uses_each_remote_tensor_once(sessions, tmp_path):
+def test_catchup_holds_the_parent_then_uses_each_remote_tensor_once(sessions, tmp_path, monkeypatch):
     a, b, _ = sessions
     for pool, rate in ((b, .001), (a, .01)):
         online(pool)
@@ -162,6 +162,11 @@ def test_catchup_holds_the_parent_then_uses_each_remote_tensor_once(sessions, tm
     assert a.train_once(tmp_path / "lesson")["accepted"]
     selected, previous = a.pipe.tip, b.pipe.tip
     old_files = [b.worker._path(b.pipe.space, d) for d in b.pipe.state["digests"]]
+    select = b.pipe._select
+
+    def checked_select(*args):
+        assert all(f.is_file() for f in old_files)
+        return select(*args)
     a.wire.instances[b.pipe.owner] = b
     a.wire.calls.clear()
     a.refresh(a.wire.refresh())
@@ -169,15 +174,19 @@ def test_catchup_holds_the_parent_then_uses_each_remote_tensor_once(sessions, tm
     assert "same model" in a.warning
     assert not any(op in ("shared/put", "shared/backup") for op, _, _ in a.wire.calls)
     b.wire.calls.clear()
-    b.refresh(b.wire.refresh())
+    with monkeypatch.context() as patch:
+        patch.setattr(b.pipe, "_select", checked_select)
+        b.refresh(b.wire.refresh())
     reads = [m["digest"] for op, m, _ in b.wire.calls if op == "shared/read"]
     expected = list(a.pipe.state["digests"])
     # Growth can assign the new block to A. B reads that extra disk backup.
     if b.pipe.state["placements"][-1] == [a.pipe.owner]:
         expected.append(b.pipe.state["digests"][-1])
     assert sorted(reads) == sorted(expected)
-    assert all(f.is_file() for f in old_files) and b.pipe.journal.verify(previous)["generation"] == 1
+    assert b.pipe.journal.verify(previous)["generation"] == 1
     online(a, b)
+    assert b.pipe.study_records.read(b.pipe, previous)
+    assert not any(f.exists() for f in old_files)
     assert a.pipe.tip == b.pipe.tip and a.pipe.state["previous"] == selected
     assert a.status()["synced"] and b.status()["synced"]
     assert a.pipe._transfers is b.pipe._transfers is None

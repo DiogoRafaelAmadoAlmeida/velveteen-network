@@ -52,7 +52,7 @@ Under **This computer**, select a value and choose **Apply** beside it. The app 
 
 To make room for a new update, select **Review disk limit** and increase the disk allowance. Changing 8 GiB to 16 GiB leaves RAM unchanged. A waiting reader can resume when there is room. An idle reader stays off. Choose **Stop training** before changing RAM or reducing the disk limit. A smaller limit must still fit existing weights.
 
-**Freed since launch** shows separate totals for discarded temporary weights and superseded solo weights. When both the reader and worker run this update, rejected attempts release their temporary weights automatically. Older clients may still save rejected weights. Upgrades keep every previously saved weight, including unclassified files that might be peer backups. Check **Pool backups** before leaving. A remaining computer needs access to a complete copy of every layer to continue alone.
+**Freed since launch** shows separate totals for discarded temporary weights and superseded solo weights. When both the reader and worker run this update, rejected attempts release their temporary weights automatically. Older clients may still save rejected weights. The published v0.1.16-alpha keeps every previously saved weight, including unclassified files that might be peer backups. Check **Pool backups** before leaving. A remaining computer needs access to a complete copy of every layer to continue alone.
 
 **Solo weight cleanup is automatic.** After a new solo update is saved and verified, Velveteen permanently removes weights it can identify as belonging only to the previous solo version. It keeps the seed, selected weights, signed history, reading progress, peer replicas and existing archives. This applies to new installations and upgrades even if cleanup was previously off. You can’t restore deleted versions from the signed history alone.
 
@@ -89,9 +89,9 @@ To remove the app, use the Linux software installer or move the Mac app to the T
 
 ### Restore full weights before a downgrade
 
-The v0.1.17-alpha source [compresses shared layers](../MODEL_PARALLEL.md#distributed-weight-cleanup) automatically. Keep every `.vd1` together with its full `.safetensors` base. An ordinary upgrade needs no conversion step. A computer still running v0.1.16-alpha receives the same verified layer bytes over Holochain.
+The v0.1.17-alpha source [permanently removes superseded shared weights](../MODEL_PARALLEL.md#distributed-weight-cleanup) after local verification. Joining starts this process. **Current model copies** describes redundancy across active participants. The shared store keeps no historical rollback copies. Older software can read the remaining full current layers and original signed history but cannot use the new local measurements. Downgrading cannot recover retired weights.
 
-To open an updated workspace locally in an older build, allow enough free space and disk limit for **all** the original full files plus one temporary layer. Quit the app, stop any separate readers and take a private backup of the latest whole workspace. From the updated checkout with its Python dependencies installed, choose the correct path for your account.
+The command below applies **only** to leftover `.vd1` files from the earlier unpublished compression preview. A regular upgrade from v0.1.16-alpha needs no manual conversion. To expand surviving preview files before downgrading, allow enough free space and disk limit for their full representations plus one temporary layer. Quit the app and stop any separate readers. From the updated checkout with its Python dependencies installed, choose the correct path for your account.
 
 Linux
 

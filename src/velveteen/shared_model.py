@@ -1,6 +1,7 @@
 """Owner-independent desktop decoder. Signed learning history is separate from live placement."""
 from __future__ import annotations
 
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import replace
 import json
@@ -16,6 +17,7 @@ from . import layer_delta
 from .checkpoint_sync import _durable_json, _sync_directory
 from .generations import _id
 from .model_parallel import FAULT, Pipeline, placement
+from .network_retention import StudyRecords
 from .parallel_layers import CheckpointSource, Stage, shared_identity_block, stages, weight_bytes
 from .parallel_learning import _holdout, _prepared, _tokens
 from .parallel_worker import MIB, backward_block, checked_config, content
@@ -38,6 +40,8 @@ class SharedPipeline(Pipeline):
         super().__init__(root, identity, worker, copies=copies, progressive=True)
         self._receipt = self.root / "local-retention.json"
         self._publication = None
+        self.superseded = deque(maxlen=128)
+        self.seed_run = Path(seed)
         self._transfers = None
         self.tokenizer = ByteBPETokenizer.load(Path(seed) / "tokenizer.json")
         material = _prepared(evaluation)
@@ -50,10 +54,7 @@ class SharedPipeline(Pipeline):
             self._seed_digests = frozenset(digests)
             self.journal = Journal(self.root, cfg, source.tokenizer_id, digests, material.manifest["dataset_id"])
             self.space = self.journal.genesis
-            with worker.lock:
-                for i, digest in enumerate(digests):
-                    if not worker._path(self.space, digest).exists():
-                        worker._store(self.space, source.extract(i))
+            self.study_records = StudyRecords(self)
         saved = self.root / "tokenizer.json"
         if saved.is_symlink() or self.path.is_symlink():
             raise ValueError("unsafe shared decoder directory")
@@ -71,6 +72,16 @@ class SharedPipeline(Pipeline):
                 raise ValueError("invalid local model selection")
             self.tip = pointer["tip"]
         body = self.journal.verify(self.tip)
+        # A trained workspace needs no second copy of the bundled checkpoint.
+        missing = [(i, d) for i, d in enumerate(digests)
+                   if d in body["digests"] and not worker.present(self.space, d)]
+        if missing:
+            with worker.lock, CheckpointSource(self.seed_run) as source:
+                for i, digest in missing:
+                    raw = source.extract(i)
+                    if content(raw) != digest:
+                        raise ValueError("packaged seed changed during startup")
+                    worker._store(self.space, raw)
         # A previously selected, locally signed tip already passed our exam.
         # Its old holders need not reappear to verify a newer candidate.
         self._score = body["loss"]
@@ -263,6 +274,12 @@ class SharedPipeline(Pipeline):
         return raw
 
     def _read(self, index, digest, hosts):
+        if digest in self._seed_digests and not self.worker.present(self.space, digest):
+            with CheckpointSource(self.seed_run) as source:
+                raw = source.extract(index)
+            if content(raw) != digest:
+                raise ValueError("packaged seed does not match signed genesis")
+            return raw
         if self._transfers is not None:
             if digest in self._transfers:
                 return self._transfers[digest]
@@ -483,6 +500,9 @@ class SharedPipeline(Pipeline):
                     current.update(self.journal.read(self.study_guard.baseline_tip)["digests"])
                 obsolete = {d: stamp for d, stamp in previous.items()
                             if d not in current and d not in self._seed_digests}
+                if obsolete:
+                    parent = selected["previous"]
+                    self.study_records.preserve(self, parent, self.journal.read(parent))
                 self.worker._retire_history(self.space, obsolete)
             except FAULT:
                 return
@@ -508,12 +528,26 @@ class SharedPipeline(Pipeline):
                 return result
 
     def _select(self, tip, body, plan, protected):
+        changed = self.tip != tip
         if self.tip != tip or not self.path.exists():
             pointer = dict(tip=tip)
             _durable_json(self.path, dict(body=pointer, signature=en.sign(self.key, POINTER, pointer)))
+        if changed:
+            self.superseded.append(self.tip)
         self.state = dict(body, placements=plan)
         self.tip, self.ready, self.backed_up = tip, True, protected
         self._trim(plan)
+        if changed:
+            # The independent gate may have streamed stages from several
+            # holders. Preserve its exact result while they are still known,
+            # even if this participant has only part of the selected model.
+            guard = self.study_guard or getattr(self, "network_guard", None)
+            scores = guard.selected_scores(self.state) if guard else None
+            if scores is not None:
+                try:
+                    self.study_records.save(self, tip, scores)
+                except FAULT:
+                    pass  # The maintenance pass requires a durable retry.
         return self.describe()
 
     def _commit(self, state, action, **evidence):
