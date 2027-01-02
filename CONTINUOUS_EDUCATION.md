@@ -2,7 +2,7 @@
 
 ## Which service is active
 
-The v0.1.15-alpha desktop reader offers a [mixed curriculum](INTERNET_EDUCATION.md#mixed-curriculum). Its optional public lessons and additional local checks belong to the shared decoder. The educational service below retains its original data, consent, roster and approval rules.
+The v0.1.16-alpha desktop reader offers a [mixed curriculum](INTERNET_EDUCATION.md#mixed-curriculum). Its optional public lessons and additional local checks belong to the shared decoder. The educational service below retains its original data, consent, roster and approval rules.
 
 For **Velveteen Network v0.1.5-alpha**, follow the [desktop guide](desktop/README.md) or [independent browser learner](README.md#learn-on-one-computer-and-add-peers). Both support [book discovery](INTERNET_EDUCATION.md) and [expert training](EXPERTS.md) on one computer, with optional Holochain replication. No enrollment or external approval is required for those modes. Desktop also offers a separate [distributed model](MODEL_PARALLEL.md) with layer sharding, automatic cooperation after opt-in and progressive growth. Any participating computer can enable its own book reader. Others can continue learning if the first goes offline, provided a reader, sufficient capacity and a copy of every layer remain available.
 

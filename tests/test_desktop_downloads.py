@@ -162,6 +162,9 @@ def test_distributed_model_guides_explain_automatic_sharing_growth_and_privacy()
         sections.append(section)
         assert "Learning Health → Network retention" in section
         assert "Each computer switches only when its own checks pass" in section
+        assert "Upgrade active readers first" in section
+        assert "back up each workspace separately" in section
+        assert "MODEL_PARALLEL.md#recovery-after-v0115-alpha" in section
         assert all(key in section for key in ("Enter", "Shift+Enter", "Send prompt"))
         assert "Join Velveteen Network" in section and "Disconnect and quit" in section
         assert "previous distributed workspace" in section and "earlier local training history" in section
